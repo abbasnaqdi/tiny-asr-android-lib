@@ -1,0 +1,237 @@
+package com.tinyasr.android.internal.model
+
+import com.tinyasr.android.AssetDescriptor
+import com.tinyasr.android.DownloadPhase
+import com.tinyasr.android.DownloadProgress
+import com.tinyasr.android.InstalledAsset
+import com.tinyasr.android.ModelManager
+import com.tinyasr.android.TinyAsrCatalog
+import com.tinyasr.android.TinyAsrException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.net.MalformedURLException
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+
+internal const val STORAGE_SLACK_BYTES = 8L * 1024 * 1024
+
+internal class DefaultModelManager(
+    override val catalog: TinyAsrCatalog,
+    override val modelDirectory: File,
+    private val baseUrl: String,
+    private val networkAllowed: Boolean,
+    private val downloader: Downloader,
+    private val assetOpener: ((String) -> InputStream)?,
+    private val spaceProvider: (File) -> Long,
+    private val ioDispatcher: CoroutineDispatcher,
+) : ModelManager {
+    private val store = ModelStore(modelDirectory, catalog)
+    private val installer = ModelInstaller(store)
+    private val locks = ConcurrentHashMap<String, Mutex>()
+    private val callbacks = HashMap<String, MutableList<(DownloadProgress) -> Unit>>()
+    private val callbacksLock = Any()
+
+    init {
+        validateBaseUrl(baseUrl)
+    }
+
+    private fun validateBaseUrl(url: String) {
+        val u = try { URL(url) } catch (e: MalformedURLException) { throw TinyAsrException.InvalidInput("Invalid download base URL: $url") }
+        if (u.protocol == "https") return
+        if (u.protocol == "http" && u.host in setOf("127.0.0.1", "localhost", "10.0.2.2")) return
+        throw TinyAsrException.InvalidInput("Insecure download base URL: $url")
+    }
+
+    private fun requireAsset(assetId: String): AssetDescriptor =
+        catalog.asset(assetId) ?: throw TinyAsrException.InvalidInput("Unknown asset: $assetId")
+
+    private fun register(assetId: String, cb: (DownloadProgress) -> Unit) {
+        synchronized(callbacksLock) { callbacks.getOrPut(assetId) { ArrayList() }.add(cb) }
+    }
+
+    private fun unregister(assetId: String, cb: (DownloadProgress) -> Unit) {
+        synchronized(callbacksLock) {
+            val list = callbacks[assetId] ?: return
+            val it = list.listIterator()
+            while (it.hasNext()) if (it.next() === cb) { it.remove(); break }
+            if (list.isEmpty()) callbacks.remove(assetId)
+        }
+    }
+
+    private fun emit(p: DownloadProgress) {
+        val list = synchronized(callbacksLock) { callbacks[p.assetId]?.toList() } ?: return
+        for (cb in list) {
+            try { cb(p) } catch (_: Throwable) { /* user callbacks must not break a shared download */ }
+        }
+    }
+
+    private fun progress(asset: AssetDescriptor, got: Long, phase: DownloadPhase): DownloadProgress {
+        val total = if (phase == DownloadPhase.INSTALLING || phase == DownloadPhase.DONE) asset.rawBytes else asset.gzipBytes
+        val fraction = if (total > 0) (got.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
+        return DownloadProgress(asset.id, got, total, fraction, phase)
+    }
+
+    private suspend fun ensureAsset(assetId: String, onProgress: (DownloadProgress) -> Unit): InstalledAsset {
+        val asset = requireAsset(assetId)
+        register(assetId, onProgress)
+        try {
+            store.installed(asset)?.let { return it }
+            val lock = locks.computeIfAbsent(assetId) { Mutex() }
+            return lock.withLock {
+                store.installed(asset)?.let { return@withLock it }
+                if (!networkAllowed) throw TinyAsrException.ModelMissing(assetId)
+                val context = currentCoroutineContext()
+                withContext(ioDispatcher) {
+                    val check = { context.ensureActive() }
+                    check()
+                    val available = spaceProvider(modelDirectory)
+                    val required = asset.gzipBytes + asset.rawBytes + STORAGE_SLACK_BYTES
+                    if (available < required) throw TinyAsrException.InsufficientStorage(required, available)
+                    val part = store.partFile(asset)
+                    emit(progress(asset, if (part.isFile) part.length() else 0L, DownloadPhase.CONNECTING))
+                    try {
+                        downloader.download(asset, baseUrl, part,
+                            onProgress = { got, _ -> emit(DownloadProgress(asset.id, got, asset.gzipBytes, if (asset.gzipBytes > 0) (got.toDouble() / asset.gzipBytes).toFloat().coerceIn(0f, 1f) else 0f, DownloadPhase.DOWNLOADING)) },
+                            checkCancelled = check)
+                    } catch (e: DownloadException) {
+                        throw TinyAsrException.ModelDownload(asset.id, e.message ?: "download failed", e)
+                    }
+                    installVerified(asset, part)
+                }
+            }
+        } finally {
+            unregister(assetId, onProgress)
+        }
+    }
+
+    private fun installVerified(asset: AssetDescriptor, part: File): InstalledAsset {
+        emit(progress(asset, asset.gzipBytes, DownloadPhase.VERIFYING))
+        emit(progress(asset, asset.rawBytes, DownloadPhase.INSTALLING))
+        val installed = try {
+            installer.verifyAndInstall(asset, part)
+        } catch (e: TinyAsrException.CorruptAsset) {
+            part.delete()
+            throw e
+        }
+        emit(progress(asset, asset.rawBytes, DownloadPhase.DONE))
+        return installed
+    }
+
+    override suspend fun ensurePack(packId: String, onProgress: (DownloadProgress) -> Unit): InstalledAsset {
+        if (catalog.packsById[packId] == null) throw TinyAsrException.InvalidInput("Unknown model pack: $packId")
+        return ensureAsset(packId, onProgress)
+    }
+
+    override suspend fun ensureComponent(componentId: String, onProgress: (DownloadProgress) -> Unit): InstalledAsset {
+        val c = catalog.assets[componentId]
+        if (c == null || catalog.packsById.containsKey(componentId)) {
+            throw TinyAsrException.InvalidInput("Unknown component: $componentId")
+        }
+        return ensureAsset(componentId, onProgress)
+    }
+
+    override suspend fun installFromFile(assetId: String, source: File, onProgress: (DownloadProgress) -> Unit): InstalledAsset {
+        val asset = requireAsset(assetId)
+        if (!source.isFile) throw TinyAsrException.InvalidInput("Source file not found: ${source.path}")
+        if (source.length() > asset.gzipBytes) throw TinyAsrException.InvalidInput("Source file larger than expected (${asset.gzipBytes} bytes)")
+        return installLocal(asset, onProgress) { part, check ->
+            emit(progress(asset, 0, DownloadPhase.CONNECTING))
+            java.io.FileInputStream(source).use { input -> copyToPart(asset, input, part, check) }
+        }
+    }
+
+    override suspend fun installFromStream(assetId: String, input: InputStream, onProgress: (DownloadProgress) -> Unit): InstalledAsset {
+        val asset = requireAsset(assetId)
+        return installLocal(asset, onProgress) { part, check ->
+            emit(progress(asset, 0, DownloadPhase.CONNECTING))
+            copyToPart(asset, input, part, check)
+        }
+    }
+
+    override suspend fun installFromAssets(assetPath: String, onProgress: (DownloadProgress) -> Unit): InstalledAsset {
+        val asset = catalog.assets.values.firstOrNull { assetPath == it.downloadFile || assetPath.endsWith("/" + it.downloadFile) }
+            ?: throw TinyAsrException.InvalidInput("Asset path is not in the catalog: $assetPath")
+        val opener = assetOpener ?: throw TinyAsrException.InvalidInput("Asset import is not configured")
+        val stream = try { opener(assetPath) } catch (e: IOException) { throw TinyAsrException.InvalidInput("Cannot open asset $assetPath: ${e.message}") }
+        return stream.use { installFromStream(asset.id, it, onProgress) }
+    }
+
+    private suspend fun installLocal(
+        asset: AssetDescriptor,
+        onProgress: (DownloadProgress) -> Unit,
+        copy: (File, () -> Unit) -> Unit,
+    ): InstalledAsset {
+        register(asset.id, onProgress)
+        try {
+            val lock = locks.computeIfAbsent(asset.id) { Mutex() }
+            return lock.withLock {
+                val context = currentCoroutineContext()
+                withContext(ioDispatcher) {
+                    val check = { context.ensureActive() }
+                    val part = store.partFile(asset)
+                    copy(part, check)
+                    check()
+                    installVerified(asset, part)
+                }
+            }
+        } finally {
+            unregister(asset.id, onProgress)
+        }
+    }
+
+    private fun copyToPart(asset: AssetDescriptor, input: InputStream, part: File, check: () -> Unit) {
+        part.parentFile?.mkdirs()
+        var total = 0L
+        try {
+            java.io.FileOutputStream(part).use { out ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    check()
+                    val n = try { input.read(buf) } catch (e: IOException) { throw TinyAsrException.InvalidInput("Failed reading source: ${e.message}") }
+                    if (n < 0) break
+                    total += n
+                    if (total > asset.gzipBytes) {
+                        throw TinyAsrException.InvalidInput("Source larger than expected (${asset.gzipBytes} bytes)")
+                    }
+                    out.write(buf, 0, n)
+                    emit(DownloadProgress(asset.id, total, asset.gzipBytes, (total.toDouble() / asset.gzipBytes).toFloat().coerceIn(0f, 1f), DownloadPhase.DOWNLOADING))
+                }
+                out.flush()
+            }
+        } catch (e: TinyAsrException.InvalidInput) {
+            part.delete()
+            throw e
+        }
+    }
+
+    internal fun deepVerify(assetId: String): Boolean {
+        val asset = catalog.asset(assetId) ?: return false
+        return store.verifyDeep(asset)
+    }
+
+    override fun installed(assetId: String): InstalledAsset? = catalog.asset(assetId)?.let { store.installed(it) }
+
+    override fun installedPacks(): List<String> = catalog.packs.filter { store.isInstalled(requireAsset(it.id)) }.map { it.id }
+
+    override fun cacheSizeBytes(): Long = store.cacheSizeBytes()
+
+    override fun delete(assetId: String): Boolean {
+        val asset = catalog.asset(assetId) ?: return false
+        return store.delete(asset)
+    }
+
+    override fun deletePack(packId: String): Boolean {
+        if (catalog.packsById[packId] == null) return false
+        return store.delete(requireAsset(packId))
+    }
+
+    override fun clearAll(): Boolean = store.clearAll()
+}

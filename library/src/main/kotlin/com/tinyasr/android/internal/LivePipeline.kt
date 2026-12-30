@@ -1,0 +1,401 @@
+package com.tinyasr.android.internal
+
+import com.tinyasr.android.AsrEvent
+import com.tinyasr.android.AudioConfig
+import com.tinyasr.android.ContextHints
+import com.tinyasr.android.DownloadProgress
+import com.tinyasr.android.Language
+import com.tinyasr.android.LanguageInfo
+import com.tinyasr.android.ListeningOptions
+import com.tinyasr.android.PrepareProgress
+import com.tinyasr.android.ResolvedLanguage
+import com.tinyasr.android.TinyAsrCatalog
+import com.tinyasr.android.TinyAsrConfig
+import com.tinyasr.android.TinyAsrException
+import com.tinyasr.android.TranscriptionResult
+import com.tinyasr.android.TranscriptionSegment
+import com.tinyasr.android.TranscriptionWord
+import com.tinyasr.android.internal.audio.AudioCapture
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.max
+
+/**
+ * Live microphone pipeline:
+ *  capture coroutine → bounded audio channel → (AUTO: progressive TinyLID on a bounded pre-roll)
+ *  → native Session push → typed [AsrEvent]s on a bounded event channel.
+ */
+internal class LivePipeline(
+    private val catalog: TinyAsrCatalog,
+    private val config: TinyAsrConfig,
+    private val options: ListeningOptions,
+    private val native: NativeBridge,
+    private val worker: NativeWorker,
+    private val ioDispatcher: CoroutineDispatcher,
+    private val captureFactory: (AudioConfig) -> AudioCapture,
+    private val audioConfig: AudioConfig,
+    private val ensurePackLoaded: suspend (ResolvedLanguage, Boolean, (DownloadProgress) -> Unit) -> Long,
+    private val ensureLidLoaded: suspend () -> Long,
+    private val lidDetect: suspend (FloatArray) -> LidDetection?,
+    private val lidSpeechSeconds: suspend (FloatArray) -> Float,
+    initialLanguage: LanguageInfo? = null,
+) {
+    private val eventChannel = Channel<AsrEvent>(Channel.BUFFERED)
+    private val languageFlow = MutableStateFlow<LanguageInfo?>(initialLanguage)
+    val events: Flow<AsrEvent> = eventChannel.receiveAsFlow()
+    val language: StateFlow<LanguageInfo?> = languageFlow.asStateFlow()
+    val stopRequested = AtomicBoolean(false)
+    private val cancelRequested = AtomicBoolean(false)
+    @Volatile private var capture: AudioCapture? = null
+
+    fun abort() {
+        cancelRequested.set(true)
+        stopRequested.set(true)
+        try { capture?.close() } catch (_: Throwable) { }
+    }
+
+    fun closeEvents() { eventChannel.close() }
+
+    private fun error(e: TinyAsrException) { eventChannel.trySend(AsrEvent.Error(e)) }
+
+    private inner class Run(
+        private val channelAudio: Channel<FloatArray>,
+        private val auto: Boolean,
+        private val beam: Int,
+        private val lowCpu: Boolean,
+        private val paragraphing: Boolean,
+        private val hints: ContextHints,
+        private val explicit: ResolvedLanguage?,
+    ) {
+        var sessionHandle = 0L
+        private var resamplerHandle = 0L
+        var resolved: ResolvedLanguage? = explicit
+        var detectedConfidence: Float? = null
+        private val committedWords = ArrayList<TranscriptionWord>()
+        private val commitGroups = ArrayList<List<TranscriptionWord>>()
+        private var totalPushed = 0L
+        private val preRoll = if (auto) FloatBuffer(MAX_PREROLL_SAMPLES) else null
+
+        private suspend fun send(ev: AsrEvent) { eventChannel.send(ev) }
+
+        suspend fun resample(samples: FloatArray, eof: Boolean): FloatArray {
+            if (resamplerHandle == 0L) return if (eof) FloatArray(0) else samples
+            return try {
+                worker.run { native.resamplerProcess(resamplerHandle, samples, 0, samples.size, eof) }
+            } catch (e: NativeFailure) {
+                throw TinyAsrException.AudioDecode("Resampling failed: ${e.detail}")
+            }
+        }
+
+        suspend fun openResampler(sourceRate: Int) {
+            if (sourceRate == 16_000) return
+            resamplerHandle = try {
+                worker.run { native.resamplerNew(sourceRate) }
+            } catch (e: NativeFailure) {
+                throw TinyAsrException.AudioDecode("Unsupported sample rate $sourceRate: ${e.detail}")
+            }
+        }
+
+        suspend fun createSession(modelsHandle: Long, langCode: String) {
+            var created = 0L
+            try {
+                sessionHandle = worker.run {
+                    val h = native.sessionNew(modelsHandle, langCode, beam, lowCpu, hints)
+                    created = h
+                    h
+                }
+            } catch (e: Throwable) {
+                if (created != 0L) worker.submit { native.sessionFree(created) }
+                if (e is NativeFailure) {
+                    val d = e.detail
+                    throw if (d.contains("language")) TinyAsrException.UnsupportedLanguage(langCode) else TinyAsrException.Inference(d)
+                }
+                throw e
+            }
+        }
+
+        private suspend fun handleEvents(json: String) {
+            for (ev in NativeEventParser.parseEvents(json)) {
+                when (ev) {
+                    is NativeEvent.Commit -> {
+                        committedWords.addAll(ev.words)
+                        commitGroups.add(ev.words)
+                        send(AsrEvent.Commit(ev.words, TextAssembler.textOf(committedWords)))
+                    }
+                    is NativeEvent.Replace -> {
+                        committedWords.clear()
+                        committedWords.addAll(ev.words)
+                        commitGroups.clear()
+                        if (ev.words.isNotEmpty()) commitGroups.add(ev.words)
+                        send(AsrEvent.Replace(ev.words, TextAssembler.textOf(committedWords)))
+                    }
+                    is NativeEvent.Partial -> {
+                        val openText = TextAssembler.textOf(ev.open)
+                        val tailText = TextAssembler.textOf(ev.tail)
+                        var full = openText
+                        for (w in ev.tail) full = TextAssembler.appendWord(full, w)
+                        send(AsrEvent.Partial(ev.open, ev.tail, openText, tailText, full))
+                    }
+                    is NativeEvent.Eou -> send(AsrEvent.EndOfTurn(ev.atSeconds, ev.probability))
+                }
+            }
+        }
+
+        suspend fun pushPcm(pcm: FloatArray) {
+            if (pcm.isEmpty()) return
+            totalPushed += pcm.size
+            val json = try {
+                worker.run { native.sessionPush(sessionHandle, pcm, 0, pcm.size) }
+            } catch (e: NativeFailure) {
+                throw TinyAsrException.Inference(e.detail)
+            }
+            handleEvents(json)
+        }
+
+        suspend fun finishAndComplete() {
+            val json = try {
+                worker.run { native.sessionFinish(sessionHandle) }
+            } catch (e: NativeFailure) {
+                throw TinyAsrException.Inference(e.detail)
+            }
+            handleEvents(json)
+            val r = resolved ?: throw TinyAsrException.NoSpeechDetected()
+            val segments = commitGroups.map { TranscriptionSegment(it, TextAssembler.textOf(it)) }
+            val result = TranscriptionResult(
+                text = TextAssembler.textOf(committedWords),
+                words = committedWords.toList(),
+                segments = segments,
+                language = r.language,
+                durationSeconds = totalPushed / 16_000f,
+                detectedLanguageConfidence = detectedConfidence,
+            )
+            send(AsrEvent.Completed(result))
+        }
+
+        /**
+         * Resolves the detected language, downloads/loads the pack (emitting ModelPreparing progress)
+         * while continuing to consume audio into a bounded overflow buffer, then creates the native
+         * session and pushes pre-roll audio in order.
+         */
+        suspend fun lockAndPrepare(det: LidDetection, snapshot: FloatArray, confidence: Float, remainder: FloatArray?, drain: Boolean) {
+            val res = catalog.resolveDetected(det)
+            resolved = res
+            detectedConfidence = confidence
+            languageFlow.value = res.language
+            send(AsrEvent.LanguageDetected(res.language, confidence))
+            val overflow = FloatBuffer(MAX_PREROLL_SAMPLES)
+            val models: Long
+            if (drain) {
+                coroutineScope {
+                    val loadDeferred = async {
+                        ensurePackLoaded(res, paragraphing) { p ->
+                            eventChannel.trySend(AsrEvent.ModelPreparing(res.language, PrepareProgress.Downloading(p.assetId, p.bytesDownloaded, p.totalBytes, p.fraction)))
+                        }
+                    }
+                    while (!loadDeferred.isCompleted) {
+                        val item = withTimeoutOrNull(10) { channelAudio.receiveCatching() }
+                        if (item == null) continue
+                        val chunk = item.getOrNull()
+                        if (chunk == null) break // capture ended; finish loading and flush what we have
+                        val pcm = resample(chunk, false)
+                        if (pcm.isNotEmpty()) overflow.appendDropOldest(pcm, 0, pcm.size)
+                    }
+                    models = loadDeferred.await()
+                }
+            } else {
+                models = ensurePackLoaded(res, paragraphing) { p ->
+                    eventChannel.trySend(AsrEvent.ModelPreparing(res.language, PrepareProgress.Downloading(p.assetId, p.bytesDownloaded, p.totalBytes, p.fraction)))
+                }
+            }
+            eventChannel.trySend(AsrEvent.ModelPreparing(res.language, PrepareProgress.Ready(res.language)))
+            createSession(models, res.language.code)
+            pushPcm(snapshot)
+            if (remainder != null && remainder.isNotEmpty()) pushPcm(remainder)
+            val extra = overflow.toArray()
+            if (extra.isNotEmpty()) pushPcm(extra)
+        }
+
+        private suspend fun tryDetect(snapshot: FloatArray): Pair<LidDetection, Float>? {
+            val det = lidDetect(snapshot) ?: return null
+            val speech = lidSpeechSeconds(snapshot)
+            return det to speech
+        }
+
+        suspend fun run() {
+            val cap = try {
+                captureFactory(audioConfig)
+            } catch (e: TinyAsrException) {
+                throw e
+            } catch (e: Exception) {
+                throw TinyAsrException.AudioDecode("Cannot open microphone: ${e.message}", e)
+            }
+            capture = cap
+            try {
+                val srcRate = cap.sampleRate
+                if (srcRate <= 0) throw TinyAsrException.AudioDecode("Invalid capture sample rate: $srcRate")
+                if (!auto) {
+                    val r = explicit!!
+                    val models = ensurePackLoaded(r, paragraphing) { }
+                    createSession(models, r.language.code)
+                }
+                openResampler(srcRate)
+                cap.start()
+                val chunkSamples = max(1, srcRate * audioConfig.chunkMillis / 1000)
+                coroutineScope {
+                    val capJob = launch(ioDispatcher) {
+                        try {
+                            val shortBuf = ShortArray(chunkSamples)
+                            while (!stopRequested.get() && !cancelRequested.get()) {
+                                val n = cap.read(shortBuf)
+                                if (n <= 0) break
+                                val floats = FloatArray(n) { shortBuf[it] / 32768f }
+                                channelAudio.send(floats)
+                            }
+                        } finally {
+                            channelAudio.close()
+                        }
+                    }
+                    var locked = !auto
+                    var milestoneIdx = 0
+                    try {
+                    if (auto) {
+                        // make sure TinyLID is available before capture starts
+                        ensureLidLoaded()
+                    }
+                    for (chunk in channelAudio) {
+                        val pcm = resample(chunk, false)
+                        if (pcm.isEmpty()) continue
+                        if (locked) {
+                            pushPcm(pcm)
+                            continue
+                        }
+                        val buf = preRoll!!
+                        val wouldOverflow = buf.size + pcm.size > MAX_PREROLL_SAMPLES
+                        var lockedNow = false
+                        if (!wouldOverflow) {
+                            buf.append(pcm, 0, pcm.size)
+                            val secs = buf.size / 16_000f
+                            if (milestoneIdx < LID_AT.size && secs >= LID_AT[milestoneIdx].first) {
+                                milestoneIdx++
+                                val snapshot = buf.toArray()
+                                val d = tryDetect(snapshot)
+                                if (d != null) {
+                                    val (det, speech) = d
+                                    val req = requiredConfidence(speech)
+                                    if (req != null && det.confidence >= req) {
+                                        buf.clear()
+                                        lockAndPrepare(det, snapshot, det.confidence, null, drain = true)
+                                        lockedNow = true
+                                    }
+                                }
+                            }
+                        } else {
+                            // pre-roll would overflow: decide with what we have before dropping anything
+                            val snapshot = buf.toArray()
+                            if (snapshot.isEmpty()) {
+                                val tail = if (pcm.size > MAX_PREROLL_SAMPLES) pcm.copyOfRange(pcm.size - MAX_PREROLL_SAMPLES, pcm.size) else pcm
+                                val d = tryDetect(tail)
+                                if (d != null) {
+                                    lockAndPrepare(d.first, tail, d.first.confidence, null, drain = true)
+                                    lockedNow = true
+                                } else {
+                                    buf.append(tail, 0, tail.size)
+                                }
+                            } else {
+                                val d = tryDetect(snapshot)
+                                if (d != null) {
+                                    buf.clear()
+                                    lockAndPrepare(d.first, snapshot, d.first.confidence, pcm, drain = true)
+                                    lockedNow = true
+                                } else {
+                                    // 32 s without any speech: reset and keep listening
+                                    buf.clear()
+                                    milestoneIdx = 0
+                                    buf.append(pcm, 0, minOf(pcm.size, MAX_PREROLL_SAMPLES))
+                                }
+                            }
+                        }
+                        if (lockedNow) locked = true
+                    }
+                    // capture ended
+                    if (!locked) {
+                        val snapshot = preRoll!!.toArray()
+                        if (snapshot.isEmpty()) throw TinyAsrException.NoSpeechDetected()
+                        val det = lidDetect(snapshot) ?: throw TinyAsrException.NoSpeechDetected()
+                        lockAndPrepare(det, snapshot, det.confidence, null, drain = false)
+                        locked = true
+                    }
+                    } catch (t: Throwable) {
+                        try { cap.close() } catch (_: Throwable) { }
+                        capJob.cancel()
+                        throw t
+                    }
+                    capJob.join()
+                }
+                finishAndComplete()
+            } finally {
+                try { cap.close() } catch (_: Throwable) { }
+                capture = null
+                val sh = sessionHandle
+                sessionHandle = 0L
+                if (sh != 0L) { try { worker.call { native.sessionFree(sh) } } catch (_: Throwable) { } }
+                val rs = resamplerHandle
+                resamplerHandle = 0L
+                if (rs != 0L) { try { worker.call { native.resamplerFree(rs) } } catch (_: Throwable) { } }
+            }
+        }
+    }
+
+    private fun requiredConfidence(speechSeconds: Float): Float? =
+        LID_AT.lastOrNull { speechSeconds >= it.first }?.second
+
+    suspend fun run() {
+        val requested = options.language ?: config.language
+        val auto = requested == Language.AUTO
+        val beam = options.beamWidth ?: config.beamWidth
+        val lowCpu = options.lowCpuMode ?: config.lowCpuMode
+        val paragraphing = config.paragraphing
+        val hints = options.contextHints ?: config.contextHints
+        val channelAudio = Channel<FloatArray>(AUDIO_CHANNEL_CAPACITY)
+        try {
+            val explicit: ResolvedLanguage? = if (auto) null else {
+                val r = catalog.resolve(requested.code, config.packId) ?: throw TinyAsrException.UnsupportedLanguage(requested.code)
+                languageFlow.value = r.language
+                r
+            }
+            val run = Run(channelAudio, auto, beam, lowCpu, paragraphing, hints, explicit)
+            run.run()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: TinyAsrException) {
+            error(e)
+        } catch (e: NativeFailure) {
+            error(TinyAsrException.Inference(e.detail))
+        } catch (e: Throwable) {
+            error(TinyAsrException.Inference(e.message ?: "live transcription failed"))
+        } finally {
+            channelAudio.cancel()
+            eventChannel.close()
+        }
+    }
+
+    companion object {
+        const val AUDIO_CHANNEL_CAPACITY = 256
+        const val MAX_PREROLL_SAMPLES = 32 * 16_000
+        /** (speech seconds, required confidence), from the official web demo. */
+        val LID_AT = listOf(1f to 0.85f, 2f to 0.75f, 5f to 0.6f, 10f to 0.6f, 20f to 0.6f)
+    }
+}

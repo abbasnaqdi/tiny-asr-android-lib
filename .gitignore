@@ -1,0 +1,11 @@
+.gradle/
+build/
+**/build/
+local.properties
+native/target/
+.kotlin/
+.idea/
+*.iml
+*.hprof
+library/src/main/jniLibs/
+!library/src/main/jniLibs/.keep
