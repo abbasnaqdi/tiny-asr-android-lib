@@ -262,6 +262,7 @@ class SampleViewModel(
                         it.copy(transcript = TranscriptUi(committed = ev.text, partial = "", isFinal = false))
                     }
                     is AsrEvent.LanguageDetected -> _state.update { it.copy(detectedLanguage = ev.language) }
+                    is AsrEvent.LanguageChanged -> _state.update { it.copy(languageInfo = ev.language) }
                     is AsrEvent.ModelPreparing -> {
                         val (text, fraction) = describePrepare(ev.progress)
                         _state.update {

@@ -94,7 +94,34 @@ val result = asr.transcribe(File("/sdcard/Download/audio.wav"))
 // MediaExtractor/MediaCodec خود دستگاه دیکود می‌شوند.
 ```
 
-## ۵) زبان‌ها و مدل‌ها
+## ۵) تغییر زبان وسط کار، انتخاب هوشمند مدل و باتری
+
+```kotlin
+// تغییر زبان کلی موتور (در صورت نبود مدل دانلود/آماده می‌کند)
+val info = asr.switchLanguage(Language.ENGLISH)
+
+// تغییر زبان وسط ضبط زنده؛ جملهٔ فعلی Commit می‌شود، مدل عوض می‌شود و ضبط ادامه دارد
+val live = asr.startListening()
+live.events.collect { e -> if (e is AsrEvent.LanguageChanged) show(e.language) }
+live.switchLanguage(Language.PERSIAN)
+
+// پیش‌بررسی وضعیت مدل یک زبان قبل از کار
+when (val r = asr.modelManager.resolve(Language.ENGLISH)) {
+    is ModelResolution.Ready -> {}
+    is ModelResolution.Bundled -> {}
+    is ModelResolution.NeedsDownload -> {}
+    is ModelResolution.Ambiguous -> {} // با packId یا AmbiguityPolicy.PreferDefault انتخاب کنید
+    else -> {}
+}
+asr.unload()   // آزادکردن مدل از RAM بین استفاده‌ها (باتری/حافظه)
+```
+
+اگر برای یک زبان چند مدل نصب باشد، کتابخانه خطای `AmbiguousModel` با فهرست پک‌ها می‌دهد؛ با
+`packId` (در کانفیگ یا `TranscribeOptions.packId` / `ListeningOptions.packId` / `switchLanguage`) یکی را
+انتخاب کنید یا `ambiguityPolicy = AmbiguityPolicy.PreferDefault` بگذارید. برای باتری، `PowerMode.LowPower`
+(یا `Automatic` که در حالت Battery Saver اندروید خودکار LowPower می‌شود) یک ترد و حالت low-CPU را فعال می‌کند.
+
+## ۶) زبان‌ها و مدل‌ها
 
 - کاتالوگ کامل: ۳۸ پک، ۱۰۰ کد زبانی (۹۴ کد یکتا، ۷۳ زبان پایه) +
   `Language.catalog()` یا `asr.modelManager.catalog`.
@@ -104,7 +131,7 @@ val result = asr.transcribe(File("/sdcard/Download/audio.wav"))
 - تمام استثناها زیرکلاس‌های `TinyAsrException` با کد ثابت (`UNSUPPORTED_LANGUAGE`،
   `MODEL_MISSING`، `PERMISSION_REQUIRED`، …) هستند.
 
-## ۶) مستندات کامل
+## ۷) مستندات کامل
 
 `README.md`، `docs/API.md`، `docs/HOW_IT_WORKS.md`، `docs/BUILDING.md`،
 `docs/MODELS.md`، `docs/LANGUAGES.md`، `docs/TESTING.md`، `docs/ARTIFACT_SIZES.md`،

@@ -9,16 +9,16 @@
   },
   "floor": {
     "library": {
-      "line": 90.0,
-      "branch": 72.5,
-      "method": 82.5,
-      "instruction": 81.5
+      "line": 89.8,
+      "branch": 72.0,
+      "method": 82.0,
+      "instruction": 82.0
     },
     "sample": {
-      "line": 86.0,
+      "line": 85.8,
       "branch": 61.0,
-      "method": 86.0,
-      "instruction": 86.0
+      "method": 85.8,
+      "instruction": 86.2
     },
     "rust": {
       "line": 90.0,

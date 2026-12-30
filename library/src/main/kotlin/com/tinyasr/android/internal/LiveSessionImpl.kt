@@ -1,7 +1,9 @@
 package com.tinyasr.android.internal
 
 import com.tinyasr.android.AsrEvent
+import com.tinyasr.android.Language
 import com.tinyasr.android.LanguageInfo
+import com.tinyasr.android.PrepareProgress
 import com.tinyasr.android.ListeningSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -24,6 +26,9 @@ internal class LiveSessionImpl(
         pipeline.stopRequested.set(true)
         job.join()
     }
+
+    override suspend fun switchLanguage(language: Language, packId: String?, onProgress: (PrepareProgress) -> Unit): LanguageInfo? =
+        pipeline.requestSwitch(language, packId, onProgress)
 
     override fun cancel() {
         if (cancelDone.compareAndSet(false, true)) {

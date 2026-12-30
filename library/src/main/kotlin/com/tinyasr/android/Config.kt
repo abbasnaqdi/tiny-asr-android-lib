@@ -19,6 +19,24 @@ data class ContextHints(
 
 enum class AudioSource { AUTO, VOICE_RECOGNITION, MIC }
 
+/** Power/battery profile. [Automatic] becomes [LowPower] when Android battery saver is on. */
+enum class PowerMode {
+    /** Let the library choose: Balanced, or LowPower when the system power-save mode is active. */
+    Automatic,
+    /** Default accuracy/performance balance. */
+    Balanced,
+    /** Battery-friendly: single worker thread, low-CPU live re-decoding, greedy default beam. */
+    LowPower,
+}
+
+/** How to handle a language that matches more than one installed model pack. */
+enum class AmbiguityPolicy {
+    /** Throw [TinyAsrException.AmbiguousModel] listing the installed candidates (explicit languages). */
+    Error,
+    /** Use the catalog's canonical default pack for that language. */
+    PreferDefault,
+}
+
 data class AudioConfig(
     val sampleRate: Int = 16_000,
     val channel: Int = 1,
@@ -28,6 +46,7 @@ data class AudioConfig(
 
 data class TranscribeOptions(
     val language: Language? = null,
+    val packId: String? = null,
     val beamWidth: Int? = null,
     val contextHints: ContextHints? = null,
     val paragraphing: Boolean? = null,
@@ -35,6 +54,7 @@ data class TranscribeOptions(
 
 data class ListeningOptions(
     val language: Language? = null,
+    val packId: String? = null,
     val beamWidth: Int? = null,
     val lowCpuMode: Boolean? = null,
     val audioConfig: AudioConfig? = null,
@@ -54,6 +74,8 @@ data class TinyAsrConfig(
     val contextHints: ContextHints = ContextHints(),
     val networkAllowed: Boolean = true,
     val audioConfig: AudioConfig = AudioConfig(),
+    val powerMode: PowerMode = PowerMode.Automatic,
+    val ambiguityPolicy: AmbiguityPolicy = AmbiguityPolicy.Error,
     /**
      * Local runtime model files supplied by the caller, keyed by asset id (`"fa"`, `"en-fa"`, `"vad"`,
      * `"tinylid"`, `"tinypar"`). Values may be uncompressed runtime files (`.tzf`, `silero_vad.onnx`, …)
@@ -75,6 +97,8 @@ class TinyAsrConfigBuilder {
     var contextHints: ContextHints = ContextHints()
     var networkAllowed: Boolean = true
     var audioConfig: AudioConfig = AudioConfig()
+    var powerMode: PowerMode = PowerMode.Automatic
+    var ambiguityPolicy: AmbiguityPolicy = AmbiguityPolicy.Error
     val modelFiles: MutableMap<String, File> = LinkedHashMap()
 
     /** `recognition { beam = 4; paragraphing = true }` */
@@ -92,9 +116,14 @@ class TinyAsrConfigBuilder {
         contextHints = ContextHintsBuilder().apply(block).build(contextHints)
     }
 
-    /** `live { lowCpu = true; threads = Threading.Auto; audio { chunkMillis = 20 } }` */
+    /** `live { lowCpu = true; threads = Threading.Auto; powerMode = PowerMode.LowPower; audio { chunkMillis = 20 } }` */
     fun live(block: LiveConfigBuilder.() -> Unit) {
         LiveConfigBuilder(config = audioConfig).apply(block).applyTo(this)
+    }
+
+    /** `models { ambiguityPolicy = AmbiguityPolicy.Error }` is also available via [ModelsConfigBuilder]. */
+    fun power(block: PowerConfigBuilder.() -> Unit) {
+        PowerConfigBuilder(this).apply(block)
     }
 
     fun model(assetId: String, file: File) {
@@ -113,8 +142,15 @@ class TinyAsrConfigBuilder {
         language = language, packId = packId, beamWidth = beamWidth, lowCpuMode = lowCpuMode,
         paragraphing = paragraphing, threads = threads, modelDirectory = modelDirectory,
         downloadBaseUrl = downloadBaseUrl, contextHints = contextHints, networkAllowed = networkAllowed,
-        audioConfig = audioConfig, modelFiles = modelFiles.toMap(),
+        audioConfig = audioConfig, powerMode = powerMode, ambiguityPolicy = ambiguityPolicy,
+        modelFiles = modelFiles.toMap(),
     )
+}
+
+class PowerConfigBuilder(private val config: TinyAsrConfigBuilder) {
+    var mode: PowerMode
+        get() = config.powerMode
+        set(value) { config.powerMode = value }
 }
 
 class RecognitionConfigBuilder {
@@ -144,6 +180,10 @@ class ModelsConfigBuilder(private val config: TinyAsrConfigBuilder) {
     var online: Boolean
         get() = config.networkAllowed
         set(value) { config.networkAllowed = value }
+
+    var ambiguityPolicy: AmbiguityPolicy
+        get() = config.ambiguityPolicy
+        set(value) { config.ambiguityPolicy = value }
 
     fun model(assetId: String, file: File) { config.model(assetId, file) }
     fun model(file: File) { config.model(file) }
@@ -179,6 +219,7 @@ class AudioConfigBuilder {
 class LiveConfigBuilder(private val config: AudioConfig) {
     var lowCpu: Boolean = false
     var threads: Threading = Threading.Auto
+    var powerMode: PowerMode = PowerMode.Automatic
     private var audioOverride: AudioConfig? = null
     private val audioBuilder = AudioConfigBuilder().apply {
         sampleRate = config.sampleRate; chunkMillis = config.chunkMillis; source = config.audioSource
@@ -193,6 +234,7 @@ class LiveConfigBuilder(private val config: AudioConfig) {
         b.lowCpuMode = lowCpu
         b.threads = threads
         b.audioConfig = audioOverride ?: config
+        if (powerMode != PowerMode.Automatic) b.powerMode = powerMode
     }
 }
 

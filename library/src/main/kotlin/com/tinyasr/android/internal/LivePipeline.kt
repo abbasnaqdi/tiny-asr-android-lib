@@ -9,7 +9,6 @@ import com.tinyasr.android.LanguageInfo
 import com.tinyasr.android.ListeningOptions
 import com.tinyasr.android.PrepareProgress
 import com.tinyasr.android.ResolvedLanguage
-import com.tinyasr.android.TinyAsrCatalog
 import com.tinyasr.android.TinyAsrConfig
 import com.tinyasr.android.TinyAsrException
 import com.tinyasr.android.TranscriptionResult
@@ -20,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -41,7 +41,6 @@ import kotlin.math.max
  *  → native Session push → typed [AsrEvent]s on a bounded event channel.
  */
 internal class LivePipeline(
-    private val catalog: TinyAsrCatalog,
     private val config: TinyAsrConfig,
     private val options: ListeningOptions,
     private val native: NativeBridge,
@@ -49,6 +48,8 @@ internal class LivePipeline(
     private val ioDispatcher: CoroutineDispatcher,
     private val captureFactory: (AudioConfig) -> AudioCapture,
     private val audioConfig: AudioConfig,
+    private val resolveExplicit: (Language, String?) -> ResolvedLanguage,
+    private val resolveDetected: (LidDetection) -> ResolvedLanguage,
     private val ensurePackLoaded: suspend (ResolvedLanguage, Boolean, (DownloadProgress) -> Unit) -> Long,
     private val ensureLidLoaded: suspend () -> Long,
     private val lidDetect: suspend (FloatArray) -> LidDetection?,
@@ -62,6 +63,30 @@ internal class LivePipeline(
     val stopRequested = AtomicBoolean(false)
     private val cancelRequested = AtomicBoolean(false)
     @Volatile private var capture: AudioCapture? = null
+
+    private class SwitchRequest(
+        val language: Language,
+        val packId: String?,
+        val onProgress: (PrepareProgress) -> Unit,
+        val reply: CompletableDeferred<Result<LanguageInfo?>>,
+    )
+
+    private val switchCommands = Channel<SwitchRequest>(16)
+    private val finished = AtomicBoolean(false)
+
+    suspend fun requestSwitch(language: Language, packId: String?, onProgress: (PrepareProgress) -> Unit): LanguageInfo? {
+        if (stopRequested.get() || cancelRequested.get() || finished.get()) throw TinyAsrException.EngineClosed()
+        val reply = CompletableDeferred<Result<LanguageInfo?>>()
+        switchCommands.send(SwitchRequest(language, packId, onProgress, reply))
+        return reply.await().getOrThrow()
+    }
+
+    private fun failPendingSwitches(cause: Throwable) {
+        while (true) {
+            val cmd = switchCommands.tryReceive().getOrNull() ?: break
+            cmd.reply.complete(Result.failure(cause))
+        }
+    }
 
     fun abort() {
         cancelRequested.set(true)
@@ -91,6 +116,7 @@ internal class LivePipeline(
         private val explicit: ResolvedLanguage?,
     ) {
         var sessionHandle = 0L
+        private var modelsHandle = 0L
         private var resamplerHandle = 0L
         var resolved: ResolvedLanguage? = explicit
         var detectedConfidence: Float? = null
@@ -201,7 +227,7 @@ internal class LivePipeline(
          * session and pushes pre-roll audio in order.
          */
         suspend fun lockAndPrepare(det: LidDetection, snapshot: FloatArray, confidence: Float, remainder: FloatArray?, drain: Boolean) {
-            val res = catalog.resolveDetected(det)
+            val res = resolveDetected(det)
             resolved = res
             detectedConfidence = confidence
             languageFlow.value = res.language
@@ -231,11 +257,75 @@ internal class LivePipeline(
                 }
             }
             send(AsrEvent.ModelPreparing(res.language, PrepareProgress.Ready(res.language)))
+            modelsHandle = models
             createSession(models, res.language.code)
             pushPcm(snapshot)
             if (remainder != null && remainder.isNotEmpty()) pushPcm(remainder)
             val extra = overflow.toArray()
             if (extra.isNotEmpty()) pushPcm(extra)
+        }
+
+        private suspend fun switchTo(language: Language, packId: String?, onProgress: (PrepareProgress) -> Unit): LanguageInfo {
+            if (language == Language.AUTO) {
+                throw TinyAsrException.InvalidInput("Switching a live session to AUTO is not supported; stop it and start a new session")
+            }
+            val target = resolveExplicit(language, packId)
+            val current = resolved
+            if (current != null && current.pack.id == target.pack.id && current.language.code == target.language.code && sessionHandle != 0L) {
+                return current.language
+            }
+            // Flush and free the current native session before the model may be replaced.
+            if (sessionHandle != 0L) {
+                val json = try { worker.run { native.sessionFinish(sessionHandle) } } catch (e: NativeFailure) { throw TinyAsrException.Inference(e.detail) }
+                handleEvents(json)
+                val sh = sessionHandle
+                sessionHandle = 0L
+                try { worker.call { native.sessionFree(sh) } } catch (_: Throwable) { }
+            }
+            send(AsrEvent.ModelPreparing(target.language, PrepareProgress.Loading(target.language)))
+            val models = ensurePackLoaded(target, paragraphing) { p ->
+                val pp = PrepareProgress.Downloading(p.assetId, p.bytesDownloaded, p.totalBytes, p.fraction)
+                eventChannel.trySend(AsrEvent.ModelPreparing(target.language, pp))
+                try { onProgress(pp) } catch (_: Throwable) { }
+            }
+            modelsHandle = models
+            send(AsrEvent.ModelPreparing(target.language, PrepareProgress.Ready(target.language)))
+            resolved = target
+            detectedConfidence = null
+            languageFlow.value = target.language
+            createSession(models, target.language.code)
+            send(AsrEvent.LanguageChanged(target.language))
+            return target.language
+        }
+
+        private suspend fun handleSwitch(cmd: SwitchRequest) {
+            val previous = resolved
+            try {
+                val info = switchTo(cmd.language, cmd.packId, cmd.onProgress)
+                cmd.reply.complete(Result.success(info))
+            } catch (e: CancellationException) {
+                cmd.reply.complete(Result.failure(e))
+                throw e
+            } catch (e: Throwable) {
+                // Restore the previous session if it was already torn down (e.g. download/load failure).
+                if (previous != null && sessionHandle == 0L) {
+                    try {
+                        val models = ensurePackLoaded(previous, paragraphing) { }
+                        modelsHandle = models
+                        resolved = previous
+                        languageFlow.value = previous.language
+                        createSession(models, previous.language.code)
+                    } catch (_: Throwable) { }
+                }
+                cmd.reply.complete(Result.failure(e))
+            }
+        }
+
+        private suspend fun processPendingSwitches() {
+            while (true) {
+                val cmd = switchCommands.tryReceive().getOrNull() ?: break
+                handleSwitch(cmd)
+            }
         }
 
         private suspend fun tryDetect(snapshot: FloatArray): Pair<LidDetection, Float>? {
@@ -262,6 +352,7 @@ internal class LivePipeline(
                         eventChannel.trySend(AsrEvent.ModelPreparing(r.language, PrepareProgress.Downloading(p.assetId, p.bytesDownloaded, p.totalBytes, p.fraction)))
                     }
                     send(AsrEvent.ModelPreparing(r.language, PrepareProgress.Ready(r.language)))
+                    modelsHandle = models
                     createSession(models, r.language.code)
                 } else {
                     // make sure TinyLID is available before capture starts (downloads may take long)
@@ -288,6 +379,7 @@ internal class LivePipeline(
                     var milestoneIdx = 0
                     try {
                     for (chunk in channelAudio) {
+                        processPendingSwitches()
                         val pcm = resample(chunk, false)
                         if (pcm.isEmpty()) continue
                         if (locked) {
@@ -343,6 +435,7 @@ internal class LivePipeline(
                         if (lockedNow) locked = true
                     }
                     // capture ended
+                    processPendingSwitches()
                     if (!locked) {
                         val snapshot = preRoll!!.toArray()
                         if (snapshot.isEmpty()) throw TinyAsrException.NoSpeechDetected()
@@ -388,7 +481,7 @@ internal class LivePipeline(
         val channelAudio = Channel<FloatArray>(AUDIO_CHANNEL_CAPACITY)
         try {
             val explicit: ResolvedLanguage? = if (auto) null else {
-                val r = catalog.resolve(requested.code, config.packId) ?: throw TinyAsrException.UnsupportedLanguage(requested.code)
+                val r = resolveExplicit(requested, options.packId)
                 languageFlow.value = r.language
                 r
             }
@@ -403,6 +496,8 @@ internal class LivePipeline(
         } catch (e: Throwable) {
             sendError(TinyAsrException.Inference(e.message ?: "live transcription failed"))
         } finally {
+            finished.set(true)
+            failPendingSwitches(TinyAsrException.EngineClosed())
             channelAudio.cancel()
             eventChannel.close()
         }

@@ -18,6 +18,21 @@ sealed class TinyAsrException(message: String, cause: Throwable? = null) : Excep
         override val code: String get() = "UNSUPPORTED_LANGUAGE"
     }
 
+    /** One installed model pack that can recognize the requested language (for ambiguity resolution). */
+    data class ModelCandidate(val packId: String, val languageCode: String, val displayName: String)
+
+    /** Several installed packs can recognize the requested language; choose one with `packId`/`selectPack`. */
+    class AmbiguousModel(
+        val languageCode: String,
+        val candidates: List<ModelCandidate>,
+    ) : TinyAsrException(
+        "Language '$languageCode' matches multiple installed model packs: " +
+            candidates.joinToString { "${it.packId} (${it.languageCode})" } +
+            ". Choose one with packId / selectPack()."
+    ) {
+        override val code: String get() = "AMBIGUOUS_MODEL"
+    }
+
     class UnsupportedDetectedLanguage(val detectedCode: String, val confidence: Float) :
         TinyAsrException("Detected language '$detectedCode' has no ASR model") {
         override val code: String get() = "UNSUPPORTED_DETECTED_LANGUAGE"

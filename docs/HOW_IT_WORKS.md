@@ -404,6 +404,29 @@ banner with retry/dismiss, record/stop action dock with pulse ring, light/dark
 Material 3 themes, `ACTION_VIEW` audio intent handling and a `FileProvider`
 for share/open. All functionality is real; no mocked results.
 
+### 2.9.1 Adaptive language switching, model resolution, power
+
+- `EngineCoordinator.resolveExplicit(language, packId, ambiguityOverride)` collects candidate packs via
+  `catalog.resolve(code, pack.id)` for every pack, treats a pack as available when
+  `modelManager.installed(pack)` is non-null or `config.modelFiles` overrides it, and: unique available
+  → it; multiple → `AmbiguousModel` (or canonical default with `PreferDefault`); none → canonical
+  default. `resolveDetected` maps LID codes and forces `PreferDefault`.
+- `switchLanguage` without live runs under `opLock`/`fileOps` like `prepare`; with live it calls
+  `LivePipeline.requestSwitch` (a `Channel<SwitchRequest>` command with a `CompletableDeferred` reply).
+  `LivePipeline.Run.processPendingSwitches()` runs at each audio chunk: `switchTo` validates/resolves
+  first (so validation errors keep the current session), flushes + frees the old native session,
+  calls `ensurePackLoaded` (emitting `ModelPreparing` via `trySend`, guaranteed `Ready` via `send`),
+  creates a new native `Session`, updates `resolved`/`modelsHandle`/`languageFlow`, and emits
+  `AsrEvent.LanguageChanged`. On post-teardown failure the previous session is restored and the
+  exception is returned to the caller. Pending switch commands are failed with `EngineClosed` in the
+  pipeline's `finally`.
+- `unload()` frees the loaded pack/LID handles on the worker under `opLock` and clears
+  `preparedFlag`/`verifiedAssets`; models remain installed on disk.
+- Power: `effectiveConfig()` in `EngineCoordinator` maps `PowerMode.LowPower` to
+  `Threading.Fixed(1)`, `lowCpuMode = true`, and greedy default beam (`beam = 1` when config beam is
+  0); `AndroidEngine` maps `PowerMode.Automatic` to `LowPower` when `PowerManager.isPowerSaveMode` is
+  true. No wake locks, polling or timers exist; idle threads block on queues.
+
 ### 2.10 Build, packaging and distribution
 
 `./build.sh` is the single build entry point: catalog check → host + 3-ABI native builds + ELF

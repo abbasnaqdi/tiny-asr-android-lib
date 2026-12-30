@@ -13,6 +13,16 @@ leaving the device.
   themselves — including 12 Arabic variants, `zh-Hans`/`zh-Hant`, Japanese
   Hiragana/Katakana, Serbian Cyrillic/Latin, Uzbek Latin/Cyrillic/mixed,
   Kurdish Kurmanji/Sorani and Norwegian Bokmål/Nynorsk.
+- **Adaptive language switching**: `asr.switchLanguage(...)` (engine-wide) and `session.switchLanguage(...)`
+  (mid-live-session; flushes the current sentence, swaps the model, keeps capturing, emits
+  `AsrEvent.LanguageChanged`). `TinyAsr.unload()` frees native models between uses.
+- **Smart model resolution**: installed models are preferred automatically; if several installed packs
+  match a language the library throws `TinyAsrException.AmbiguousModel` listing candidates (or use
+  `AmbiguityPolicy.PreferDefault` / `packId`); `ModelManager.resolve(language)` reports
+  `Ready / Bundled / NeedsDownload / Ambiguous / Unsupported / Auto` before loading.
+- **Battery-aware**: `PowerMode.Automatic/Balanced/LowPower` (Android battery saver automatically
+  selects LowPower: single worker thread, low-CPU live decoding, greedy default beam); no wake locks,
+  no polling, worker sleeps when idle.
 - **Automatic language identification**: real TinyLID (78 languages + `other`,
   VAD-filtered); LID-only languages (`ca`, `ne`, `sw`, `tl`) return an explicit
   typed error instead of a silent wrong guess.
@@ -130,6 +140,32 @@ val result = asr.transcribe(audioUri)
 println("${result.language.displayName}: ${result.text}")
 asr.close()
 ```
+
+### Adaptive switching, model resolution and battery
+
+```kotlin
+// switch language at runtime (engine-wide, or mid-live-session while audio keeps being captured)
+val info: LanguageInfo? = asr.switchLanguage(Language.ENGLISH)       // prepares/downloads if needed
+val live = asr.startListening()
+live.events.collect { e -> if (e is AsrEvent.LanguageChanged) showLanguage(e.language) }
+live.switchLanguage(Language.PERSIAN)                                // flushes old sentence, switches model
+asr.unload()                                                         // free native models between uses
+
+// preflight: what will happen for a language?
+when (val r = asr.modelManager.resolve(Language.ENGLISH)) {
+    is ModelResolution.Ready -> use(r.installed, r.pack)
+    is ModelResolution.Bundled -> prepare()        // installs from assets offline
+    is ModelResolution.NeedsDownload -> showSize(r.gzipBytes)
+    is ModelResolution.Ambiguous -> pick(r.installed)   // or config packId / AmbiguityPolicy.PreferDefault
+    is ModelResolution.Unsupported -> showUnsupported()
+    is ModelResolution.Auto -> ensureLid(r)
+}
+```
+
+Battery: `PowerMode.Automatic` (default) maps to `LowPower` when Android battery saver is on
+(single worker thread, low-CPU live re-decoding, greedy default beam); `Balanced` and `LowPower` can
+be set explicitly via config/DSL. There are no wake locks, timers or polling; the native worker
+block-parks on its queue when idle.
 
 ### Supply models yourself (path, URL, bundled assets)
 
@@ -329,9 +365,9 @@ Rust nor NDK).
   hardware (no device available; compiled and ELF-verified only).
 - **Not externally verified**: JitPack resolution and GitHub Actions remote runs
   (see `docs/PUBLISHING.md` §7).
-- **Coverage**: see `docs/TESTING.md` — Kotlin library **90.49% line / 73.23% branch**
-  (unit + instrumented merged, JaCoCo; 82.31% instruction, 83.17% method), sample app
-  **86.36% line / 61.47% branch** (86.96% instruction, 86.25% method), Rust wrapper
+- **Coverage**: see `docs/TESTING.md` — Kotlin library **90.21% line / 72.61% branch**
+  (unit + instrumented merged, JaCoCo; 82.63% instruction, 82.91% method), sample app
+  **86.30% line / 61.38% branch** (86.78% instruction, 86.30% method), Rust wrapper
   **90.70% line / 91.34% function / 88.08% region** (llvm-cov, unit + real-model +
   host JNI tests). The required 100% line/branch/function target is **not yet met**;
   remaining gaps are listed in `docs/TESTING.md`.

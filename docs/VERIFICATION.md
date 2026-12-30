@@ -37,7 +37,7 @@ dynamic JNI exports.)
 
 | Suite | Result |
 | --- | --- |
-| Library JVM (`:library:testDebugUnitTest`) | **70 tests, 0 failed** |
+| Library JVM (`:library:testDebugUnitTest`) | **76 tests, 0 failed** |
 | Sample JVM (`:sample:testDebugUnitTest`) | **3 tests, 0 failed** |
 | Rust unit (`cargo test --locked`) | **15 tests, 0 failed** |
 | Rust real-model (`engine_models`, release) | **4 tests, 0 failed** (session 10 s fa, file en, LID, resample) |

@@ -26,6 +26,7 @@ class HelpersTest {
         assertTrue(friendlyErrorMessage(TinyAsrException.NativeLoad("x", null)).contains("loaded"))
         assertTrue(friendlyErrorMessage(TinyAsrException.UnsupportedAbi(listOf("mips"))).contains("architecture"))
         assertTrue(friendlyErrorMessage(TinyAsrException.UnsupportedLanguage("xx")).contains("xx"))
+        assertTrue(friendlyErrorMessage(TinyAsrException.AmbiguousModel("fa", listOf(TinyAsrException.ModelCandidate("fa", "fa", "Persian")))).contains("Multiple installed models"))
         assertTrue(friendlyErrorMessage(TinyAsrException.UnsupportedDetectedLanguage("ca", 0.9f)).contains("ca"))
         assertTrue(friendlyErrorMessage(TinyAsrException.NoSpeechDetected()).contains("No speech"))
         assertTrue(friendlyErrorMessage(TinyAsrException.ModelMissing("fa")).contains("not installed"))
@@ -41,7 +42,8 @@ class HelpersTest {
         assertTrue(friendlyErrorMessage(TinyAsrException.Busy("live")).contains("running"))
         for (e in listOf(
             TinyAsrException.NativeLoad("x", null), TinyAsrException.UnsupportedAbi(emptyList()),
-            TinyAsrException.UnsupportedLanguage("x"), TinyAsrException.UnsupportedDetectedLanguage("x", 0f),
+            TinyAsrException.UnsupportedLanguage("x"), TinyAsrException.AmbiguousModel("x", emptyList()),
+            TinyAsrException.UnsupportedDetectedLanguage("x", 0f),
             TinyAsrException.NoSpeechDetected(), TinyAsrException.ModelMissing("x"), TinyAsrException.ModelDownload("x", "m"),
             TinyAsrException.CorruptAsset("x", "r"), TinyAsrException.ModelIncompatible("r"), TinyAsrException.AudioDecode("m"),
             TinyAsrException.InvalidInput("m"), TinyAsrException.PermissionRequired(), TinyAsrException.InsufficientStorage(1, 0),

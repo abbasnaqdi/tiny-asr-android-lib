@@ -4,6 +4,8 @@ import com.tinyasr.android.AssetDescriptor
 import com.tinyasr.android.DownloadPhase
 import com.tinyasr.android.DownloadProgress
 import com.tinyasr.android.InstalledAsset
+import com.tinyasr.android.Language
+import com.tinyasr.android.ModelResolution
 import com.tinyasr.android.ModelManager
 import com.tinyasr.android.TinyAsrCatalog
 import com.tinyasr.android.TinyAsrException
@@ -328,6 +330,48 @@ internal class DefaultModelManager(
             if (e is IOException) throw TinyAsrException.InvalidInput("Installation failed: ${e.message}")
             throw e
         }
+    }
+
+    private fun hasBundled(asset: AssetDescriptor): Boolean {
+        val opener = assetOpener ?: return false
+        val opened = openBundled(asset) ?: return false
+        try { opened.first.close() } catch (_: IOException) { }
+        return true
+    }
+
+    override fun resolve(language: Language, packId: String?): ModelResolution {
+        if (language == Language.AUTO) {
+            val lidAsset = catalog.asset("tinylid")!!
+            val vadAsset = catalog.asset("vad")!!
+            return ModelResolution.Auto(
+                lidInstalled = store.isInstalled(lidAsset),
+                vadInstalled = store.isInstalled(vadAsset),
+                lidGzipBytes = lidAsset.gzipBytes,
+            )
+        }
+        if (packId != null) {
+            val resolved = catalog.resolve(language.code, packId) ?: return ModelResolution.Unsupported(language.code)
+            val asset = catalog.asset(resolved.pack.id)!!
+            val inst = store.installed(asset)
+            return when {
+                inst != null -> ModelResolution.Ready(resolved.language, resolved.pack, inst)
+                hasBundled(asset) -> ModelResolution.Bundled(resolved.language, resolved.pack)
+                else -> ModelResolution.NeedsDownload(resolved.language, resolved.pack, resolved.pack.gzipBytes)
+            }
+        }
+        val candidates = catalog.packs.mapNotNull { p -> catalog.resolve(language.code, p.id) }
+        if (candidates.isEmpty()) return ModelResolution.Unsupported(language.code)
+        val installed = candidates.filter { store.isInstalled(catalog.asset(it.pack.id)!!) }
+        if (installed.size == 1) {
+            val r = installed[0]
+            return ModelResolution.Ready(r.language, r.pack, store.installed(catalog.asset(r.pack.id)!!)!!)
+        }
+        if (installed.size > 1) return ModelResolution.Ambiguous(language.code, installed.map { it.language })
+        val bundled = candidates.filter { hasBundled(catalog.asset(it.pack.id)!!) }
+        if (bundled.size == 1) return ModelResolution.Bundled(bundled[0].language, bundled[0].pack)
+        if (bundled.size > 1) return ModelResolution.Ambiguous(language.code, bundled.map { it.language })
+        val canonical = catalog.resolve(language.code, null) ?: candidates.first()
+        return ModelResolution.NeedsDownload(canonical.language, canonical.pack, canonical.pack.gzipBytes)
     }
 
     internal fun deepVerify(assetId: String): Boolean {

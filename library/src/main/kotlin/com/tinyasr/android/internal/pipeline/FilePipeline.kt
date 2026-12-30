@@ -2,7 +2,6 @@ package com.tinyasr.android.internal.pipeline
 
 import com.tinyasr.android.Language
 import com.tinyasr.android.ResolvedLanguage
-import com.tinyasr.android.TinyAsrCatalog
 import com.tinyasr.android.TinyAsrConfig
 import com.tinyasr.android.TinyAsrException
 import com.tinyasr.android.TranscribeOptions
@@ -18,8 +17,8 @@ import com.tinyasr.android.internal.NativeWorker
 import com.tinyasr.android.internal.TextAssembler
 import com.tinyasr.android.internal.audio.DecodedAudio
 import com.tinyasr.android.internal.audio.PcmChunk
+import com.tinyasr.android.internal.LidDetection
 import com.tinyasr.android.internal.parseLidDetect
-import com.tinyasr.android.internal.resolveDetected
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ensureActive
@@ -32,13 +31,14 @@ import java.io.IOException
  * sliding window.
  */
 internal class FilePipeline(
-    private val catalog: TinyAsrCatalog,
     private val config: TinyAsrConfig,
     private val native: NativeBridge,
     private val worker: NativeWorker,
     private val ioDispatcher: CoroutineDispatcher,
     private val decoded: DecodedAudio,
     private val options: TranscribeOptions,
+    private val resolveExplicit: (Language, String?) -> ResolvedLanguage,
+    private val resolveDetected: (LidDetection) -> ResolvedLanguage,
     private val ensurePackLoaded: suspend (ResolvedLanguage, Boolean) -> Long,
     private val ensureLidLoaded: suspend () -> Long,
     private val onProgress: (TranscriptionProgress) -> Unit,
@@ -154,7 +154,7 @@ internal class FilePipeline(
         var lidTried30 = false
         var anySourceSamples = false
         try {
-            val explicitResolved = if (auto) null else (catalog.resolve(requestedLanguage.code, config.packId) ?: throw TinyAsrException.UnsupportedLanguage(requestedLanguage.code))
+            val explicitResolved = if (auto) null else resolveExplicit(requestedLanguage, options.packId)
             if (!auto) {
                 val r = explicitResolved!!
                 val modelsHandle = ensurePackLoaded(r, paragraphing)
@@ -204,7 +204,7 @@ internal class FilePipeline(
                         if (tryNow) {
                             val det = detectOrNull(snapshot)
                             if (det != null) {
-                                val resolved = catalog.resolveDetected(det)
+                                val resolved = resolveDetected(det)
                                 val modelsHandle = ensurePackLoaded(resolved, paragraphing)
                                 ensureLanguage = resolved
                                 detectedConfidence = det.confidence
@@ -231,7 +231,7 @@ internal class FilePipeline(
                         val snapshot = lidBuffer!!.toArray()
                         if (snapshot.isEmpty()) throw TinyAsrException.NoSpeechDetected()
                         val det = detectOrNull(snapshot) ?: throw TinyAsrException.NoSpeechDetected()
-                        val resolved = catalog.resolveDetected(det)
+                        val resolved = resolveDetected(det)
                         val modelsHandle = ensurePackLoaded(resolved, paragraphing)
                         ensureLanguage = resolved
                         detectedConfidence = det.confidence

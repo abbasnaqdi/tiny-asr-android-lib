@@ -289,15 +289,16 @@ class CoverageExtrasTest {
         val fake = object : ModelManager {
             override val catalog = catalog
             override val modelDirectory: File = dir
-            override fun installed(assetId: String) = InstalledAsset(assetId, garbage.path, garbage.length(), "0")
+            override fun resolve(language: Language, packId: String?) = ModelResolution.Unsupported(language.code)
+            override fun installed(assetId: String) = if (assetId == "fa" || assetId == "vad" || assetId == "tinypar") InstalledAsset(assetId, garbage.path, garbage.length(), "0") else null
             override fun installedPacks() = listOf("fa")
             override fun cacheSizeBytes() = garbage.length()
-            override suspend fun ensurePack(packId: String, onProgress: (DownloadProgress) -> Unit) = installed(packId)
-            override suspend fun ensureComponent(componentId: String, onProgress: (DownloadProgress) -> Unit) = installed(componentId)
-            override suspend fun installFromFile(assetId: String, source: File, onProgress: (DownloadProgress) -> Unit) = installed(assetId)
-            override suspend fun installFromUrl(assetId: String, url: String, onProgress: (DownloadProgress) -> Unit) = installed(assetId)
-            override suspend fun installFromStream(assetId: String, input: InputStream, onProgress: (DownloadProgress) -> Unit) = installed(assetId)
-            override suspend fun installFromAssets(assetPath: String, onProgress: (DownloadProgress) -> Unit) = installed("vad")
+            override suspend fun ensurePack(packId: String, onProgress: (DownloadProgress) -> Unit) = installed(packId) ?: installed("fa")!!
+            override suspend fun ensureComponent(componentId: String, onProgress: (DownloadProgress) -> Unit) = installed(componentId) ?: installed("fa")!!
+            override suspend fun installFromFile(assetId: String, source: File, onProgress: (DownloadProgress) -> Unit) = installed(assetId) ?: installed("fa")!!
+            override suspend fun installFromUrl(assetId: String, url: String, onProgress: (DownloadProgress) -> Unit) = installed(assetId) ?: installed("fa")!!
+            override suspend fun installFromStream(assetId: String, input: InputStream, onProgress: (DownloadProgress) -> Unit) = installed(assetId) ?: installed("fa")!!
+            override suspend fun installFromAssets(assetPath: String, onProgress: (DownloadProgress) -> Unit) = installed("vad")!!
             override fun delete(assetId: String) = false
             override fun deletePack(packId: String) = false
             override fun clearAll() = false

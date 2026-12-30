@@ -23,17 +23,17 @@ Built from vendored `native/third_party/tinyasr` (commit `c2e03f2`) with `cargo 
 
 ## Library artifacts (AAR)
 
-Base AAR (universal, model-free): **2.34 MB (2.23 MiB)**. Outputs are written to `dist/1.0.0/`.
+Base AAR (universal, model-free): **2.38 MB (2.27 MiB)**. Outputs are written to `dist/1.0.0/`.
 
 | Artifact | CPU ABIs | Bundled models (assets/models/) | Size |
 | --- | --- | --- | --- |
-| `tinyasr-android-1.0.0.aar` | all (universal) | — (models downloaded or supplied by the app) | 2.34 MB (2.23 MiB) |
-| `tinyasr-android-1.0.0-arm64-v8a.aar` | arm64-v8a | — (models downloaded or supplied by the app) | 1.02 MB (0.98 MiB) |
-| `tinyasr-android-1.0.0-armeabi-v7a.aar` | armeabi-v7a | — (models downloaded or supplied by the app) | 0.93 MB (0.89 MiB) |
-| `tinyasr-android-1.0.0-x86_64.aar` | x86_64 | — (models downloaded or supplied by the app) | 1.17 MB (1.12 MiB) |
-| `tinyasr-android-1.0.0-fa.aar` | all (universal) | fa.tzf.gz, silero_vad.onnx.gz, tinypar.tpar.gz | 40.80 MB (38.91 MiB) |
-| `tinyasr-android-1.0.0-en.aar` | all (universal) | en-ru-uk.tzf.gz, silero_vad.onnx.gz, tinypar.tpar.gz | 38.39 MB (36.61 MiB) |
-| `tinyasr-android-1.0.0-auto-en-fa.aar` | all (universal) | fa.tzf.gz, en-ru-uk.tzf.gz, silero_vad.onnx.gz, tinylid.bin.gz, tinypar.tpar.gz | 78.08 MB (74.47 MiB) |
+| `tinyasr-android-1.0.0.aar` | all (universal) | — (models downloaded or supplied by the app) | 2.38 MB (2.27 MiB) |
+| `tinyasr-android-1.0.0-arm64-v8a.aar` | arm64-v8a | — (models downloaded or supplied by the app) | 1.07 MB (1.02 MiB) |
+| `tinyasr-android-1.0.0-armeabi-v7a.aar` | armeabi-v7a | — (models downloaded or supplied by the app) | 0.98 MB (0.93 MiB) |
+| `tinyasr-android-1.0.0-x86_64.aar` | x86_64 | — (models downloaded or supplied by the app) | 1.21 MB (1.16 MiB) |
+| `tinyasr-android-1.0.0-fa.aar` | all (universal) | fa.tzf.gz, silero_vad.onnx.gz, tinypar.tpar.gz | 40.85 MB (38.96 MiB) |
+| `tinyasr-android-1.0.0-en.aar` | all (universal) | en-ru-uk.tzf.gz, silero_vad.onnx.gz, tinypar.tpar.gz | 38.43 MB (36.65 MiB) |
+| `tinyasr-android-1.0.0-auto-en-fa.aar` | all (universal) | fa.tzf.gz, en-ru-uk.tzf.gz, silero_vad.onnx.gz, tinylid.bin.gz, tinypar.tpar.gz | 78.13 MB (74.51 MiB) |
 
 Bundled variants are universal (all 3 ABIs). At runtime the library checks `assets/models/<downloadFile>` first and installs the bundled asset offline with SHA-256 verification before any network download; the model-free AAR downloads from the pinned Hugging Face revision or accepts `ModelManager.installFromUrl/installFromFile/…` and `TinyAsrConfig.modelFiles`.
 

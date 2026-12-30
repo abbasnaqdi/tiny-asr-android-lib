@@ -20,6 +20,7 @@ internal fun friendlyErrorMessage(e: TinyAsrException): String = when (e) {
     is TinyAsrException.UnsupportedAbi -> "This device's CPU architecture is not supported."
     is TinyAsrException.UnsupportedLanguage -> "That language is not available (${e.languageCode})."
     is TinyAsrException.UnsupportedDetectedLanguage -> "Detected language \"${e.detectedCode}\" has no recognition model yet."
+    is TinyAsrException.AmbiguousModel -> "Multiple installed models match ${e.languageCode} (${e.candidates.joinToString { it.packId }}). Choose one in settings."
     is TinyAsrException.NoSpeechDetected -> "No speech was found. Try speaking a little longer or choose another recording."
     is TinyAsrException.ModelMissing -> "The model for this language is not installed."
     is TinyAsrException.ModelDownload -> "Download failed. Check your connection and try again."

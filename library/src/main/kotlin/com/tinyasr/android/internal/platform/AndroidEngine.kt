@@ -4,7 +4,9 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import com.tinyasr.android.ModelManager
+import com.tinyasr.android.PowerMode
 import com.tinyasr.android.TinyAsr
 import com.tinyasr.android.TinyAsrCatalog
 import com.tinyasr.android.TinyAsrConfig
@@ -49,7 +51,11 @@ internal object AndroidEngine {
             native = JniNativeBridge,
             ioDispatcher = Dispatchers.IO,
         )
-        return EngineCoordinator(config, catalog, manager, deps)
+        val effective = if (config.powerMode == PowerMode.Automatic) {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (pm?.isPowerSaveMode == true) config.copy(powerMode = PowerMode.LowPower) else config
+        } else config
+        return EngineCoordinator(effective, catalog, manager, deps)
     }
 
     fun modelManager(context: Context, config: TinyAsrConfig, catalog: TinyAsrCatalog = CatalogParser.loadEmbedded()): ModelManager {

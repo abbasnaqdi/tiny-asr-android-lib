@@ -9,6 +9,8 @@ sealed interface PrepareProgress {
 sealed interface AsrEvent {
     data class LanguageDetected(val language: LanguageInfo, val confidence: Float) : AsrEvent
     data class ModelPreparing(val language: LanguageInfo, val progress: PrepareProgress? = null) : AsrEvent
+    /** The live session switched to another language (previous session was flushed with a final Commit). */
+    data class LanguageChanged(val language: LanguageInfo) : AsrEvent
     data class Partial(
         val open: List<TranscriptionWord>,
         val tail: List<TranscriptionWord>,

@@ -14,6 +14,13 @@ interface ListeningSession : Closeable {
     val language: StateFlow<LanguageInfo?>
     /** Graceful stop: flush the recognizer, emit final events and [AsrEvent.Completed], then complete. */
     suspend fun stop()
+    /**
+     * Switches the running live session to another explicit language: flushes the current session (final
+     * Commit), loads/switches the model if needed (emitting `ModelPreparing` progress), starts a new
+     * native session and emits [AsrEvent.LanguageChanged]; audio keeps being captured/buffered meanwhile.
+     * Switching to [Language.AUTO] on a running session is not supported (start a new session).
+     */
+    suspend fun switchLanguage(language: Language, packId: String? = null, onProgress: (PrepareProgress) -> Unit = {}): LanguageInfo?
     /** Immediate stop: cancel processing and release native resources. Idempotent. */
     fun cancel()
     override fun close() = cancel()
@@ -25,8 +32,20 @@ interface TinyAsr : Closeable {
     val config: TinyAsrConfig
     val isPrepared: Boolean
     val preparedLanguage: LanguageInfo?
+    /** Currently active language (initially [TinyAsrConfig.language], changed by [switchLanguage]). */
+    val currentLanguage: Language
 
     suspend fun prepare(onProgress: (PrepareProgress) -> Unit = {})
+
+    /**
+     * Changes the active language/model while the engine is open: for a live session delegates the switch
+     * to it; otherwise resolves the model (installed-aware, ambiguity-aware), downloads/loads it and marks
+     * the engine prepared. [Language.AUTO] prepares TinyLID.
+     */
+    suspend fun switchLanguage(language: Language, packId: String? = null, onProgress: (PrepareProgress) -> Unit = {}): LanguageInfo?
+
+    /** Frees loaded native models/LID while keeping the engine open; the next prepare/transcribe/live call reloads them. */
+    suspend fun unload()
 
     suspend fun transcribe(uri: Uri, options: TranscribeOptions = TranscribeOptions(), onProgress: (TranscriptionProgress) -> Unit = {}): TranscriptionResult
     suspend fun transcribe(file: File, options: TranscribeOptions = TranscribeOptions(), onProgress: (TranscriptionProgress) -> Unit = {}): TranscriptionResult

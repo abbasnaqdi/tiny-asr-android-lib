@@ -325,6 +325,55 @@ sealed interface AsrEvent {
   (`NonCancellable`), but requires a collector to drain the bounded channel.
   `cancel()` discards buffered events and closes the flow without events.
 
+## Adaptive switching, model resolution and power
+
+```kotlin
+interface TinyAsr {
+    val currentLanguage: Language
+    suspend fun switchLanguage(language: Language, packId: String? = null, onProgress: (PrepareProgress) -> Unit = {}): LanguageInfo?
+    suspend fun unload()
+}
+interface ListeningSession {
+    suspend fun switchLanguage(language: Language, packId: String? = null, onProgress: (PrepareProgress) -> Unit = {}): LanguageInfo?
+}
+interface ModelManager {
+    fun resolve(language: Language, packId: String? = null): ModelResolution
+}
+```
+
+- **Language resolution** (explicit language, no `packId`): the catalog candidates supporting the code
+  are checked against installed packs (and `modelFiles` overrides). Exactly one available → it is used
+  even if it is not the canonical pack. More than one → `TinyAsrException.AmbiguousModel(code,
+  candidates)` with `candidates: List<ModelCandidate(packId, languageCode, displayName)>` unless
+  `ambiguityPolicy = AmbiguityPolicy.PreferDefault` (uses the canonical default) or a `packId` is set
+  (config, `TranscribeOptions.packId`, `ListeningOptions.packId`, `switchLanguage(packId=…)`). None →
+  the canonical default is resolved and prepared/downloaded normally; offline failure is
+  `TinyAsrException.ModelMissing`. AUTO-detected languages prefer a unique installed pack, otherwise the
+  canonical default (never throws ambiguity); the chosen pack is visible as `result.language.packId`.
+- **`switchLanguage` (engine)**: with no live session, resolves/prepares/downloads the new language
+  under the engine lock, updates `currentLanguage`/`preparedLanguage` and subsequent calls default to
+  it; `Language.AUTO` prepares TinyLID and returns `null`. With an active live session it delegates to
+  `ListeningSession.switchLanguage` (explicit targets only; switching a live session to AUTO throws
+  `InvalidInput` — stop and start a new session).
+- **`ListeningSession.switchLanguage`**: flushes the current native session (final `Commit`/`Replace`),
+  frees its handle, loads the new model if needed (emitting `ModelPreparing`; audio keeps flowing into
+  the bounded capture channel), starts a new native session for the new language, updates
+  `language` StateFlow and emits `AsrEvent.LanguageChanged(language)`. Validation errors (unsupported
+  language, ambiguous model, AUTO) are thrown to the caller and leave the current session running. If
+  model download/load fails after teardown, the previous session is restored and the exception is
+  thrown; committed words across languages are kept in the final `TranscriptionResult` (whose
+  `language` is the final session language).
+- **`unload()`**: frees the loaded ASR/LID native handles (engine stays open); the next prepare,
+  transcribe or live session reloads/installs as needed. Throws `Busy` while a live session is active.
+- **`ModelManager.resolve(language, packId?)`** returns `ModelResolution`: `Ready(language, pack,
+  installed)`, `Bundled(language, pack)`, `NeedsDownload(language, pack, gzipBytes)`,
+  `Ambiguous(languageCode, installed)`, `Unsupported(languageCode)`, or `Auto(lidInstalled,
+  vadInstalled, lidGzipBytes)`.
+- **Power**: `PowerMode.Automatic` (default; Android battery saver ⇒ LowPower), `Balanced`,
+  `LowPower` (1 worker thread, `lowCpuMode = true`, greedy beam when beam is default). Configure via
+  `TinyAsrConfig.powerMode` or `power { mode = … }` / `live { powerMode = … }`.
+- **`AsrEvent.LanguageChanged(language)`** is emitted after a successful live switch.
+
 ## Errors
 
 `sealed class TinyAsrException(message, cause) : Exception`, each with
@@ -335,6 +384,7 @@ sealed interface AsrEvent {
 | `NativeLoad` | message, cause | `NATIVE_LOAD` |
 | `UnsupportedAbi` | `abis` | `UNSUPPORTED_ABI` |
 | `UnsupportedLanguage` | `languageCode` | `UNSUPPORTED_LANGUAGE` |
+| `AmbiguousModel` | `languageCode`, `candidates` | `AMBIGUOUS_MODEL` |
 | `UnsupportedDetectedLanguage` | `detectedCode`, `confidence` | `UNSUPPORTED_DETECTED_LANGUAGE` |
 | `NoSpeechDetected` | — | `NO_SPEECH` |
 | `ModelMissing` | `assetId` | `MODEL_MISSING` |
