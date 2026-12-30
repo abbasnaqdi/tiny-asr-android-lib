@@ -58,15 +58,15 @@ Zipformer (TZF3–TZF6, chunks 320 ms or 640 ms). Registry fields per pack:
 | `yue` | yue | TZF7 zapformer | 320 |
 | `zh` | zh-Hans, zh-Hant | TZF6 zipformer | 640 |
 
-Download sizes 30.11–39.73 MB; raw 34.62–49.85 MB. Sum of all packs ≈ 1.30 GB gzip, ≈ 1.55 GB
-installed. Never downloaded eagerly.
+Download sizes 30.11–39.73 MB; raw 34.62–49.85 MB. Sum of all packs ≈ 1.354 GB gzip, ≈ 1.557 GB
+installed (exact catalog sums). Never downloaded eagerly.
 
 ### 1.2 Components
 
 | Id | File | Download | Gz bytes | Raw bytes | When |
 | --- | --- | --- | --- | --- | --- |
 | `vad` | `silero_vad.onnx` | `silero_vad.onnx.gz` | 1,936,861 | 2,204,103 | always (required by `Models::load` and `tinylid.set_vad`) |
-| `tinylid` | `tinylid.bin` | `tinylid.bin.gz` | 3,877,996 | 4,391,xxx | `Language.AUTO` only |
+| `tinylid` | `tinylid.bin` | `tinylid.bin.gz` | 3,877,996 | 4,443,098 | `Language.AUTO` only |
 | `tinypar` | `tinypar.tpar` | `tinypar.tpar.gz` | 714,826 | 809,036 | when `paragraphing = true` (default), optional |
 
 `tinylid` metadata in catalog: version 1, 80 mels, d=384, 6 heads, 4 layers, 79 classes, full

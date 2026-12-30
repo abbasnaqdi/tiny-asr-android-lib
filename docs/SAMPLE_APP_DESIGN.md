@@ -177,7 +177,7 @@ sheet, then stops live session if active (with confirm? simply stop gracefully),
 
 The sample imports `com.tinyasr.android.*` only; no internal packages (`internal` visibility
 enforced by module boundary; sample module compiles against public API). It creates `TinyAsr`
-with `TinyAsr.create(applicationContext)` and uses `ModelManager` via `asr.models` for cache info.
+with `TinyAsr.create(applicationContext)` and uses `ModelManager` via `asr.modelManager` for cache info.
 
 ## 10. Testing plan for the sample (TDD)
 

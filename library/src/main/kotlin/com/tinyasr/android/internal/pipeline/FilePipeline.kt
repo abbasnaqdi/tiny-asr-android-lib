@@ -51,6 +51,7 @@ internal class FilePipeline(
 
     private var fileHandle = 0L
     private var resampler = 0L
+    private var sourceRate = decoded.sourceRate
     private val allWords = ArrayList<TranscriptionWord>()
     private val segments = ArrayList<TranscriptionSegment>()
     private var lastEmitFraction = -1f
@@ -77,8 +78,17 @@ internal class FilePipeline(
         }
     }
 
+    private suspend fun openResampler(rate: Int) {
+        if (rate == 16_000) return
+        resampler = try {
+            worker.run { native.resamplerNew(rate) }
+        } catch (e: NativeFailure) {
+            throw TinyAsrException.AudioDecode("Unsupported sample rate $rate: ${e.detail}")
+        }
+    }
+
     private suspend fun resample(samples: FloatArray, eof: Boolean): FloatArray {
-        if (decoded.sourceRate == 16_000) return if (eof) FloatArray(0) else samples
+        if (sourceRate == 16_000) return if (eof) FloatArray(0) else samples
         return try {
             worker.run { native.resamplerProcess(resampler, samples, 0, samples.size, eof) }
         } catch (e: NativeFailure) {
@@ -153,13 +163,7 @@ internal class FilePipeline(
             } else {
                 ensureLidLoaded()
             }
-            if (decoded.sourceRate != 16_000) {
-                resampler = try {
-                    worker.run { native.resamplerNew(decoded.sourceRate) }
-                } catch (e: NativeFailure) {
-                    throw TinyAsrException.AudioDecode("Unsupported sample rate ${decoded.sourceRate}: ${e.detail}")
-                }
-            }
+            openResampler(sourceRate)
             var eof = false
             while (!eof) {
                 kotlin.coroutines.coroutineContext.ensureActive()
@@ -174,6 +178,13 @@ internal class FilePipeline(
                     if (chunk.samples.isEmpty()) continue
                     anySourceSamples = true
                     sourceSamples += chunk.samples.size
+                    if (chunk.sampleRate != sourceRate) {
+                        val old = resampler
+                        resampler = 0L
+                        if (old != 0L) { try { worker.call { native.resamplerFree(old) } } catch (_: Throwable) { } }
+                        sourceRate = chunk.sampleRate
+                        openResampler(sourceRate)
+                    }
                 }
                 val pcm = if (chunk != null) resample(chunk.samples, false) else resample(FloatArray(0), true)
                 if (pcm.isNotEmpty()) {

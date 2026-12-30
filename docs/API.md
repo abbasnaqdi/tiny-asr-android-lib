@@ -1,0 +1,339 @@
+# Public API Reference
+
+Package: `com.tinyasr.android`. Everything else is `internal`. All public API is
+in the `library` module and works through the AAR.
+
+## Entry points
+
+```kotlin
+fun TinyAsr.Companion.create(context: Context, config: TinyAsrConfig = TinyAsrConfig()): TinyAsr
+fun TinyAsr.Companion.create(context: Context, configure: TinyAsrConfigBuilder.() -> Unit): TinyAsr
+fun TinyAsr.Companion.createModelManager(context: Context, config: TinyAsrConfig = TinyAsrConfig()): ModelManager
+```
+
+`create` uses `context.applicationContext`, validates config, checks the device
+ABI against `{arm64-v8a, armeabi-v7a, x86_64}`, loads `libtinyasr.so`, and
+builds the engine. It throws `UnsupportedAbiException` or `NativeLoadException`
+if the native library cannot be loaded, and `InvalidInputException` for invalid
+config (negative `beamWidth`, non-positive threads/chunk/sample rate, non-mono
+`AudioConfig.channel`). Model preparation/downloads happen lazily in
+`prepare()`, `transcribe()` or a live session.
+
+`createModelManager` needs no native library and is suitable for settings /
+catalog screens.
+
+## `TinyAsr`
+
+```kotlin
+interface TinyAsr : Closeable {
+    val catalog: TinyAsrCatalog
+    val modelManager: ModelManager
+    val config: TinyAsrConfig
+    val isPrepared: Boolean
+    val preparedLanguage: LanguageInfo?
+
+    suspend fun prepare(onProgress: (PrepareProgress) -> Unit = {})
+
+    suspend fun transcribe(uri: Uri, options: TranscribeOptions = TranscribeOptions(),
+                           onProgress: (TranscriptionProgress) -> Unit = {}): TranscriptionResult
+    suspend fun transcribe(file: File, options: TranscribeOptions = TranscribeOptions(),
+                           onProgress: (TranscriptionProgress) -> Unit = {}): TranscriptionResult
+    suspend fun transcribe(input: InputStream, options: TranscribeOptions = TranscribeOptions(),
+                           onProgress: (TranscriptionProgress) -> Unit = {}): TranscriptionResult
+
+    fun startListening(options: ListeningOptions = ListeningOptions()): ListeningSession
+    override fun close()
+}
+```
+
+Behavior:
+
+- `prepare()`:
+  - explicit language: resolves the code (case-insensitive, `-`/`_`
+    equivalent, base codes allowed, optional `config.packId`) → downloads pack
+    + `vad` + `tinypar` (if `paragraphing`) → loads native models. Emits
+    `PrepareProgress.Loading(language)`, `Downloading(assetId, bytesDownloaded,
+    totalBytes, fraction)` for missing assets, and `Ready(language)`.
+  - `Language.AUTO`: downloads/loads `tinylid` + `vad` (+ `tinypar` if
+    paragraphing) → emits `Loading(null)` … `Ready(null)`. `preparedLanguage`
+    stays null until a detection resolves a language.
+  - `prepare()` is serialized and idempotent; it throws
+    `UnsupportedLanguageException` for unknown codes and typed model errors.
+- `transcribe(...)`:
+  - Requires no prior `prepare()`: it auto-prepares (ensures the pack/LID and
+    loads models) before decoding.
+  - Rejects with `BusyException` while a live session is active.
+  - Accepts `Uri` (`file://` or `content://`), `File`, or `InputStream`
+    (non-WAV streams are copied to a bounded cache temp file and closed).
+  - `options.language` overrides `config.language`; `options.beamWidth`,
+    `options.paragraphing`, `options.contextHints` override config.
+  - Emits `TranscriptionProgress(fraction, positionSeconds, durationSeconds)`
+    throttled, final `fraction = 1f`.
+  - Returns `TranscriptionResult`. Empty input → `InvalidInputException`;
+    silent audio with an explicit language returns an empty result; AUTO with no
+    speech → `NoSpeechDetectedException`; detected `ca`/`ne`/`sw`/`tl`/`other`
+    → `UnsupportedDetectedLanguageException(detectedCode, confidence)`.
+- `startListening(options)`:
+  - Synchronously validates state (`EngineClosedException`), permission
+    (`PermissionRequiredException`), capture availability (`AudioDecodeException`
+    if no capture factory), audio config (`InvalidInputException`), explicit
+    language (`UnsupportedLanguageException`), and single-session exclusivity
+    (`BusyException`).
+  - Returns a `ListeningSession` immediately; preparation/loading/capture run
+    asynchronously and are reported as events.
+- `close()`: idempotent. Cancels live session and in-flight operations, frees
+  native session/model/LID handles, shuts down the native worker. After close,
+  all operations throw `EngineClosedException` (or `PermissionRequired` /
+  `Busy` according to checks order for `startListening`).
+
+## `ListeningSession`
+
+```kotlin
+interface ListeningSession : Closeable {
+    val events: Flow<AsrEvent>            // single consumer; completes when stopped or after Error
+    val language: StateFlow<LanguageInfo?> // explicit immediately; AUTO after detection
+    suspend fun stop()                    // graceful: flush, final events, Completed, flow completes
+    fun cancel()                          // immediate: abort capture, free resources, close flow
+    override fun close() = cancel()
+}
+```
+
+- Events channel is bounded (64); collectors should consume promptly.
+- `stop()` flushes the native session (`finish`), emits final
+  `Commit`/`Replace`/`Completed`, and joins the pipeline. `cancel()` is
+  synchronous, clears the engine's live slot immediately, and completes the
+  flow (no `Completed`).
+- Permission is the app's responsibility; the sample requests it with
+  `ActivityResultContracts.RequestPermission`.
+
+## `ModelManager`
+
+```kotlin
+interface ModelManager {
+    val catalog: TinyAsrCatalog
+    val modelDirectory: File
+    fun installed(assetId: String): InstalledAsset?
+    fun installedPacks(): List<String>
+    fun cacheSizeBytes(): Long
+    suspend fun ensurePack(packId: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledAsset
+    suspend fun ensureComponent(componentId: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledAsset
+    suspend fun installFromFile(assetId: String, source: File, onProgress: (DownloadProgress) -> Unit = {}): InstalledAsset
+    suspend fun installFromStream(assetId: String, input: InputStream, onProgress: (DownloadProgress) -> Unit = {}): InstalledAsset
+    suspend fun installFromAssets(assetPath: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledAsset
+    fun delete(assetId: String): Boolean
+    fun deletePack(packId: String): Boolean
+    fun clearAll(): Boolean
+}
+```
+
+Asset ids: pack ids (`"fa"`, `"en-fa"`, …) and component ids `"vad"`,
+`"tinylid"`, `"tinypar"`. `ensurePack` rejects components/pack mix-ups with
+`InvalidInputException`; `ensureComponent` accepts only components.
+
+- Downloads use the pinned HF revision URL (or `config.downloadBaseUrl`;
+  non-HTTPS only allowed for `127.0.0.1`/`localhost`/`10.0.2.2` test hosts).
+- Concurrent `ensure` calls for the same asset share one download (per-asset
+  mutex); all registered callbacks receive progress.
+- Progress phases: `CONNECTING`, `DOWNLOADING`, `VERIFYING`, `INSTALLING`,
+  `DONE`; `DownloadProgress(assetId, bytesDownloaded, totalBytes, fraction, phase)`.
+- `installFromAssets(assetPath)` matches the path suffix against a catalog
+  `downloadFile` (e.g. `"models/fa.tzf.gz"`) and reads via the Android asset
+  opener; it throws `InvalidInputException` for unknown paths or when not
+  configured (JVM engines).
+- `delete`/`deletePack` return whether any file was removed; `clearAll` removes
+  all known asset files and `.tmp/`.
+- `networkAllowed=false` and missing asset → `ModelMissingException`.
+- Insufficient free space (< gzip + raw + 8 MiB) → `InsufficientStorageException`.
+
+## Configuration
+
+```kotlin
+data class TinyAsrConfig(
+    val language: Language = Language.AUTO,
+    val packId: String? = null,
+    val beamWidth: Int = 0,             // 0 = upstream default 4; 1 = greedy
+    val lowCpuMode: Boolean = false,
+    val paragraphing: Boolean = true,   // needs tinypar
+    val threads: Threading = Threading.Auto,
+    val modelDirectory: File? = null,   // default filesDir/models
+    val downloadBaseUrl: String? = null,
+    val contextHints: ContextHints = ContextHints(),
+    val networkAllowed: Boolean = true,
+    val audioConfig: AudioConfig = AudioConfig(),
+)
+
+sealed interface Threading { data object Auto : Threading; data class Fixed(val threads: Int) : Threading }
+
+data class ContextHints(
+    val title: String? = null, val description: String? = null, val caption: String? = null,
+    val phrases: List<String> = emptyList(), val boost: Float = 0f, // <= 0 uses upstream default 1.5
+)
+
+data class AudioConfig(
+    val sampleRate: Int = 16_000, val channel: Int = 1,
+    val chunkMillis: Int = 20, val audioSource: AudioSource = AudioSource.AUTO,
+)
+enum class AudioSource { AUTO, VOICE_RECOGNITION, MIC }
+
+data class TranscribeOptions(
+    val language: Language? = null, val beamWidth: Int? = null,
+    val contextHints: ContextHints? = null, val paragraphing: Boolean? = null,
+)
+data class ListeningOptions(
+    val language: Language? = null, val beamWidth: Int? = null, val lowCpuMode: Boolean? = null,
+    val audioConfig: AudioConfig? = null, val contextHints: ContextHints? = null,
+    val stopOnSilence: Boolean = false, // reserved; currently unused
+)
+```
+
+`TinyAsrConfigBuilder` mirrors the config fields for the `create(context) { }`
+DSL.
+
+Hints: non-empty `phrases` take precedence and use upstream
+`set_context_phrases`; otherwise non-empty title (weight 2.0), caption (1.3),
+description (1.0) use `set_context`.
+
+## Languages and catalog
+
+```kotlin
+@JvmInline value class Language(val code: String) {
+    companion object {
+        val AUTO, ENGLISH, PERSIAN, ARABIC, CHINESE, JAPANESE, GERMAN, FRENCH, HINDI,
+            RUSSIAN, SPANISH, KOREAN, TURKISH, HEBREW, BENGALI, URDU: Language
+        fun of(code: String): Language
+        fun catalog(): List<LanguageInfo>
+    }
+}
+```
+
+`Language` is extensible (not an enum). `Language.of` trims the code; validation
+happens at resolve time (`UnsupportedLanguageException`). `Language.catalog()`
+returns the 94 canonical entries from the embedded catalog resource.
+
+`TinyAsrCatalog` (from `engine.catalog` / `modelManager.catalog` /
+`createModelManager`):
+
+- `upstream: UpstreamInfo` (repo, revision, HF repo/revision, downloadBase, license)
+- `packs: List<ModelPack>` (38), `pack(id)`, `packsById`
+- `allLanguageEntries: List<LanguageInfo>` (100), `languages` (94 canonical),
+  `languagesOf(packId)`, `findLanguage(code)`, `resolve(code, packId = null)`
+- `assets: Map<String, AssetDescriptor>` (41), `asset(id)`
+- `components: Components` (`vad`, `tinylid`, `tinypar`, `lid: LidCatalogInfo`)
+
+`LanguageInfo`: `code`, `bcp47`, `baseCode`, `script`, `displayName`,
+`nativeName`, `packId`, `defaultForBase`, `hasOwnCharacters`, `units`
+(`WordUnits.WORD/CHAR/KHMER`), `ends`, `fullStop`, and `language: Language`.
+
+`LidCatalogInfo`: `version`, `nMels`, `dModel`, `heads`, `layers`, `classes` (79),
+`languages`, `toAsr` map, `asrSupported` (74), `asrUnsupported` (`ca`, `ne`,
+`sw`, `tl`).
+
+## Results and events
+
+```kotlin
+data class TranscriptionWord(val text: String, val startSeconds: Float, val endSeconds: Float, val join: Boolean)
+data class TranscriptionSegment(val words: List<TranscriptionWord>, val text: String)
+data class TranscriptionResult(
+    val text: String, val words: List<TranscriptionWord>, val segments: List<TranscriptionSegment>,
+    val language: LanguageInfo, val durationSeconds: Float, val detectedLanguageConfidence: Float?,
+)
+data class TranscriptionProgress(val fraction: Float, val positionSeconds: Float, val durationSeconds: Float)
+```
+
+Text assembly: words are concatenated; a space is inserted before a word when
+`join=false` and neither side already has whitespace; newline words (`"\n"`,
+`"\n\n"` from tinypar) are appended directly.
+
+```kotlin
+sealed interface PrepareProgress {
+    data class Downloading(val assetId: String, val bytesDownloaded: Long, val totalBytes: Long, val fraction: Float) : PrepareProgress
+    data class Loading(val language: LanguageInfo?) : PrepareProgress
+    data class Ready(val language: LanguageInfo?) : PrepareProgress
+}
+
+sealed interface AsrEvent {
+    data class LanguageDetected(val language: LanguageInfo, val confidence: Float) : AsrEvent
+    data class ModelPreparing(val language: LanguageInfo, val progress: PrepareProgress? = null) : AsrEvent
+    data class Partial(val open: List<TranscriptionWord>, val tail: List<TranscriptionWord>,
+                       val openText: String, val tailText: String, val text: String) : AsrEvent
+    data class Commit(val words: List<TranscriptionWord>, val text: String) : AsrEvent
+    data class Replace(val words: List<TranscriptionWord>, val text: String) : AsrEvent
+    data class EndOfTurn(val atSeconds: Float, val probability: Float) : AsrEvent
+    data class Completed(val result: TranscriptionResult) : AsrEvent
+    data class Error(val error: TinyAsrException) : AsrEvent
+}
+```
+
+- `Partial.text` = open text + tail words with spacing/join rules; `Commit.text`
+  = all committed words so far; `Replace.text` = all committed replaced (tinypar
+  paragraphs at finish).
+- AUTO order: `LanguageDetected` → `ModelPreparing` (download progress via
+  `trySend`, at least `Ready`) → speech events → `Completed` (or `Error`).
+- `Completed` is emitted once on `stop()`/end-of-capture; `Error` is followed by
+  flow completion (no `Completed`). `cancel()` closes the flow without events.
+
+## Errors
+
+`sealed class TinyAsrException(message, cause) : Exception`, each with
+`abstract val code: String`:
+
+| Class | Fields | Code |
+| --- | --- | --- |
+| `NativeLoad` | message, cause | `NATIVE_LOAD` |
+| `UnsupportedAbi` | `abis` | `UNSUPPORTED_ABI` |
+| `UnsupportedLanguage` | `languageCode` | `UNSUPPORTED_LANGUAGE` |
+| `UnsupportedDetectedLanguage` | `detectedCode`, `confidence` | `UNSUPPORTED_DETECTED_LANGUAGE` |
+| `NoSpeechDetected` | — | `NO_SPEECH` |
+| `ModelMissing` | `assetId` | `MODEL_MISSING` |
+| `ModelDownload` | `assetId`, message, cause | `MODEL_DOWNLOAD` |
+| `CorruptAsset` | `assetId`, `reason` | `CORRUPT_ASSET` |
+| `ModelIncompatible` | `reason` | `MODEL_INCOMPATIBLE` |
+| `AudioDecode` | message, cause | `AUDIO_DECODE` |
+| `InvalidInput` | message | `INVALID_INPUT` |
+| `PermissionRequired` | `permission` (default `RECORD_AUDIO`) | `PERMISSION_REQUIRED` |
+| `InsufficientStorage` | `requiredBytes`, `availableBytes` | `INSUFFICIENT_STORAGE` |
+| `Inference` | message | `INFERENCE` |
+| `EngineClosed` | — | `ENGINE_CLOSED` |
+| `Busy` | `operation` | `BUSY` |
+
+Cancellation is `kotlinx.coroutines.CancellationException` (never wrapped).
+User callbacks passed to download/transcribe progress that throw are isolated
+for shared downloads (they cannot break other waiters).
+
+## Threading and lifecycle rules
+
+- One `NativeWorker` thread owns all native handles of an engine. `prepare`,
+  `transcribe` and model loading are serialized on the worker and an operation
+  lock; only one live session may exist at a time.
+- File transcription is rejected with `Busy` while a live session is active;
+  `prepare()`/`transcribe()` wait for each other via the operation lock.
+- Language switching via `transcribe(options.language = …)` loads the new pack
+  and frees the old model handle after the new one loads; live sessions keep
+  their language fixed (start a new session to change it).
+- `close()` cancels the live session and active jobs, waits up to 3 s for their
+  cleanup (which frees native session handles), then frees models/LID and shuts
+  the worker down. It is safe to call multiple times.
+
+## Minimal examples
+
+```kotlin
+// Auto language, file
+val asr = TinyAsr.create(context) { language = Language.AUTO }
+try {
+    asr.prepare { /* PrepareProgress */ }
+    val r = asr.transcribe(uri) { p -> /* TranscriptionProgress */ }
+    println("${r.language.displayName}: ${r.text}")
+} finally { asr.close() }
+
+// Explicit Persian, live
+val asr = TinyAsr.create(context) { language = Language.PERSIAN }
+val session = asr.startListening()
+session.events.collect { e ->
+    when (e) {
+        is AsrEvent.Partial -> render(e.text)
+        is AsrEvent.Completed -> render(e.result.text)
+        is AsrEvent.Error -> show(e.error)
+        else -> Unit
+    }
+}
+```

@@ -34,6 +34,7 @@ val asr = TinyAsr.create(context) {          // Application or Activity context 
 interface TinyAsr : Closeable {
     val config: TinyAsrConfig
     val catalog: TinyAsrCatalog                 // complete, immutable model/language catalog
+    val modelManager: ModelManager              // catalog + local model storage/downloads
 
     suspend fun prepare(onProgress: (PrepareProgress) -> Unit = {})   // resolve+download+load
     val isPrepared: Boolean
@@ -153,7 +154,7 @@ interface ModelManager {
     fun deletePack(packId: String): Boolean
     fun clearAll(): Boolean
 }
-// TinyAsr.models: ModelManager  (or TinyAsr.createModelManager(context, config))
+// TinyAsr.modelManager: ModelManager  (or TinyAsr.createModelManager(context, config))
 ```
 
 `DownloadProgress(assetId, bytesDownloaded, totalBytes, fraction, phase: DownloadPhase)`

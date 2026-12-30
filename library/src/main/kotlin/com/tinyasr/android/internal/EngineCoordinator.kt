@@ -320,13 +320,20 @@ internal class EngineCoordinator(
             initialLanguage = initialResolved?.language,
         )
         val job = scope.launch(start = CoroutineStart.LAZY) { pipeline.run() }
-        val session = LiveSessionImpl(scope, job, pipeline)
+        var sessionRef: LiveSessionImpl? = null
+        val onClosed = { synchronized(stateMonitor) { if (sessionRef != null && live === sessionRef) live = null } }
+        val session = LiveSessionImpl(scope, job, pipeline, onClosed)
+        sessionRef = session
         synchronized(stateMonitor) {
             if (closed) { scope.cancel(); throw TinyAsrException.EngineClosed() }
             if (live != null) { scope.cancel(); throw TinyAsrException.Busy("live session active") }
             live = session
         }
-        job.invokeOnCompletion { synchronized(stateMonitor) { if (live === session) live = null } }
+        activeJobs.add(job)
+        job.invokeOnCompletion {
+            activeJobs.remove(job)
+            synchronized(stateMonitor) { if (live === session) live = null }
+        }
         job.start()
         return session
     }
@@ -343,7 +350,6 @@ internal class EngineCoordinator(
         runBlocking {
             withTimeoutOrNull(3000) {
                 for (j in jobs) j.join()
-                if (l != null) l.awaitClosed()
             }
         }
         worker.submit {

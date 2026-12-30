@@ -1,5 +1,8 @@
 plugins {
     alias(libs.plugins.android.library)
+    alias(libs.plugins.kover)
+    id("jacoco")
+    id("maven-publish")
 }
 
 val syncCatalogResource by tasks.registering(Copy::class) {
@@ -22,13 +25,25 @@ android {
     defaultConfig {
         minSdk = 26
         consumerProguardFiles("consumer-rules.pro")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    buildTypes {
+        getByName("debug") {
+            enableAndroidTestCoverage = true
+            enableUnitTestCoverage = true
+        }
+    }
     buildFeatures {
         buildConfig = false
+    }
+    publishing {
+        singleVariant("release") {
+            withSourcesJar()
+        }
     }
     sourceSets {
         getByName("main") {
@@ -72,6 +87,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     systemProperty("tinyasr.native.lib", libDir)
     val assets = System.getenv("TINYASR_TEST_ASSETS") ?: (System.getProperty("user.home") + "/.cache/tinyasr-android")
     systemProperty("tinyasr.test.assets", assets)
+    System.getenv("LLVM_PROFILE_FILE")?.let { environment("LLVM_PROFILE_FILE", it) }
 }
 
 dependencies {
@@ -80,4 +96,54 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.uiautomator)
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test:core:1.7.0")
+    androidTestImplementation(libs.androidx.core.ktx)
+}
+
+tasks.register<JacocoReport>("jacocoMergedReport") {
+    group = "verification"
+    description = "Merged Kotlin coverage from JVM unit tests and connected instrumentation tests"
+    val unitExec = layout.buildDirectory.file("outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec")
+    val connectedDir = layout.buildDirectory.dir("outputs/code_coverage/debugAndroidTest/connected")
+    executionData(unitExec.get().asFile, fileTree(connectedDir) { include("**/coverage.ec") })
+    sourceDirectories.setFrom(files("src/main/kotlin"))
+    classDirectories.setFrom(files("build/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes"))
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+        csv.required.set(true)
+        xml.outputLocation.set(layout.buildDirectory.file("reports/jacoco/merged/report.xml"))
+        html.outputLocation.set(layout.buildDirectory.dir("reports/jacoco/merged/html"))
+        csv.outputLocation.set(layout.buildDirectory.file("reports/jacoco/merged/report.csv"))
+    }
+}
+
+afterEvaluate {
+    publishing {
+        publications {
+            create<MavenPublication>("release") {
+                groupId = (project.findProperty("GROUP") as String?) ?: "com.github.abbasnaqdi"
+                artifactId = "tinyasr-android"
+                version = (project.findProperty("VERSION_NAME") as String?) ?: "1.0.0"
+                from(components["release"])
+                pom {
+                    name.set("tinyasr-android")
+                    description.set("Production-quality on-device multilingual speech recognition for Android powered by TinyASR")
+                    url.set("https://github.com/abbasnaqdi/tinyasr-android")
+                    licenses {
+                        license {
+                            name.set("The Apache License, Version 2.0")
+                            url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
+                        }
+                    }
+                    scm {
+                        connection.set("scm:git:https://github.com/abbasnaqdi/tinyasr-android.git")
+                        developerConnection.set("scm:git:ssh://git@github.com/abbasnaqdi/tinyasr-android.git")
+                        url.set("https://github.com/abbasnaqdi/tinyasr-android")
+                    }
+                }
+            }
+        }
+    }
 }

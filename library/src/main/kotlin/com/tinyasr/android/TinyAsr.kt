@@ -35,4 +35,6 @@ interface TinyAsr : Closeable {
     fun startListening(options: ListeningOptions = ListeningOptions()): ListeningSession
 
     override fun close()
+
+    companion object
 }

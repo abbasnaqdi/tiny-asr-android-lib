@@ -55,8 +55,9 @@ class LivePipelineTest {
         val events = CopyOnWriteArrayList<AsrEvent>()
         val collector = launch(Dispatchers.Default) { session.events.collect { events.add(it) } }
         val deadline = System.currentTimeMillis() + 30_000
-        while (events.none { it is AsrEvent.Partial || it is AsrEvent.Commit } && System.currentTimeMillis() < deadline) delay(10)
-        assertTrue("no partial before stop", events.any { it is AsrEvent.Partial || it is AsrEvent.Commit })
+        fun hasTarget() = events.any { ev -> (ev is AsrEvent.Partial && ev.text.contains("سند")) || (ev is AsrEvent.Commit && ev.text.contains("سند")) }
+        while (!hasTarget() && System.currentTimeMillis() < deadline) delay(10)
+        assertTrue("no target text before stop", hasTarget())
         session.stop()
         withTimeout(30_000) { collector.join() }
         val completed = events.filterIsInstance<AsrEvent.Completed>()

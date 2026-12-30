@@ -14,6 +14,7 @@ internal class LiveSessionImpl(
     private val scope: CoroutineScope,
     private val job: Job,
     private val pipeline: LivePipeline,
+    private val onClosed: () -> Unit = {},
 ) : ListeningSession {
     override val events: Flow<AsrEvent> = pipeline.events
     override val language: StateFlow<LanguageInfo?> = pipeline.language
@@ -29,6 +30,7 @@ internal class LiveSessionImpl(
             pipeline.abort()
             scope.cancel()
             pipeline.closeEvents()
+            onClosed()
         }
     }
 

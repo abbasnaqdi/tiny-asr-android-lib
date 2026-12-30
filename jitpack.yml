@@ -1,0 +1,8 @@
+# JitPack builds only the published library module; prebuilt .so files are already in the repo,
+# so JitPack needs neither Rust nor the Android NDK.
+jdk:
+  - openjdk21
+before_install:
+  - echo "sdk.dir=$ANDROID_HOME" > local.properties || true
+install:
+  - ./gradlew :library:publishToMavenLocal -x test -PVERSION_NAME=1.0.0 --console=plain

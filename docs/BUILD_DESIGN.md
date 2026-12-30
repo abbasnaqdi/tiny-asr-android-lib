@@ -6,7 +6,7 @@ Status: Phase 3; commands are verified and recorded in `docs/BUILDING.md`.
 
 | Tool | Version/path |
 | --- | --- |
-| Rust (rustup) | 1.97.1 at `~/.rustup/toolchains/stable-x86_64-unknown-linux-gnu`; **must precede `/usr/bin` on PATH** |
+| Rust (rustup) | active toolchain `stable-x86_64-unknown-linux-gnu` = rustc/cargo **1.96.0** (distro `/usr/bin` is 1.97.1 without Android std); `~/.cargo/bin` **must precede `/usr/bin` on PATH** |
 | Targets | `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`, host `x86_64-unknown-linux-gnu` |
 | cargo-ndk | 4.1.2 at `~/.cargo/bin/cargo-ndk` |
 | Android SDK | `$HOME/Archive/Other/AndroidSDK` (`ANDROID_HOME`, `ANDROID_SDK_ROOT`) |

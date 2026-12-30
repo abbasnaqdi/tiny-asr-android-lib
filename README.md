@@ -1,0 +1,281 @@
+# TinyASR Android
+
+On-device multilingual speech recognition for Android, powered by the official
+[TinyASR](https://github.com/dkaraush/tinyasr) engine (pinned revision
+`c2e03f2`). One small Gradle dependency, no Rust or NDK on the consumer side, no
+network calls except pinned model downloads, and no audio or transcript ever
+leaving the device.
+
+- **100% on-device**: streaming ASR, VAD, spoken language identification
+  (TinyLID), paragraphing, resampling and audio decoding all run locally.
+- **Complete verified catalog**: 38 runtime model packs covering **100 language
+  and script variants / 73 base languages**, generated from the model files
+  themselves — including 12 Arabic variants, `zh-Hans`/`zh-Hant`, Japanese
+  Hiragana/Katakana, Serbian Cyrillic/Latin, Uzbek Latin/Cyrillic/mixed,
+  Kurdish Kurmanji/Sorani and Norwegian Bokmål/Nynorsk.
+- **Automatic language identification**: real TinyLID (78 languages + `other`,
+  VAD-filtered); LID-only languages (`ca`, `ne`, `sw`, `tl`) return an explicit
+  typed error instead of a silent wrong guess.
+- **Live microphone streaming**: partial text, committed words, end-of-turn
+  diagnostics, automatic model preparation, bounded buffers and clean
+  cancellation.
+- **Audio files**: WAV (pure Kotlin) plus AAC/M4A, MP3, Opus/OGG, FLAC, Vorbis,
+  AMR through Android `MediaExtractor`/`MediaCodec`; no FFmpeg dependency.
+  Long recordings are streamed with constant memory.
+- **Proper model manager**: lazy per-language downloads from an immutable
+  Hugging Face revision, SHA-256 (+ decompressed SHA-256) verification, atomic
+  install, resume, concurrent download deduplication, offline mode, manual
+  import and cache clearing.
+- **Modern Kotlin API**: suspend functions, `Flow<AsrEvent>`, typed errors,
+  extensible `Language` value class, predictable `Closeable` lifecycle.
+- **ABIs**: `arm64-v8a`, `armeabi-v7a`, `x86_64` prebuilt into the AAR.
+- **Minimum Android**: API 26 (Android 8.0); compiled/targeted at API 37.
+
+| Empty (light) | Persian result (RTL) | Language sheet (dark) | Settings |
+| --- | --- | --- | --- |
+| ![empty](docs/screenshots/01_empty_light.png) | ![fa](docs/screenshots/06_persian_result_light.png) | ![lang](docs/screenshots/02_language_sheet_light.png) | ![settings](docs/screenshots/04_settings_light.png) |
+
+## Installation (JitPack)
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven { url = uri("https://jitpack.io") }
+    }
+}
+
+// app/build.gradle.kts
+dependencies {
+    implementation("com.github.abbasnaqdi:tinyasr-android:1.0.0")
+}
+```
+
+Requirements for consumers:
+
+- `minSdk >= 26`
+- `kotlinx-coroutines-core` is brought transitively (`api`).
+- Add `<uses-permission android:name="android.permission.INTERNET" />` only if
+  the app downloads models at runtime; add `RECORD_AUDIO` for live listening.
+  The library itself declares no permissions and never requests them.
+- With AGP 9 built-in Kotlin, the library was compiled with Kotlin 2.5 metadata;
+  consumers using AGP 9.5's default Kotlin need `org.jetbrains.kotlin.android`
+  version `2.5.0` on the build classpath (or newer). Newer AGP/Kotlin toolchains
+  are compatible.
+
+Local Maven publishing for development: `./gradlew :library:publishToMavenLocal`
+(see `docs/PUBLISHING.md`).
+
+## Quick start
+
+### Transcribe an audio file with automatic language detection
+
+```kotlin
+val asr = TinyAsr.create(context) {
+    language = Language.AUTO
+}
+asr.prepare { progress -> /* download progress */ }
+val result = asr.transcribe(audioUri)
+println("${result.language.displayName}: ${result.text}")
+asr.close()
+```
+
+### Explicit language (Persian, English, or any catalog language)
+
+```kotlin
+val asr = TinyAsr.create(context) { language = Language.PERSIAN }
+asr.prepare()
+val result = asr.transcribe(audioUri)
+println(result.text) // e.g. «این سند بر اساس ...»
+```
+
+```kotlin
+val asr = TinyAsr.create(context) { language = Language.ENGLISH }
+// or any of the 100 catalog codes, dynamically:
+val code = Language.catalog().first { it.baseCode == "uz" && it.script == "Cyrl" }.code
+val asr2 = TinyAsr.create(context) { language = Language.of(code) }
+```
+
+### Live microphone transcription
+
+```kotlin
+val asr = TinyAsr.create(context) { language = Language.AUTO }
+val session = asr.startListening()
+session.events.collect { event ->
+    when (event) {
+        is AsrEvent.Partial -> renderPartial(event.text)
+        is AsrEvent.Commit -> renderCommitted(event.text)
+        is AsrEvent.Replace -> renderCommitted(event.text)
+        is AsrEvent.LanguageDetected -> showLanguage(event.language)
+        is AsrEvent.ModelPreparing -> showPreparation(event.progress)
+        is AsrEvent.Completed -> showFinal(event.result.text)
+        is AsrEvent.Error -> showError(event.error)
+        else -> Unit
+    }
+}
+// later: session.stop()  (graceful; emits Completed)  or  session.cancel()
+```
+
+The app requests `RECORD_AUDIO` itself (the sample uses
+`ActivityResultContracts.RequestPermission`); `startListening` throws
+`TinyAsrException.PermissionRequired` if the permission is missing.
+
+### Advanced configuration
+
+```kotlin
+val config = TinyAsrConfig(
+    language = Language.AUTO,
+    packId = null,                  // force a specific pack (e.g. "en-fa")
+    beamWidth = 0,                  // 0 = upstream default (4), 1 = greedy
+    lowCpuMode = false,             // lighter live re-decoding
+    paragraphing = true,            // tinypar line/paragraph breaks for long text
+    threads = Threading.Auto,       // pin worker to big cores; or Fixed(n)
+    modelDirectory = null,          // default: filesDir/models
+    downloadBaseUrl = null,         // mirror override (HTTPS; loopback HTTP for tests)
+    contextHints = ContextHints(title = "Family chat", phrases = listOf("TinyASR")),
+    networkAllowed = true,          // false = offline only
+    audioConfig = AudioConfig(sampleRate = 16_000, chunkMillis = 20),
+)
+val asr = TinyAsr.create(context, config)
+```
+
+Per-call overrides: `TranscribeOptions(language, beamWidth, contextHints,
+paragraphing)` and `ListeningOptions(...)`.
+
+### Model management
+
+```kotlin
+val manager = asr.modelManager
+println(manager.catalog.languages)          // 94 canonical entries with display/native names
+manager.ensurePack("fa") { progress -> }    // download + verify + install
+val installed = manager.installed("fa")
+manager.delete("fa")
+manager.clearAll()
+```
+
+Manual/offline installation: put the official `.gz` files in app assets (e.g.
+`assets/models/fa.tzf.gz`) and call
+`manager.installFromAssets("models/fa.tzf.gz")`, or use
+`installFromFile`/`installFromStream`. Bundling is opt-in; the AAR ships no
+models.
+
+## Audio formats
+
+- **WAV**: PCM 8/16/24/32-bit, IEEE float 32/64-bit, `WAVE_FORMAT_EXTENSIBLE`,
+  1–16 channels downmixed to mono; decoded by a dependency-free Kotlin decoder
+  (works on JVM tests too).
+- **Compressed formats**: whatever the device's `MediaExtractor`/`MediaCodec`
+  supports (verified on the Android 14 x86_64 emulator: AAC `.m4a`, MP3, Opus
+  `.ogg` including 48 kHz decoder output resampled natively, FLAC).
+- Any input sample rate 4–192 kHz is resampled to 16 kHz mono float by the Rust
+  windowed-sinc streaming resampler; 16 kHz is a bit-exact passthrough.
+
+## Model storage and memory
+
+- Only the selected language's pack + required shared assets are downloaded:
+  explicit Persian = `fa.tzf.gz` (34.2 MiB) + `silero_vad.onnx.gz` (1.85 MiB) +
+  `tinypar.tpar.gz` (0.68 MiB) ≈ **36.7 MiB download / 42.9 MB installed**.
+  `Language.AUTO` additionally needs `tinylid.bin.gz` (3.70 MiB).
+- All 38 packs total ≈ 1.35 GB gzip / 1.56 GB installed; never downloaded
+  eagerly.
+- Measured on the Android 14 x86_64 emulator after Persian inference in the
+  sample app: **143.6 MB total PSS / 233.5 MB RSS** (native heap ≈ 75 MB) with
+  the `fa` pack + TinyLID + VAD + tinypar loaded.
+- Host x86_64 (4 threads): model load (fa + vad + tinypar) **≈ 173 ms**; 10 s
+  Persian file transcription **≈ 195 ms (~51× realtime)**; LID load ≈ 26 ms.
+  Public-API device test (prepare fa, transcribe 10 s, prepare auto, LID +
+  transcribe 10 s English) completes in **1.8 s** on the emulator.
+
+## Error handling
+
+All failures are typed subclasses of `TinyAsrException` with a stable `code`
+(`NativeLoad`, `UnsupportedAbi`, `UnsupportedLanguage`,
+`UnsupportedDetectedLanguage`, `NoSpeechDetected`, `ModelMissing`,
+`ModelDownload`, `CorruptAsset`, `ModelIncompatible`, `AudioDecode`,
+`InvalidInput`, `PermissionRequired`, `InsufficientStorage`, `Inference`,
+`EngineClosed`, `Busy`). Cancellation propagates as
+`kotlinx.coroutines.CancellationException`.
+
+## Manual build (maintainers)
+
+Full, verified instructions are in [`docs/BUILDING.md`](docs/BUILDING.md). Short
+version:
+
+```bash
+# 1. Build native .so for all Android ABIs (NDK r28c, rustup targets) + ELF checks
+tools/build-all-abis.sh
+# 2. Build/test the library (host JNI integration tests use a host .so)
+./gradlew :library:testDebugUnitTest :library:assembleRelease
+tools/verify-aar.sh
+# 3. Instrumented tests on an emulator/device (pushes model fixtures)
+tools/run-instrumented-tests.sh
+# 4. Sample app
+./gradlew :sample:installDebug
+```
+
+The repository vendors the upstream engine source at
+`native/third_party/tinyasr/` so builds are reproducible without fetching
+upstream; the Rust wrapper lives in `native/`. Prebuilt `.so` files under
+`library/src/main/jniLibs/` are what JitPack packages (JitPack needs neither
+Rust nor NDK).
+
+## Documentation
+
+- [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md) — deep technical explanation of
+  the upstream engine and this Android integration.
+- [`docs/BUILDING.md`](docs/BUILDING.md) — complete manual build instructions.
+- [`docs/API.md`](docs/API.md) — public API reference and examples.
+- [`docs/LANGUAGES.md`](docs/LANGUAGES.md) — complete verified language catalog.
+- [`docs/MODELS.md`](docs/MODELS.md) — model sizes, hashes, hosting, memory.
+- [`docs/TESTING.md`](docs/TESTING.md) — test suites, TDD records, results and
+  measured coverage.
+- [`docs/PUBLISHING.md`](docs/PUBLISHING.md) — JitPack, Maven, CI and releases.
+- Design/research: `docs/RESEARCH.md`, `docs/REQUIREMENTS.md`,
+  `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `docs/API_DESIGN.md`,
+  `docs/MODEL_DESIGN.md`, `docs/AUDIO_PIPELINE.md`, `docs/NATIVE_DESIGN.md`,
+  `docs/BUILD_DESIGN.md`, `docs/SECURITY_AND_PRIVACY.md`,
+  `docs/SAMPLE_APP_DESIGN.md`, `docs/TEST_PLAN.md`,
+  `docs/COVERAGE_STRATEGY.md`.
+
+## Verified status summary
+
+- **Verified**: native builds for arm64-v8a/armeabi-v7a/x86_64 (ELF verified);
+  host and x86_64 Android 14 emulator runtime inference; Persian, English,
+  Japanese, Chinese (Hans & Hant), German, Arabic, Hindi real FLEURS clips;
+  LID correct for all 7 tested languages; MediaCodec AAC/MP3/Opus/FLAC + mic
+  capture; sample UI light/dark/LTR/RTL screenshots and 21 instrumented UI/VM
+  tests; clean external consumer project resolving the AAR from Maven and
+  running inference.
+- **Not runtime-verified**: `arm64-v8a` and `armeabi-v7a` on physical ARM
+  hardware (no device available; compiled and ELF-verified only).
+- **Coverage**: see `docs/TESTING.md` — Kotlin library 91.5% line / 73.8% branch
+  (unit + instrumented merged, JaCoCo), sample app 86.4% line / 61.5% branch,
+  Rust wrapper 91.8% line / 91.3% function (llvm-cov, unit + model integration +
+  host JNI tests). The required 100% line/branch/function target is **not yet
+  met**; remaining gaps are listed in `docs/TESTING.md`.
+
+## Licensing
+
+Apache License 2.0 (`LICENSE`). The pinned upstream engine and models are
+Apache-2.0; Silero VAD is MIT; YODAS v3 training data is CC BY 3.0; FLEURS test
+clips are CC BY 4.0; Vazirmatn font (sample) is OFL-1.1. See `NOTICE` and
+`docs/SECURITY_AND_PRIVACY.md`.
+
+## Limitations
+
+- One language per recognition session/file (upstream contract). Code-switching
+  is limited to what individual packs support; no general code-switching.
+- Script variants are not distinguished by TinyLID (`zh` → `zh-Hans`,
+  `uz` → `uz-Latn`, `sr` → Cyrillic); select variants explicitly.
+- LID-only languages `ca`, `ne`, `sw`, `tl` have no ASR model and return
+  `UnsupportedDetectedLanguage`.
+- Live pause/resume is not supported (upstream streaming state cannot be
+  suspended); start a new session instead.
+- The first seconds of live `AUTO` speech are buffered (bounded pre-roll, ≤32 s)
+  until a confident language prediction and model load complete.
+- Device codec support determines which compressed audio formats work.
+- ARM ABI runtime inference is unverified in this environment.
+- JitPack resolution depends on the remote build service; see
+  `docs/PUBLISHING.md` for the verified status.

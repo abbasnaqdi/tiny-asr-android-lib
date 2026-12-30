@@ -3,12 +3,13 @@ package com.tinyasr.android.internal
 import com.tinyasr.android.*
 
 internal object CatalogParser {
-    fun loadEmbedded(): TinyAsrCatalog {
+    private val embedded: TinyAsrCatalog by lazy {
         val stream = CatalogParser::class.java.getResourceAsStream("/com/tinyasr/android/tinyasr-catalog.json")
             ?: throw IllegalStateException("tinyasr-catalog.json resource missing")
-        val text = stream.use { it.readBytes().toString(Charsets.UTF_8) }
-        return parse(text)
+        parse(stream.use { it.readBytes().toString(Charsets.UTF_8) })
     }
+
+    fun loadEmbedded(): TinyAsrCatalog = embedded
 
     fun parse(json: String): TinyAsrCatalog {
         val root = Json.parse(json).asObject()

@@ -1,0 +1,48 @@
+TinyASR Android
+Copyright 2026 TinyASR Android contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Upstream engine and models
+--------------------------
+- tinyasr (https://github.com/dkaraush/tinyasr), revision c2e03f26442ab2e4b9e14c3919a85eede2f86d84,
+  licensed under the Apache License 2.0 (relicensed from GPL-3.0 at upstream commit ded454f, 2026-12-29).
+  The vendored source lives in native/third_party/tinyasr/ with its original LICENSE file.
+- TinyASR runtime models (38 ASR packs, tinylid.bin, tinypar.tpar) from
+  https://huggingface.co/TelegramMessenger/TinyASR at revision
+  0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239, Apache License 2.0. Models were trained primarily on
+  YODAS v3 (ESPnet, CC BY 3.0, https://huggingface.co/datasets/espnet/yodas3); see the dataset card
+  for per-source attribution.
+- Silero VAD (https://github.com/snakers4/silero-vad), MIT License. The silero_vad.onnx model is
+  distributed in the TinyASR model repository.
+
+Rust dependencies (native wrapper; pinned in native/Cargo.lock)
+--------------------------------------------------------------
+- jni 0.21.1 (Apache-2.0 OR MIT), jni-sys (Apache-2.0 OR MIT), cesu8 (Apache-2.0 OR MIT),
+  combine (MIT), thiserror (MIT OR Apache-2.0), log (MIT OR Apache-2.0), memchr (Unlicense OR MIT),
+  syn/quote/proc-macro2 (MIT OR Apache-2.0), unicode-ident ((MIT OR Apache-2.0) AND Unicode-DFS-2016),
+  bytes (MIT), cfg-if (MIT OR Apache-2.0), windows-sys/windows-targets (MIT OR Apache-2.0; build-only
+  for Windows targets).
+
+Kotlin/Android runtime dependency
+---------------------------------
+- kotlinx-coroutines-core 1.11.0 (Apache-2.0).
+
+Development/test-only dependencies (not distributed in the AAR)
+---------------------------------------------------------------
+- JUnit 4.13.2 (EPL-2.0), androidx.test.ext:junit 1.3.0, androidx.test:core/runner 1.7.0,
+  androidx.test:uiautomator 2.4.1, androidx.core:core-ktx 1.19.1, Espresso (Apache-2.0),
+  Kover 0.9.11 (Apache-2.0), JaCoCo 0.8.14 (EPL-2.0).
+
+Sample application dependencies (not part of the published library)
+-------------------------------------------------------------------
+- Jetpack Compose BOM 2026.12.00, Material 3 1.5.0, Activity Compose 1.13.0,
+  Lifecycle ViewModel Compose 2.10.0 (Apache-2.0).
+- Vazirmatn font (https://github.com/rastikerdar/vazirmatn), Copyright 2015 The Vazirmatn Project
+  Authors, SIL Open Font License 1.1 (see sample/src/main/assets/licenses/Vazirmatn-OFL.txt).
+
+Test data
+---------
+- Speech clips in test fixtures/derivations come from Google FLEURS (https://huggingface.co/datasets/google/fleurs),
+  licensed CC BY 4.0. Fetched clip metadata (source filename, transcript, license) is stored next to
+  each cached clip by tools/fetch_test_assets.py.
