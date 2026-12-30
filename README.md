@@ -322,14 +322,15 @@ Rust nor NDK).
   Japanese, Chinese (Hans & Hant), German, Arabic, Hindi real FLEURS clips;
   LID correct for all 7 tested languages; MediaCodec AAC/MP3/Opus/FLAC + mic
   capture; sample UI light/dark/LTR/RTL screenshots and 21 instrumented UI/VM
-  tests; clean external consumer project resolving the AAR from Maven and
-  running inference.
+  tests; clean external consumer project resolving the AAR from local Maven and
+  running inference; direct `modelFiles` DSL and offline bundled `-fa` AAR verified in a fresh
+  model directory on the emulator; 70 library JVM tests + 15 Rust unit + 4 Rust model tests.
 - **Not runtime-verified**: `arm64-v8a` and `armeabi-v7a` on physical ARM
   hardware (no device available; compiled and ELF-verified only).
 - **Not externally verified**: JitPack resolution and GitHub Actions remote runs
   (see `docs/PUBLISHING.md` §7).
-- **Coverage**: see `docs/TESTING.md` — Kotlin library **90.89% line / 73.10% branch**
-  (unit + instrumented merged, JaCoCo; 83.01% instruction, 85.17% method), sample app
+- **Coverage**: see `docs/TESTING.md` — Kotlin library **90.49% line / 73.23% branch**
+  (unit + instrumented merged, JaCoCo; 82.31% instruction, 83.17% method), sample app
   **86.36% line / 61.47% branch** (86.96% instruction, 86.25% method), Rust wrapper
   **90.70% line / 91.34% function / 88.08% region** (llvm-cov, unit + real-model +
   host JNI tests). The required 100% line/branch/function target is **not yet met**;

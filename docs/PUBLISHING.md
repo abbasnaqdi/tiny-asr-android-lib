@@ -7,7 +7,7 @@
 - Version: `1.0.0` (override with `-PVERSION_NAME=...`); tag `1.0.0`.
 - Runtime dependencies in the POM: `kotlinx-coroutines-core:1.11.0`,
   `kotlin-stdlib:2.5.0` (public API exposes `Flow`, `suspend`, `Closeable`).
-- Release AAR (2.2 MB): `jni/arm64-v8a/libtinyasr.so` (1.2 MB),
+- Release AAR (2.34 MB; see `docs/ARTIFACT_SIZES.md` for all variants and native sizes): `jni/arm64-v8a/libtinyasr.so` (1.2 MB),
   `jni/armeabi-v7a/libtinyasr.so` (844 KB), `jni/x86_64/libtinyasr.so` (1.7 MB),
   `classes.jar` (public + internal + `com/tinyasr/android/tinyasr-catalog.json`),
   `AndroidManifest.xml`, ProGuard consumer rules (empty).
