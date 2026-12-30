@@ -189,9 +189,16 @@ consumer-test/           independent Gradle consumer resolving the AAR
     pack (mapping `DownloadProgress` to `PrepareProgress.Downloading`), emit
     `Ready(language)`; AUTO → ensure/load TinyLID (+ `tinypar` if enabled),
     emit `Ready(null)`. `preparedFlag`/`preparedLanguage` reflect the result.
-  - **`close()`**: idempotent; cancels live session and active jobs, joins them
-    (3 s timeout), then on the worker frees `lid`, `models`, shuts down the
-    worker. Subsequent operations throw `TinyAsrException.EngineClosed`.
+  - **`close()`**: idempotent; cancels the live session and active jobs. If no jobs are active it
+    frees `lid`/`models` on the worker and shuts it down synchronously; otherwise a daemon cleanup
+    thread joins the cancelled jobs (so Main-confined job finalizers can free their native handles)
+    and then frees `lid`/`models` and shuts down the worker. Subsequent operations throw
+    `TinyAsrException.EngineClosed`.
+  - **Exclusivity**: `prepare()` throws `Busy` while live; `transcribe()` throws `Busy` while
+    live; `startListening()` throws `Busy` while live, preparing or transcribing;
+    `ensureLoaded`/`ensureLidLoaded` are serialized by a load mutex. `ensureAssetHealthy`
+    deep-verifies installed assets once per engine on `ioDispatcher` (corrupt files are deleted and
+    reinstalled; corrupt + offline → `CorruptAsset`).
 
 ### 2.3 Rust JNI wrapper (`native/`)
 
