@@ -151,7 +151,7 @@ class LivePipelineTest {
         // transcribe while live active -> Busy
         val live = engine.startListening(ListeningOptions(language = Language.PERSIAN, audioConfig = AudioConfig(chunkMillis = 20)))
         try { engine.transcribe(TestAssets.sample("fa").wav); fail() } catch (e: TinyAsrException.Busy) { assertTrue(e.message!!.contains("live")) }
-        // close engine while live active cancels it
+        // close engine while live active cancels it; cleanup happens off the caller thread
         engine.close()
         withTimeout(10_000) { live.events.toList() } // flow completes
         try { engine.startListening(); fail() } catch (e: TinyAsrException.EngineClosed) {}

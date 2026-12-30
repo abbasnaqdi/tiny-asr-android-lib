@@ -32,9 +32,9 @@ Status: Phase 3.
 Supports RIFF/WAVE little-endian only:
 - `fmt ` chunk: PCM (format 1) 8-bit unsigned, 16/24/32-bit signed LE; IEEE float (format 3)
   32/64-bit; `WAVE_FORMAT_EXTENSIBLE` (0xFFFE) resolved via SubFormat GUID first 2 bytes.
-- Channels: 1..8; downmix by averaging channels per frame (float).
+- Channels: 1..16; downmix by averaging channels per frame (float).
 - `data` chunk: streamed; unknown chunks skipped with padding alignment; chunk length respected;
-  truncated data → stop cleanly or `AudioDecodeException` if header invalid/unsupported codec.
+  truncated data → stop cleanly or `TinyAsrException.AudioDecode` if header invalid/unsupported codec.
 - Output: `PcmChunk(samples: FloatArray, sourceRate: Int, channels: Int)` chunks of ~1600
   frames (100 ms); total duration computed from data size/byte rate when available.
 - Non-seekable streams supported (sequential chunk walking).
@@ -51,7 +51,7 @@ Supports RIFF/WAVE little-endian only:
     supported by reading FloatBuffer if reported).
   - Convert PCM16 interleaved to mono float (average channels) in blocks; emit ~1600-frame chunks.
   - Skip `BUFFER_FLAG_CODEC_CONFIG` buffers.
-- Timeout handling (`10_000 µs` dequeue loops); unexpected codec error → `AudioDecodeException`.
+- Timeout handling (`10_000 µs` dequeue loops); unexpected codec error → `TinyAsrException.AudioDecode`.
 - Release codec/extractor in `finally`; idempotent close.
 - Progress: `output presentationTimeUs / (durationUs)` combined with native file progress.
 - Formats verified on emulator: WAV/PCM, AAC in M4A, MP3, Opus in OGG, FLAC (generated with
@@ -73,6 +73,9 @@ Supports RIFF/WAVE little-endian only:
 - Kotlin `Resampler` interface: `fun process(samples: FloatArray, eof: Boolean): FloatArray`,
   backed by native handle on the worker; `PassthroughResampler` for 16 kHz avoids JNI.
 - Resampling happens per decoded chunk (~100 ms) on the native worker, not per sample in Kotlin.
+  If the decoder changes `sampleRate` mid-stream (e.g. Opus output at 48 kHz), the pipeline frees and
+  recreates the native resampler for the new rate. Live capture on non-16 kHz flushes the resampler
+  (`eof=true`) before finishing the session.
 
 ## 4. Channel conversion and sample format
 
@@ -103,12 +106,12 @@ Supports RIFF/WAVE little-endian only:
   converts to FloatArray, sends to bounded `Channel(capacity = 256 chunks ≈ 5.1 s)`. `send`
   suspends when full → backpressure; AudioRecord's internal buffer absorbs short jitter.
 - On stop: stop capture coroutine, `AudioRecord.stop()/release()`.
-- Auto LID pre-roll: pipeline keeps a separate `FloatArray` accumulator up to 30 s (bounded;
-  after 30 s, if not locked — impossible by thresholds — fall back to first 20 s detection). During
-  pack download/load, chunks continue into the bounded channel; if the channel fills, capture
-  suspends (AudioRecord buffer fills; the OS may drop input — documented bound). Pre-roll is
-  replayed into the session in order before live chunks, so speech before lock is not lost within
-  the bounded budget.
+- Auto LID pre-roll: the pipeline keeps a bounded 32 s `FloatBuffer`; at the speech/confidence
+  milestones it runs TinyLID, and once locked it continues draining audio into a second bounded 32 s
+  overflow buffer (dropping oldest samples if it fills) while the model loads. Pre-roll + overflow
+  are replayed into the session in order. If model loading takes longer than the 32 s overflow
+  window, the oldest buffered speech is dropped (bounded-memory policy); the capture audio channel
+  holds 256 chunks (~5.1 s at 20 ms) and suspends capture when full.
 
 ## 6. Streaming pipeline timing and backpressure
 
@@ -129,9 +132,9 @@ AudioRecord 20ms chunks ──► Channel(256) ──► pipeline loop (native w
 
 ## 7. Progress and timestamps
 
-- File progress: `(native file position / decoded duration)` (upstream `position()` in seconds,
-  `duration()` of pushed audio) combined with decode fraction; reported monotonically, throttled
-  to ≥1% change or 200 ms; final 1.0.
+- File progress: decoded samples consumed / `decoded.durationSeconds` when known (otherwise 0 until
+  final); reported monotonically, throttled to ≥1% change or 250 ms; final 1.0. (The pipeline keeps
+  its own decoded-sample counter; native `filePosition`/`fileDuration` are not called per chunk.)
 - Segment boundaries: every `Transcription.next()` piece becomes a `TranscriptionSegment`
   (words ≥1). Word start/end seconds are upstream `spans` aligned to VAD speech; `join` marks
   units written without a space.

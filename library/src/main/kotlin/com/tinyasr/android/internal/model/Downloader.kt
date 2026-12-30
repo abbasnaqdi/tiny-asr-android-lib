@@ -14,6 +14,11 @@ internal class Downloader(
     private val connectTimeoutMs: Int = 15_000,
     private val readTimeoutMs: Int = 60_000,
 ) {
+    private fun isAllowedUrl(url: URL): Boolean {
+        if (url.protocol == "https") return true
+        return url.protocol == "http" && url.host in setOf("127.0.0.1", "localhost", "10.0.2.2")
+    }
+
     fun download(
         asset: AssetDescriptor,
         baseUrl: String,
@@ -48,7 +53,9 @@ internal class Downloader(
                     301, 302, 303, 307, 308 -> {
                         val loc = conn.getHeaderField("Location") ?: throw DownloadException("redirect without Location (HTTP $code)")
                         if (++redirects > 5) throw DownloadException("too many redirects")
-                        url = URL(url, loc)
+                        val next = URL(url, loc)
+                        if (!isAllowedUrl(next)) throw DownloadException("insecure redirect to $next")
+                        url = next
                         continue
                     }
                     416 -> {
@@ -64,6 +71,16 @@ internal class Downloader(
                     else -> throw DownloadException("HTTP $code for $url")
                 }
                 val append = code == 206 && existing > 0
+                if (append) {
+                    val range = conn.getHeaderField("Content-Range")
+                    val okRange = range != null && range.startsWith("bytes $existing-")
+                    if (!okRange) {
+                        partFile.delete()
+                        existing = 0L
+                        if (++redirects > 5) throw DownloadException("server returned an invalid Content-Range for resume")
+                        continue
+                    }
+                }
                 if (!append) existing = 0L
                 FileOutputStream(partFile, append).use { out ->
                     conn.inputStream.use { input ->

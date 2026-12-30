@@ -63,14 +63,17 @@ internal class EngineCoordinator(
     internal val worker: NativeWorker = NativeWorker(),
 ) : TinyAsr {
     private val opLock = Mutex()
+    private val loadLock = Mutex()
     private val stateMonitor = Any()
     private val activeJobs: MutableSet<Job> = ConcurrentHashMap.newKeySet()
+    private val verifiedAssets: MutableSet<String> = ConcurrentHashMap.newKeySet()
     @Volatile private var closed = false
     @Volatile private var preparedFlag = false
     @Volatile private var preparedLanguageInfo: com.tinyasr.android.LanguageInfo? = null
     @Volatile internal var loadedPack: LoadedPack? = null
     @Volatile private var lidHandle: Long = 0L
     @Volatile private var live: LiveSessionImpl? = null
+    private var fileOps: Int = 0 // guarded by stateMonitor
     private var pinnedThreads: Int = 0 // worker thread only
 
     override val isPrepared: Boolean get() = preparedFlag && !closed
@@ -111,12 +114,21 @@ internal class EngineCoordinator(
         onProgress: (DownloadProgress) -> Unit,
     ): InstalledAssetAlias {
         val mm = modelManager
-        if (mm is DefaultModelManager) {
-            if (mm.installed(assetId) != null && !mm.deepVerify(assetId)) {
-                mm.delete(assetId)
+        var wasCorrupt = false
+        if (mm is DefaultModelManager && assetId !in verifiedAssets && mm.installed(assetId) != null) {
+            val ok = withContext(deps.ioDispatcher) {
+                if (mm.deepVerify(assetId)) true else { mm.delete(assetId); false }
             }
+            if (ok) verifiedAssets.add(assetId) else wasCorrupt = true
         }
-        return ensure(onProgress)
+        val result = try {
+            ensure(onProgress)
+        } catch (e: TinyAsrException.ModelMissing) {
+            if (wasCorrupt) throw TinyAsrException.CorruptAsset(assetId, "installed file is corrupt and network is disabled")
+            throw e
+        }
+        verifiedAssets.add(assetId)
+        return result
     }
 
     private suspend fun threadsForLoad(): Int {
@@ -151,14 +163,14 @@ internal class EngineCoordinator(
         resolved: ResolvedLanguage,
         paragraphing: Boolean,
         onDownloadProgress: (DownloadProgress) -> Unit = {},
-    ): Long {
+    ): Long = loadLock.withLock {
         ensureAssetHealthy(resolved.pack.id, { cb -> modelManager.ensurePack(resolved.pack.id, cb) }, onDownloadProgress)
         ensureAssetHealthy("vad", { cb -> modelManager.ensureComponent("vad", cb) }, onDownloadProgress)
         if (paragraphing) ensureAssetHealthy("tinypar", { cb -> modelManager.ensureComponent("tinypar", cb) }, onDownloadProgress)
         val existing = loadedPack
         if (existing != null && existing.resolved.pack.id == resolved.pack.id && existing.paragraphing == paragraphing) {
             preparedLanguageInfo = resolved.language
-            return existing.handle
+            return@withLock existing.handle
         }
         val asrPath = installedPath(resolved.pack.id)
         val vadPath = installedPath("vad")
@@ -170,12 +182,12 @@ internal class EngineCoordinator(
         }
         loadedPack = LoadedPack(resolved, handle, paragraphing)
         preparedLanguageInfo = resolved.language
-        return handle
+        return@withLock handle
     }
 
-    internal suspend fun ensureLidLoaded(onDownloadProgress: (DownloadProgress) -> Unit = {}): Long {
+    internal suspend fun ensureLidLoaded(onDownloadProgress: (DownloadProgress) -> Unit = {}): Long = loadLock.withLock {
         val existing = lidHandle
-        if (existing != 0L) return existing
+        if (existing != 0L) return@withLock existing
         ensureAssetHealthy("tinylid", { cb -> modelManager.ensureComponent("tinylid", cb) }, onDownloadProgress)
         ensureAssetHealthy("vad", { cb -> modelManager.ensureComponent("vad", cb) }, onDownloadProgress)
         val lidPath = installedPath("tinylid")
@@ -189,7 +201,7 @@ internal class EngineCoordinator(
                 x
             }
             lidHandle = h
-            return h
+            return@withLock h
         } catch (e: Throwable) {
             if (created != 0L) worker.submit { deps.native.lidFree(created) }
             if (e is NativeFailure) throw mapLoadFailure(e)
@@ -202,7 +214,11 @@ internal class EngineCoordinator(
     // ------------------------------------------------------------------ prepare
 
     override suspend fun prepare(onProgress: (PrepareProgress) -> Unit) {
-        if (closed) throw TinyAsrException.EngineClosed()
+        synchronized(stateMonitor) {
+            if (closed) throw TinyAsrException.EngineClosed()
+            if (live != null) throw TinyAsrException.Busy("live session active")
+            fileOps++
+        }
         val job = currentCoroutineContext()[Job]
         registerJob(job)
         try {
@@ -227,6 +243,7 @@ internal class EngineCoordinator(
             }
         } finally {
             unregisterJob(job)
+            synchronized(stateMonitor) { fileOps = (fileOps - 1).coerceAtLeast(0) }
         }
     }
 
@@ -248,20 +265,27 @@ internal class EngineCoordinator(
         options: TranscribeOptions,
         onProgress: (TranscriptionProgress) -> Unit,
     ): TranscriptionResult {
-        if (closed) throw TinyAsrException.EngineClosed()
-        if (synchronized(stateMonitor) { live != null }) throw TinyAsrException.Busy("live session active")
+        synchronized(stateMonitor) {
+            if (closed) throw TinyAsrException.EngineClosed()
+            if (live != null) throw TinyAsrException.Busy("live session active")
+            fileOps++
+        }
         val job = currentCoroutineContext()[Job]
         registerJob(job)
         try {
             return opLock.withLock {
                 if (closed) throw TinyAsrException.EngineClosed()
+                var openedRef: DecodedAudio? = null
                 val opened: DecodedAudio = try {
-                    withContext(deps.ioDispatcher) { open() }
+                    withContext(deps.ioDispatcher) { openedRef = open(); openedRef!! }
                 } catch (e: CancellationException) {
+                    openedRef?.let { try { it.close() } catch (_: Throwable) { } }
                     throw e
                 } catch (e: TinyAsrException) {
+                    openedRef?.let { try { it.close() } catch (_: Throwable) { } }
                     throw e
                 } catch (e: Exception) {
+                    openedRef?.let { try { it.close() } catch (_: Throwable) { } }
                     throw TinyAsrException.AudioDecode(e.message ?: "Cannot open audio", e)
                 }
                 val pipeline = FilePipeline(
@@ -280,6 +304,7 @@ internal class EngineCoordinator(
             }
         } finally {
             unregisterJob(job)
+            synchronized(stateMonitor) { fileOps = (fileOps - 1).coerceAtLeast(0) }
         }
     }
 
@@ -327,6 +352,7 @@ internal class EngineCoordinator(
         synchronized(stateMonitor) {
             if (closed) { scope.cancel(); throw TinyAsrException.EngineClosed() }
             if (live != null) { scope.cancel(); throw TinyAsrException.Busy("live session active") }
+            if (fileOps > 0) { scope.cancel(); throw TinyAsrException.Busy("transcription or preparation in progress") }
             live = session
         }
         activeJobs.add(job)
@@ -341,27 +367,39 @@ internal class EngineCoordinator(
     // ------------------------------------------------------------------ close
 
     override fun close() {
-        if (closed) return
-        closed = true
-        val l = synchronized(stateMonitor) { val x = live; live = null; x }
-        l?.cancel()
-        val jobs = activeJobs.toList()
-        jobs.forEach { it.cancel() }
-        runBlocking {
-            withTimeoutOrNull(3000) {
-                for (j in jobs) j.join()
-            }
+        val l: LiveSessionImpl?
+        val jobs: List<Job>
+        synchronized(stateMonitor) {
+            if (closed) return
+            closed = true
+            l = live
+            live = null
+            jobs = activeJobs.toList()
         }
-        worker.submit {
-            val lid = lidHandle
-            if (lid != 0L) { lidHandle = 0L; deps.native.lidFree(lid) }
-            val pack = loadedPack
-            loadedPack = null
-            if (pack != null && pack.handle != 0L) deps.native.freeModels(pack.handle)
-            lidHandle = 0L
-        }
-        worker.close()
         preparedFlag = false
         preparedLanguageInfo = null
+        l?.cancel()
+        jobs.forEach { it.cancel() }
+        val cleanup = Runnable {
+            if (jobs.isNotEmpty()) {
+                // Jobs may still be finishing native calls / freeing their handles (worker.call). Wait for them
+                // off the caller thread so a Main-confined caller can never deadlock its own job finalizers.
+                runBlocking {
+                    withTimeoutOrNull(10_000) {
+                        for (j in jobs) j.join()
+                    }
+                }
+            }
+            worker.submit {
+                val lid = lidHandle
+                if (lid != 0L) { lidHandle = 0L; deps.native.lidFree(lid) }
+                val pack = loadedPack
+                loadedPack = null
+                if (pack != null && pack.handle != 0L) deps.native.freeModels(pack.handle)
+            }
+            worker.close()
+        }
+        if (jobs.isEmpty()) cleanup.run()
+        else Thread(cleanup, "tinyasr-cleanup").apply { isDaemon = true; start() }
     }
 }

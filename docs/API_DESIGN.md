@@ -1,5 +1,16 @@
 # Public Kotlin API Design
 
+> **Implementation note:** this document is the pre-implementation design record.
+> The implemented public API is documented in [`docs/API.md`](API.md) and differs in these details:
+> `Language` has a private constructor (use `Language.of`); `Threading.Auto` (not `AUTO`);
+> `preparedLanguage: LanguageInfo?`; `TinyAsr.modelManager`; `ModelPack.gzipBytes/rawBytes`;
+> `LanguageInfo.ends/fullStop`; `PrepareProgress.Loading/Ready` take nullable `LanguageInfo?`;
+> `DownloadPhase` has no `FAILED`; `TinyAsrCatalog.lid` (not `lidLanguages()`); unsupported language
+> and concurrent access throw `TinyAsrException.*` subclasses (e.g. `Busy`); the audio-capture seam
+> is internal; live pause/resume is unsupported. Exception names in this design use an `*Exception`
+> shorthand for `TinyAsrException.<Name>`.
+
+
 Package: `com.tinyasr.android`. Status: Phase 3 design; final signatures verified in
 `docs/API.md` after implementation.
 
@@ -92,7 +103,7 @@ value class Language(val code: String) {
 ```
 
 `Language.of("uz-Cyrl")`, `Language.of("sr-latn")`, `Language.of("fa")` all work. Unknown codes
-fail at prepare/transcribe with `UnsupportedLanguageException`. Resolution normalizes
+fail at prepare/transcribe with `TinyAsrException.UnsupportedLanguage`. Resolution normalizes
 case/underscores and base codes (first variant in model order). Pack override:
 `TinyAsrConfig.packId: String?` (advanced; e.g. `"en-fa"` with language `"en"`).
 

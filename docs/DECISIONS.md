@@ -28,7 +28,7 @@ V = verified in source/docs, T = tested, I = inferred, U = unknown.
   start a single-language session. Never fake Auto with a default language.
 - **Consequences**: live Auto needs pre-roll buffering; script variants are chosen by default
   (`zh -> zh-Hans`, `uz -> uz-Latn`) because LID cannot distinguish them; LID-only languages
-  produce a typed error (`UnsupportedDetectedLanguageException`) rather than a wrong guess.
+  produce a typed error (`TinyAsrException.UnsupportedDetectedLanguage`) rather than a wrong guess.
 
 ## ADR-003 Language selection API: value class, not enum (V)
 
@@ -78,12 +78,13 @@ V = verified in source/docs, T = tested, I = inferred, U = unknown.
 - **Decision**: `NativeWorker` single-thread executor; all JNI calls for a `TinyAsr` instance run
   there. On Android, configure upstream built-in threads (`set_threads`) equal to big-core count
   after pinning worker via `sched_setaffinity`; auto = big cores (0 → 1). Expose `threads`
-  override.
+  override. Engine operations are mutually exclusive: file/prepare (`Busy` while live), live
+  (`Busy` while file/prepare), model loads serialized by a mutex.
 - **Why**: upstream objects are not thread-safe per object; single worker removes races and
   matches upstream affinity advice; avoids oversubscription; re-decoding/capture coroutines only
   hand off chunks.
 - **Consequences**: concurrent transcriptions queue (documented); no concurrent access to one
-  `Models`; active-session refcount prevents freeing models in use.
+  `Models`; exclusivity rules prevent freeing models while sessions/files use them.
 
 ## ADR-009 No external JSON/DI/DB dependencies (V)
 

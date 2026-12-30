@@ -4,5 +4,6 @@ jdk:
   - openjdk21
 before_install:
   - echo "sdk.dir=$ANDROID_HOME" > local.properties || true
+  - (yes | sdkmanager "platforms;android-37.1" "build-tools;37.0.0" >/dev/null 2>&1 || true)
 install:
-  - ./gradlew :library:publishToMavenLocal -x test -PVERSION_NAME=1.0.0 --console=plain
+  - ./gradlew :library:publishToMavenLocal -x test -PVERSION_NAME="${VERSION:-1.0.0}" --console=plain

@@ -164,7 +164,7 @@ sheet, then stops live session if active (with confirm? simply stop gracefully),
 | Ready | prepare done | transcript empty prompt changes to "Ready to transcribe" chip? subtle status line |
 | Recording (explicit) | tap record | "Stop" button, elapsed/status, partial text appears |
 | Recording (auto) | tap record with Auto | "Detecting language…" then "فارسی detected" + partial |
-| Permission denied | record without permission, deny | error banner explaining permission with action |
+| Permission denied | record without permission, deny | error banner with "Microphone permission is needed to record." (Retry appears only for failed model preparation) |
 | File transcribing | pick file | progress row %, cancel? (stop via back), then transcript |
 | File error | bad/unsupported file | error banner + Open file still available |
 | Long transcript | long file | scrollable, paragraph breaks rendered |

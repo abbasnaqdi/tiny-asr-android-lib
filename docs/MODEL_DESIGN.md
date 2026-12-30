@@ -9,8 +9,8 @@ against pinned HF metadata.
 ### 1.1 ASR packs (38)
 
 Each pack is one gzip-compressed TZF file (uncompressed at install). Every pack supports 1–12
-runtime language codes. 27 packs are Zapformer (`arch=1`, TZF7, streaming chunk 320 ms), 11 are
-Zipformer (TZF3–TZF6, chunks 320 ms or 640 ms). Registry fields per pack:
+runtime language codes. 26 packs are Zapformer (`arch=1`, TZF7, streaming chunk 320 ms); 12 are
+Zipformer (11 TZF3–TZF6 plus `ar` as TZF7, chunks 320 ms or 640 ms). Registry fields per pack:
 
 `id`, `file` (`<id>.tzf`), `downloadFile` (`<id>.tzf.gz`), `format` (TZF3..TZF7), `architecture`
 (`zipformer`|`zapformer`), `chunkMs` (320|640), `nLanguages`, `languages`, `gzSize`, `rawSize`,
@@ -83,8 +83,8 @@ language list, `toAsr` map, `asrSupported` (74), `asrUnsupported` (`ca`, `ne`, `
 - Records raw SHA-256 of the decompressed payload (checked equal to local payload; earlier
   discrepancy analysis in RESEARCH.md §8).
 - `--check` fails if the catalog differs from regenerated output; `--check-upstream` fails on
-  any HF change (added/removed files, size or SHA change). CI runs both; a scheduled drift
-  workflow compares HF `main` against the pinned revision and opens a notice (never auto-merges).
+  any HF change (added/removed files, size or SHA change). CI runs `--check-upstream`; `--check`
+  requires a local upstream checkout (reproducible via `tools/build_catalog.py --upstream`).
 
 ## 3. Language model
 
@@ -101,7 +101,7 @@ language list, `toAsr` map, `asrSupported` (74), `asrUnsupported` (`ca`, `ne`, `
      for each candidate pack (prefer default pack), the model's first code with that base is the
      resolved runtime code. This mirrors upstream `one_lang` (`uz` → first variant `uz-Latn`).
   4. If `TinyAsrConfig.packId` / per-call pack override is set, restrict to that pack.
-  5. Unresolved → `UnsupportedLanguageException(code)` listing a few supported examples.
+  5. Unresolved → `TinyAsrException.UnsupportedLanguage(code)` listing a few supported examples.
 - Named constants in `Language` are convenience; `Language.of`, `Language.catalog()` and
   `TinyAsr.catalog.resolve()` are complete.
 
@@ -133,7 +133,7 @@ ensure(asset):
   if installed valid (meta sha matches catalog & file exists & size matches): return
   if locked by concurrent ensure: await same Deferred
   else create Deferred; run:
-    ensure dirs; check usableSpace ≥ gzSize + rawSize + 16 MiB
+    ensure dirs; check usableSpace ≥ gzSize + rawSize + 8 MiB
     part = <tmp>/<file>.part
     if part exists: try Range: bytes=<part.len>-
     stream to part (64 KiB buffer), report progress (throttled 50ms)
@@ -142,7 +142,7 @@ ensure(asset):
     decompress streaming to <tmp>/<file>.installing, hashing raw
     raw size == rawSize && sha256Raw matches else CorruptAsset
     fsync? (FileDescriptor.sync on temp), atomic move over final
-    write <final>.meta {assetId, sha256Gz, sha256Raw, installedAt, revision}
+    write <final>.meta {id, sha256Gz, sha256Raw, revision}
     delete part
   on failure: keep valid installed file untouched; delete .installing; keep .part only if
   resume-able network error (and verify next time)
@@ -172,7 +172,7 @@ Version management: meta stores `revision` (HF rev) and SHAs. If catalog SHAs ch
 app update, existing files fail validation and are transparently re-downloaded
 (`ModelIncompatible` never silently misloads). Compatibility validation before native load:
 file exists, size matches catalog rawSize (quick), then native load validates TZF magic/version/
-tensor shapes and returns `ModelIncompatibleException` on failure.
+tensor shapes and returns `TinyAsrException.ModelIncompatible` on failure.
 
 ## 5. Memory and size documentation
 
@@ -183,7 +183,8 @@ model load time, peak RSS per pack, and cache footprint (pack + components).
 
 Download policy summary:
 - explicit `Language.PERSIAN` default: `fa.tzf.gz` (35.8 MB) + `silero_vad.onnx.gz` (1.9 MB) +
-  `tinypar.tpar.gz` (0.7 MB) ≈ 38.5 MB download, ≈ 42.9 MB installed.
+  `tinypar.tpar.gz` (714,826 bytes) = 38,467,377 bytes download; installed raw 43,127,654 bytes
+  (43.13 MB / 41.13 MiB).
 - `Language.AUTO`: `tinylid.bin.gz` (3.9 MB) + `vad` (1.9 MB) + `tinypar` (0.7 MB) up front,
   then the detected language's pack when known (downloads only that pack).
 - Prefetch: `ModelManager.ensurePack(...)` for any number of packs; `TinyAsr` itself never

@@ -7,3 +7,6 @@ native/target/
 .idea/
 *.iml
 *.hprof
+
+__pycache__/
+*.pyc

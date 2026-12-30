@@ -26,10 +26,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--gate", action="store_true", help="enforce tools/coverage-policy.json floors")
     ap.add_argument("--write", default=os.path.join(ROOT, "build", "reports", "coverage"))
+    ap.add_argument("--modules", default="library,sample,rust", help="comma list to summarize/gate (default all)")
     a = ap.parse_args()
+    wanted = [m.strip() for m in a.modules.split(",") if m.strip()]
     os.makedirs(a.write, exist_ok=True)
     summary = {}
     for mod in ["library", "sample"]:
+        if mod not in wanted:
+            continue
         f = os.path.join(ROOT, mod, "build", "reports", "jacoco", "merged", "report.xml")
         if not os.path.exists(f):
             print(f"missing {f}; run ./gradlew :{mod}:jacocoMergedReport")
@@ -37,7 +41,7 @@ def main():
         c = parse_jacoco(f)
         summary[mod] = {k: {"percent": pct(v), "covered": v[0], "total": v[1]} for k, v in c.items()}
     rf = os.path.join(a.write, "rust-summary.json")
-    if os.path.exists(rf):
+    if "rust" in wanted and os.path.exists(rf):
         rs = json.load(open(rf))
         summary["rust"] = {k: {"percent": v} if not isinstance(v, dict) else v for k, v in rs.items()}
     # print table
@@ -58,6 +62,8 @@ def main():
         policy = json.load(open(os.path.join(ROOT, "tools", "coverage-policy.json")))
         failed = False
         for mod, floors in policy["floor"].items():
+            if mod not in wanted:
+                continue
             for metric, floor in floors.items():
                 got = summary.get(mod, {}).get(metric, {}).get("percent")
                 if got is None:

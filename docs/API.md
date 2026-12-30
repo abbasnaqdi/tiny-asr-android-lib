@@ -13,8 +13,8 @@ fun TinyAsr.Companion.createModelManager(context: Context, config: TinyAsrConfig
 
 `create` uses `context.applicationContext`, validates config, checks the device
 ABI against `{arm64-v8a, armeabi-v7a, x86_64}`, loads `libtinyasr.so`, and
-builds the engine. It throws `UnsupportedAbiException` or `NativeLoadException`
-if the native library cannot be loaded, and `InvalidInputException` for invalid
+builds the engine. It throws `TinyAsrException.UnsupportedAbi` or `TinyAsrException.NativeLoad`
+if the native library cannot be loaded, and `TinyAsrException.InvalidInput` for invalid
 config (negative `beamWidth`, non-positive threads/chunk/sample rate, non-mono
 `AudioConfig.channel`). Model preparation/downloads happen lazily in
 `prepare()`, `transcribe()` or a live session.
@@ -58,33 +58,35 @@ Behavior:
     paragraphing) → emits `Loading(null)` … `Ready(null)`. `preparedLanguage`
     stays null until a detection resolves a language.
   - `prepare()` is serialized and idempotent; it throws
-    `UnsupportedLanguageException` for unknown codes and typed model errors.
+    `TinyAsrException.UnsupportedLanguage` for unknown codes and typed model errors.
 - `transcribe(...)`:
   - Requires no prior `prepare()`: it auto-prepares (ensures the pack/LID and
     loads models) before decoding.
-  - Rejects with `BusyException` while a live session is active.
+  - Rejects with `TinyAsrException.Busy` while a live session is active.
   - Accepts `Uri` (`file://` or `content://`), `File`, or `InputStream`
     (non-WAV streams are copied to a bounded cache temp file and closed).
   - `options.language` overrides `config.language`; `options.beamWidth`,
     `options.paragraphing`, `options.contextHints` override config.
-  - Emits `TranscriptionProgress(fraction, positionSeconds, durationSeconds)`
-    throttled, final `fraction = 1f`.
-  - Returns `TranscriptionResult`. Empty input → `InvalidInputException`;
-    silent audio with an explicit language returns an empty result; AUTO with no
-    speech → `NoSpeechDetectedException`; detected `ca`/`ne`/`sw`/`tl`/`other`
-    → `UnsupportedDetectedLanguageException(detectedCode, confidence)`.
+  - Emits `TranscriptionProgress(fraction, positionSeconds, durationSeconds)` from
+    consumed decoded samples / known duration (250 ms / 1% throttle), final
+    `fraction = 1f`.
+  - Returns `TranscriptionResult`. Empty file/stream → `TinyAsrException.InvalidInput`; an empty
+    AUTO input or AUTO audio with no speech → `TinyAsrException.NoSpeechDetected`; silent audio
+    with an explicit language returns an empty result; detected `ca`/`ne`/`sw`/`tl`/`other` →
+    `TinyAsrException.UnsupportedDetectedLanguage(detectedCode, confidence)`; an unsupported
+    explicit language fails with `TinyAsrException.UnsupportedLanguage` (after closing the opened
+    decoder/temp file).
 - `startListening(options)`:
-  - Synchronously validates state (`EngineClosedException`), permission
-    (`PermissionRequiredException`), capture availability (`AudioDecodeException`
-    if no capture factory), audio config (`InvalidInputException`), explicit
-    language (`UnsupportedLanguageException`), and single-session exclusivity
-    (`BusyException`).
+  - Synchronously validates state (`TinyAsrException.EngineClosed`), permission
+    (`TinyAsrException.PermissionRequired`), capture availability (`TinyAsrException.AudioDecode`
+    if no capture factory), audio config (`TinyAsrException.InvalidInput`), explicit
+    language (`TinyAsrException.UnsupportedLanguage`), and single-session exclusivity
+    (`TinyAsrException.Busy`).
   - Returns a `ListeningSession` immediately; preparation/loading/capture run
     asynchronously and are reported as events.
 - `close()`: idempotent. Cancels live session and in-flight operations, frees
   native session/model/LID handles, shuts down the native worker. After close,
-  all operations throw `EngineClosedException` (or `PermissionRequired` /
-  `Busy` according to checks order for `startListening`).
+  all operations throw `TinyAsrException.EngineClosed`.
 
 ## `ListeningSession`
 
@@ -101,8 +103,8 @@ interface ListeningSession : Closeable {
 - Events channel is bounded (64); collectors should consume promptly.
 - `stop()` flushes the native session (`finish`), emits final
   `Commit`/`Replace`/`Completed`, and joins the pipeline. `cancel()` is
-  synchronous, clears the engine's live slot immediately, and completes the
-  flow (no `Completed`).
+  synchronous, clears the engine's live slot immediately, discards buffered
+  events, and completes the flow (no `Completed`).
 - Permission is the app's responsibility; the sample requests it with
   `ActivityResultContracts.RequestPermission`.
 
@@ -128,7 +130,7 @@ interface ModelManager {
 
 Asset ids: pack ids (`"fa"`, `"en-fa"`, …) and component ids `"vad"`,
 `"tinylid"`, `"tinypar"`. `ensurePack` rejects components/pack mix-ups with
-`InvalidInputException`; `ensureComponent` accepts only components.
+`TinyAsrException.InvalidInput`; `ensureComponent` accepts only components.
 
 - Downloads use the pinned HF revision URL (or `config.downloadBaseUrl`;
   non-HTTPS only allowed for `127.0.0.1`/`localhost`/`10.0.2.2` test hosts).
@@ -138,12 +140,12 @@ Asset ids: pack ids (`"fa"`, `"en-fa"`, …) and component ids `"vad"`,
   `DONE`; `DownloadProgress(assetId, bytesDownloaded, totalBytes, fraction, phase)`.
 - `installFromAssets(assetPath)` matches the path suffix against a catalog
   `downloadFile` (e.g. `"models/fa.tzf.gz"`) and reads via the Android asset
-  opener; it throws `InvalidInputException` for unknown paths or when not
+  opener; it throws `TinyAsrException.InvalidInput` for unknown paths or when not
   configured (JVM engines).
 - `delete`/`deletePack` return whether any file was removed; `clearAll` removes
   all known asset files and `.tmp/`.
-- `networkAllowed=false` and missing asset → `ModelMissingException`.
-- Insufficient free space (< gzip + raw + 8 MiB) → `InsufficientStorageException`.
+- `networkAllowed=false` and missing asset → `TinyAsrException.ModelMissing`.
+- Insufficient free space (< gzip + raw + 8 MiB) → `TinyAsrException.InsufficientStorage`.
 
 ## Configuration
 
@@ -196,7 +198,7 @@ description (1.0) use `set_context`.
 ## Languages and catalog
 
 ```kotlin
-@JvmInline value class Language(val code: String) {
+@JvmInline value class Language private constructor(val code: String) {
     companion object {
         val AUTO, ENGLISH, PERSIAN, ARABIC, CHINESE, JAPANESE, GERMAN, FRENCH, HINDI,
             RUSSIAN, SPANISH, KOREAN, TURKISH, HEBREW, BENGALI, URDU: Language
@@ -207,7 +209,7 @@ description (1.0) use `set_context`.
 ```
 
 `Language` is extensible (not an enum). `Language.of` trims the code; validation
-happens at resolve time (`UnsupportedLanguageException`). `Language.catalog()`
+happens at resolve time (`TinyAsrException.UnsupportedLanguage`). `Language.catalog()`
 returns the 94 canonical entries from the embedded catalog resource.
 
 `TinyAsrCatalog` (from `engine.catalog` / `modelManager.catalog` /
@@ -267,10 +269,15 @@ sealed interface AsrEvent {
 - `Partial.text` = open text + tail words with spacing/join rules; `Commit.text`
   = all committed words so far; `Replace.text` = all committed replaced (tinypar
   paragraphs at finish).
-- AUTO order: `LanguageDetected` → `ModelPreparing` (download progress via
-  `trySend`, at least `Ready`) → speech events → `Completed` (or `Error`).
+- `ModelPreparing`: explicit and AUTO sessions emit at least `Ready(language)`
+  (`send`, guaranteed); download progress events are emitted best-effort with
+  `trySend` and may be coalesced/dropped if the 64-item event buffer is full.
+- AUTO order: `LanguageDetected` → `ModelPreparing` → speech events → `Completed`
+  (or `Error`).
 - `Completed` is emitted once on `stop()`/end-of-capture; `Error` is followed by
-  flow completion (no `Completed`). `cancel()` closes the flow without events.
+  flow completion (no `Completed`) and is sent even under cancellation
+  (`NonCancellable`), but requires a collector to drain the bounded channel.
+  `cancel()` discards buffered events and closes the flow without events.
 
 ## Errors
 
@@ -290,7 +297,7 @@ sealed interface AsrEvent {
 | `ModelIncompatible` | `reason` | `MODEL_INCOMPATIBLE` |
 | `AudioDecode` | message, cause | `AUDIO_DECODE` |
 | `InvalidInput` | message | `INVALID_INPUT` |
-| `PermissionRequired` | `permission` (default `RECORD_AUDIO`) | `PERMISSION_REQUIRED` |
+| `PermissionRequired` | `permission` (default `"android.permission.RECORD_AUDIO"`) | `PERMISSION_REQUIRED` |
 | `InsufficientStorage` | `requiredBytes`, `availableBytes` | `INSUFFICIENT_STORAGE` |
 | `Inference` | message | `INFERENCE` |
 | `EngineClosed` | — | `ENGINE_CLOSED` |
@@ -305,14 +312,20 @@ for shared downloads (they cannot break other waiters).
 - One `NativeWorker` thread owns all native handles of an engine. `prepare`,
   `transcribe` and model loading are serialized on the worker and an operation
   lock; only one live session may exist at a time.
-- File transcription is rejected with `Busy` while a live session is active;
-  `prepare()`/`transcribe()` wait for each other via the operation lock.
+- Exclusivity: `prepare()` throws `Busy` while a live session is active;
+  `transcribe()` throws `Busy` while live; `startListening()` throws `Busy` while
+  a live session, preparation, or file transcription is in progress.
+  `prepare()`/`transcribe()` serialize with each other via an operation lock; a
+  model-load mutex serializes `ensureLoaded`/`ensureLidLoaded`.
 - Language switching via `transcribe(options.language = …)` loads the new pack
   and frees the old model handle after the new one loads; live sessions keep
   their language fixed (start a new session to change it).
-- `close()` cancels the live session and active jobs, waits up to 3 s for their
-  cleanup (which frees native session handles), then frees models/LID and shuts
-  the worker down. It is safe to call multiple times.
+- `close()` cancels the live session and active jobs. If no jobs are active it
+  frees models/LID and shuts the worker down synchronously; otherwise a daemon
+  cleanup thread joins the cancelled jobs (their finalizers free session/file
+  handles on the worker), then frees models/LID and shuts the worker down — this
+  avoids deadlocking a Main-confined caller while keeping handle lifetime safe.
+  It is safe to call multiple times.
 
 ## Minimal examples
 

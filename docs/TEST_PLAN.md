@@ -51,7 +51,7 @@ Test-first order planned:
   in pack language list.
 - Resolution: exact codes; case-insensitive (`FA`), underscore/dash (`sr_latn`/`sr-latn`),
   base codes (`uz→uz-Latn`, `ku→ku-Kurmanji`, `no→no-Bokmål`, `hi→hi`, `zh→zh-Hans`);
-  pack override; unknown/blank/invalid → `null` / `UnsupportedLanguageException`.
+  pack override; unknown/blank/invalid → `null` / `TinyAsrException.UnsupportedLanguage`.
 - Shared code pack choice (`en`, `fa`, `bn`).
 - LID mapping: all 78 LID languages covered; special mappings; unsupported detection.
 - Native catalog JSON validation test: parse via Kotlin parser equals expected counts.
@@ -62,18 +62,18 @@ Test-first order planned:
     match, `.meta` written, `.part` removed, atomic.
   - resume: pre-existing `.part` → Range header sent, server 206, final verified.
   - server ignores Range (200) → restart cleanly.
-  - SHA mismatch → `CorruptAssetException`, no final file, part removed; existing valid file
+  - SHA mismatch → `TinyAsrException.CorruptAsset`, no final file, part removed; existing valid file
     untouched.
-  - raw SHA mismatch (valid gzip wrong content) → `CorruptAssetException`.
-  - truncated download/size mismatch → `ModelDownloadException`; IO error; HTTP 404/500;
+  - raw SHA mismatch (valid gzip wrong content) → `TinyAsrException.CorruptAsset`.
+  - truncated download/size mismatch → `TinyAsrException.ModelDownload`; IO error; HTTP 404/500;
     timeout (short test server delay).
   - cancellation mid-download → `CancellationException`, temp cleaned/kept per policy, no partial
     install.
   - concurrent `ensure` × 8 → one HTTP request (server counter), all callers get result/progress.
-  - insufficient storage: fake space provider returns small → `InsufficientStorageException`.
-  - offline/networkAllowed=false: installed → ok; missing → `ModelMissingException`.
+  - insufficient storage: fake space provider returns small → `TinyAsrException.InsufficientStorage`.
+  - offline/networkAllowed=false: installed → ok; missing → `TinyAsrException.ModelMissing`.
   - corrupt installed file (wrong sha/meta) → re-download heals.
-  - installFromStream/File/Assets: valid/invalid sha; wrong asset id → `InvalidInputException`.
+  - installFromStream/File/Assets: valid/invalid sha; wrong asset id → `TinyAsrException.InvalidInput`.
   - delete/clearAll/cacheSize accounting.
 - Real HF download smoke (manual/instrumented, not default unit test): fetch `tinypar` (0.7 MB)
   from pinned URL, verify SHA, install.
@@ -87,10 +87,11 @@ Test-first order planned:
   path on bogus file; `catch_unwind` wrapper unit test.
 
 ### 3.4 JNI integration (host, real native + real model fixtures)
-Fixtures: `fa.tzf.gz`, `en-ru-uk.tzf.gz`? Models are large; tests use a cached test model dir
-(`TINYASR_TEST_MODELS` or default `~/.cache/tinyasr-android-test-models`) fetched via
-`tools/fetch_test_assets.py` (HF pinned + FLEURS partial extraction). If missing, tests fail
-with clear message (not skip) in CI where fetch runs; local dev script fetches.
+Fixtures: models and FLEURS clips are cached under `~/.cache/tinyasr-android` (override with
+`TINYASR_TEST_ASSETS`) by `tools/fetch_test_assets.py` (HF pinned + FLEURS partial extraction).
+Required smoke assets (`fa`, `en-ru-uk`, `vad`, `tinylid`, `tinypar`, `en`/`fa` samples) are
+asserted by the default tests; extra languages are run by `MultilingualHostTest` when present.
+`native/tests/engine_models.rs` early-returns (passes) if its cached models are absent.
 - `nativeVersion() == 10`; `nativePin...` returns ≥0 without crash; resampler native vs Rust
   expectations.
 - Load models: valid file → handle; missing file → error string; corrupted bytes → error;
@@ -123,7 +124,7 @@ with clear message (not skip) in CI where fetch runs; local dev script fetches.
   pushed to app files → load, transcribe a pushed WAV; LID detect.
 - MediaCodecDecoder: decode fixtures generated with host ffmpeg (16-bit WAV, AAC `.m4a`, MP3,
   OGG/Opus, FLAC) → PCM checks (duration, sample rate, amplitude tone) and an ASR smoke on
-  AAC English clip → expected word. Unsupported/corrupt file → `AudioDecodeException`.
+  AAC English clip → expected word. Unsupported/corrupt file → `TinyAsrException.AudioDecode`.
 - MicCapture: permission handling (missing → `PermissionRequired`); AudioRecord init/read on
   emulator (may deliver silence) → chunks produced, stop releases; pipeline test with injected
   `AudioCapture` fake reading a WAV clip → partial/final events with real inference.
@@ -143,10 +144,10 @@ with clear message (not skip) in CI where fetch runs; local dev script fetches.
 - Language switch evicts previous pack after active session done; model reload works.
 - `close()` during live session → session cancelled, no crash, subsequent ops throw
   `EngineClosed`; `close()` twice safe.
-- Multiple live sessions concurrently → `BusyException`; startListening while file transcribing
+- Multiple live sessions concurrently → `TinyAsrException.Busy`; startListening while file transcribing
   allowed (queued on worker) — test.
 - Large input guard: InputStream copy limit; empty audio file → `InvalidInput`/`NoSpeechDetected`
-  (file with 0 frames → `InvalidInputException("empty audio")`); silent audio file → transcription
+  (file with 0 frames → `TinyAsrException.InvalidInput("empty audio")`); silent audio file → transcription
   finishes with empty text (upstream returns no words) — verify no crash.
 - Corrupt WAV headers, truncated data, unsupported codec → typed errors.
 - Boundary values: beam 0/1/8/negative; threads 0/1/999; chunk sizes; samplerate invalid.

@@ -288,6 +288,29 @@ class ModelManagerTest {
         try { noAssets.installFromAssets("models/p1.tzf.gz"); fail() } catch (e: TinyAsrException.InvalidInput) {}
     }
 
+
+    @Test fun freshModelDirectoryIsCreatedBeforeStorageCheck() = runTest {
+        startServer()
+        val nested = File(dir, "nested/models")
+        assertFalse(nested.exists())
+        val m = DefaultModelManager(catalog, nested, "http://127.0.0.1:${server.address.port}", true,
+            Downloader(2000, 4000), null, { it.usableSpace }, Dispatchers.IO)
+        val inst = m.ensurePack("p1")
+        assertTrue(nested.isDirectory)
+        assertArrayEquals(raw, File(inst.path).readBytes())
+    }
+
+    @Test fun localInstallChecksStorageAndCleansPartOnFailure() = runTest {
+        val src = File(dir, "src.gz").apply { writeBytes(gz) }
+        val tiny = manager(space = 10)
+        try { tiny.installFromFile("p1", src); fail() } catch (e: TinyAsrException.InsufficientStorage) {}
+        try { tiny.installFromStream("p1", ByteArrayInputStream(gz)); fail() } catch (e: TinyAsrException.InsufficientStorage) {}
+        val m = manager()
+        val huge = File(dir, "huge.gz").apply { writeBytes(ByteArray(gz.size + 10)) }
+        try { m.installFromFile("p1", huge); fail() } catch (e: TinyAsrException.InvalidInput) { assertTrue(e.message!!.contains("larger")) }
+        assertFalse(File(dir, ".tmp/p1.tzf.gz.part").exists())
+    }
+
     @Test fun installerDirectlyAndDeepVerify() {
         val store = ModelStore(dir, catalog)
         val installer = ModelInstaller(store)

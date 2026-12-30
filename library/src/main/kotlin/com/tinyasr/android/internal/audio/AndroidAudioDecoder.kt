@@ -22,6 +22,7 @@ import kotlin.math.max
 internal class AndroidAudioDecoder(private val context: Context) : AudioDecoder {
     override fun openFile(file: File): DecodedAudio {
         if (!file.isFile) throw TinyAsrException.AudioDecode("Audio file not found: ${file.name}")
+        if (file.length() == 0L) throw TinyAsrException.InvalidInput("Audio file is empty")
         return if (isWavFile(file)) WavDecoder.openFile(file)
         else MediaCodecDecodedAudio.openPath(file.path, null)
     }
@@ -29,9 +30,18 @@ internal class AndroidAudioDecoder(private val context: Context) : AudioDecoder 
     override fun openStream(input: InputStream): DecodedAudio {
         val pb = PushbackInputStream(input, 12)
         val head = ByteArray(12)
-        val n = try { readFully(pb, head, 12) } catch (e: IOException) { throw TinyAsrException.AudioDecode("Cannot read input stream: ${e.message}", e) }
-        if (n > 0) pb.unread(head, 0, n)
+        val n = try { readFully(pb, head, 12) } catch (e: IOException) {
+            try { pb.close() } catch (_: IOException) { }
+            throw TinyAsrException.AudioDecode("Cannot read input stream: ${e.message}", e)
+        }
+        if (n == 0) {
+            try { pb.close() } catch (_: IOException) { }
+            throw TinyAsrException.InvalidInput("Input stream is empty")
+        }
+        pb.unread(head, 0, n)
         if (n == 12 && isWavHeader(head)) return WavDecoder.openStream(pb)
+        val free = context.cacheDir.usableSpace
+        if (free in 1 until 8L * 1024 * 1024) throw TinyAsrException.InsufficientStorage(8L * 1024 * 1024, free)
         // copy to a cache temp file so MediaExtractor can seek
         val tmp = File(context.cacheDir, "tinyasr-in-${UUID.randomUUID()}.tmp")
         try {
@@ -143,9 +153,14 @@ internal class MediaCodecDecodedAudio(
             val us = format.getLong(MediaFormat.KEY_DURATION)
             durationSeconds = if (us > 0) us / 1_000_000f else null
         }
+        var created: MediaCodec? = null
         val c = try {
-            MediaCodec.createDecoderByType(mime).also { it.configure(format, null, null, 0); it.start() }
+            created = MediaCodec.createDecoderByType(mime)
+            created.configure(format, null, null, 0)
+            created.start()
+            created
         } catch (e: Exception) {
+            try { created?.release() } catch (_: Exception) { }
             throw TinyAsrException.AudioDecode("Cannot create decoder for $mime: ${e.message}", e)
         }
         codec = c
@@ -161,6 +176,7 @@ internal class MediaCodecDecodedAudio(
                 if (inIdx >= 0) {
                     val buf = c.getInputBuffer(inIdx)
                     if (buf == null) {
+                        try { c.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM) } catch (_: Exception) { }
                         inputDone = true
                     } else {
                         buf.clear()
@@ -170,7 +186,7 @@ internal class MediaCodecDecodedAudio(
                             inputDone = true
                         } else {
                             c.queueInputBuffer(inIdx, 0, size, extractor.sampleTime.coerceAtLeast(0), 0)
-                            try { extractor.advance() } catch (_: Exception) { inputDone = true }
+                            try { extractor.advance() } catch (_: Exception) { /* next readSampleData returns -1 and queues EOS */ }
                         }
                     }
                 }
@@ -212,6 +228,9 @@ internal class MediaCodecDecodedAudio(
     private fun convert(buf: ByteBuffer): FloatArray {
         buf.order(ByteOrder.LITTLE_ENDIAN)
         val ch = max(1, channelCount)
+        if (pcmEncoding != AudioFormat.ENCODING_PCM_FLOAT && pcmEncoding != AudioFormat.ENCODING_PCM_16BIT) {
+            throw TinyAsrException.AudioDecode("Unsupported decoder PCM encoding: $pcmEncoding")
+        }
         return if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
             val bytesPerFrame = 4 * ch
             val frames = buf.remaining() / bytesPerFrame

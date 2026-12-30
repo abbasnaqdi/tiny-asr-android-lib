@@ -65,7 +65,11 @@ internal class MicCapture(private val context: Context, private val config: Audi
 
     override fun read(buffer: ShortArray): Int {
         val rec = record ?: return -1
-        return try { rec.read(buffer, 0, buffer.size) } catch (_: Exception) { -1 }
+        val n = try { rec.read(buffer, 0, buffer.size) } catch (e: Exception) {
+            throw TinyAsrException.AudioDecode("Microphone read failed: ${e.message}", e)
+        }
+        if (n < 0) throw TinyAsrException.AudioDecode("Microphone read failed ($n)")
+        return n
     }
 
     override fun close() {

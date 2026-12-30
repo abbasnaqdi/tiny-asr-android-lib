@@ -13,7 +13,9 @@
   `AndroidManifest.xml`, ProGuard consumer rules (empty).
 - Native libraries are prebuilt and committed under
   `library/src/main/jniLibs/` so consumers and JitPack need neither Rust nor the
-  Android NDK.
+  Android NDK. AGP strips debug symbols when packaging the AAR, so the `.so` files
+  inside the AAR are smaller, byte-different stripped copies with identical ELF
+  layout, 16 KB LOAD alignment, NEEDED libs and exported JNI symbols.
 
 ## 2. Local Maven (verified)
 
@@ -48,8 +50,9 @@ at a tag. Requirements and configuration:
   jdk: [openjdk21]
   before_install:
     - echo "sdk.dir=$ANDROID_HOME" > local.properties || true
+    - (yes | sdkmanager "platforms;android-37.1" "build-tools;37.0.0" >/dev/null 2>&1 || true)
   install:
-    - ./gradlew :library:publishToMavenLocal -x test -PVERSION_NAME=1.0.0 --console=plain
+    - ./gradlew :library:publishToMavenLocal -x test -PVERSION_NAME="${VERSION:-1.0.0}" --console=plain
   ```
   Only `:library` is built/published; tests, sample, consumer and Rust builds
   are skipped. Native `.so` files are already committed. `openjdk21` is
@@ -65,9 +68,9 @@ at a tag. Requirements and configuration:
   repositories { maven { url = uri("https://jitpack.io") } }
   dependencies { implementation("com.github.abbasnaqdi:tinyasr-android:1.0.0") }
   ```
-- **Verification status**: see the final section of this file (updated after
-  the remote build attempt). Never assume JitPack resolution until the POM/AAR
-  URL returns HTTP 200 and a clean consumer build resolves it.
+- **Verification status**: **NOT verified** — see §7. Local Maven resolution and
+  the external consumer project are verified; JitPack cannot be built until the
+  public repository exists.
 
 ## 4. GitHub Actions CI (`.github/workflows/ci.yml`)
 
@@ -117,9 +120,41 @@ remote run should be treated as verification, not assumed.
 - [ ] 100% first-party coverage target (measured gaps documented in TESTING.md).
 - [ ] ARM hardware runtime verification (no ARM device available).
 - [ ] GitHub Actions remote run (workflow configured; not executed here).
-- [ ] JitPack remote build + consumer resolution (attempted after push; status
-      recorded below).
+- [ ] JitPack remote build + consumer resolution — **blocked** (public GitHub
+      repository could not be created; see §7).
 
-## 7. JitPack verification log
+## 7. Publication verification log (2026-12-30)
 
-(Filled in after the repository push and JitPack build attempt.)
+- **Local Maven — verified.** `./gradlew :library:publishToMavenLocal -PVERSION_NAME=1.0.0`
+  wrote `~/.m2/repository/com/github/abbasnaqdi/tinyasr-android/1.0.0/{aar,pom,module,-sources.jar}`;
+  `tools/verify-aar.sh` passed (3 ABIs, `TinyAsr`/`JniNativeBridge`, catalog resource);
+  `consumer-test` resolved the AAR from `mavenLocal()` and its 2 instrumented tests passed on the
+  API 34 x86_64 emulator (real native load + Persian transcription).
+- **GitHub repository — blocked.** `git push`/`git ls-remote` SSH authentication succeeds as
+  `abbasnaqdi`, but `abbasnaqdi/tinyasr-android` does not exist, and repository creation failed:
+  the environment's `GITHUB_TOKEN` (93 chars) returns **HTTP 401 Bad credentials** from
+  `api.github.com/user` with both `Bearer` and `token` headers; `gh` is not installed; SSH cannot
+  create repositories. GitHub API check of the repo returns 404. Local git has two commits and tag
+  `1.0.0` at HEAD; remote `origin` is configured as `git@github.com:abbasnaqdi/tinyasr-android.git`.
+- **JitPack — blocked by the above.** Requests to
+  `https://jitpack.io/com/github/abbasnaqdi/tinyasr-android/1.0.0/...` return HTTP 401
+  ("Repo not found or no token provided"). No JitPack build was started; no JitPack claim is made.
+- **To finish publication** (once a valid token or an existing empty public repo is provided):
+  ```bash
+  git push -u origin main && git push origin 1.0.0
+  curl -sS https://jitpack.io/com/github/abbasnaqdi/tinyasr-android/1.0.0/build.log
+  # then in consumer-test/settings.gradle.kts replace mavenLocal() with maven("https://jitpack.io")
+  (cd consumer-test && ./gradlew :app:assembleDebug :app:connectedDebugAndroidTest)
+  ```
+- **GitHub Actions — not remotely executed** (no remote repo/runner); workflow YAML is committed
+  and its steps mirror the locally verified commands.
+
+## 8. Troubleshooting JitPack
+
+| Symptom | Fix |
+| --- | --- |
+| `Could not find com.github.abbasnaqdi:tinyasr-android` | tag `1.0.0` must exist and JitPack build must have succeeded; check `build.log` |
+| Android SDK platform missing on JitPack image | ensure the `sdkmanager` line in `jitpack.yml` runs and licenses are accepted |
+| Wrong published version on future tags | pass `-PVERSION_NAME="${VERSION:-1.0.0}"` (JitPack sets `VERSION` from the tag) |
+| Old build cached after re-tag | use JitPack "Rebuild" / bump the tag |
+

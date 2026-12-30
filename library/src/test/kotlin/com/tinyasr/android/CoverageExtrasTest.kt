@@ -230,6 +230,12 @@ class CoverageExtrasTest {
                     "redirect" -> if (path == "/p.gz") { ex.responseHeaders.add("Location", "/final.gz"); ex.sendResponseHeaders(302, -1); ex.close() }
                         else { ex.sendResponseHeaders(200, gz.size.toLong()); ex.responseBody.use { it.write(gz) } }
                     "loop" -> { ex.responseHeaders.add("Location", "/p.gz"); ex.sendResponseHeaders(302, -1); ex.close() }
+                    "insecure" -> { ex.responseHeaders.add("Location", "http://example.com/p.gz"); ex.sendResponseHeaders(302, -1); ex.close() }
+                    "badrange" -> {
+                        val r = ex.requestHeaders.getFirst("Range")
+                        if (r != null) { ex.responseHeaders.add("Content-Range", "bytes 9999-10000/10001"); ex.sendResponseHeaders(206, 2); ex.responseBody.use { it.write(byteArrayOf(1, 2)) } }
+                        else { ex.sendResponseHeaders(200, gz.size.toLong()); ex.responseBody.use { it.write(gz) } }
+                    }
                     "noloc" -> { ex.sendResponseHeaders(302, -1); ex.close() }
                     "416" -> {
                         val r = ex.requestHeaders.getFirst("Range")
@@ -250,6 +256,12 @@ class CoverageExtrasTest {
             try { d.download(asset, base, part, { _, _ -> }, {}); fail() } catch (e: DownloadException) { assertTrue(e.message!!.contains("too many redirects")) }
             mode = "noloc"
             try { d.download(asset, base, part, { _, _ -> }, {}); fail() } catch (e: DownloadException) { assertTrue(e.message!!.contains("redirect without Location")) }
+            mode = "insecure"
+            try { d.download(asset, base, part, { _, _ -> }, {}); fail() } catch (e: DownloadException) { assertTrue(e.message!!.contains("insecure redirect")) }
+            mode = "badrange"
+            part.writeBytes(gz.copyOfRange(0, 10))
+            d.download(asset, base, part, { _, _ -> }, {})
+            assertArrayEquals(gz, part.readBytes())
             mode = "416always"
             part.writeBytes(gz.copyOfRange(0, 10))
             try { d.download(asset, base, part, { _, _ -> }, {}); fail() } catch (e: DownloadException) { assertTrue(e.message!!.contains("416")) }

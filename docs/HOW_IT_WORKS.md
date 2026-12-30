@@ -182,7 +182,7 @@ consumer-test/           independent Gradle consumer resolving the AAR
     `Models::load_file(asr, vad)` + `set_para_file` + `set_threads`; reuses the
     loaded handle when the same pack + paragraphing setting is requested; frees
     the previous handle afterwards. Native load failures are mapped to
-    `ModelIncompatibleException` for parse/format errors, else `InferenceException`.
+    `TinyAsrException.ModelIncompatible` for parse/format errors, else `TinyAsrException.Inference`.
   - **LID**: `ensureLidLoaded` ensures `tinylid` + `vad`, calls
     `lid::Model::from_file`, `set_vad`, `set_threads`.
   - **`prepare()`**: explicit → resolve language, emit `Loading`, ensure/load
@@ -191,7 +191,7 @@ consumer-test/           independent Gradle consumer resolving the AAR
     emit `Ready(null)`. `preparedFlag`/`preparedLanguage` reflect the result.
   - **`close()`**: idempotent; cancels live session and active jobs, joins them
     (3 s timeout), then on the worker frees `lid`, `models`, shuts down the
-    worker. Subsequent operations throw `EngineClosedException`.
+    worker. Subsequent operations throw `TinyAsrException.EngineClosed`.
 
 ### 2.3 Rust JNI wrapper (`native/`)
 
@@ -254,7 +254,7 @@ case-insensitive, `-`/`_`-normalized exact matching then base-language matching
 optional explicit `packId` override. `resolveDetected` maps TinyLID codes to
 ASR variants (`ckb→ku-Sorani`, `kmr→ku-Kurmanji`, `no→no-Bokmål`,
 `zh→zh-Hans`, `uz→uz-Latn`, identity otherwise) and throws
-`UnsupportedDetectedLanguageException` for `ca`, `ne`, `sw`, `tl`, `other`.
+`TinyAsrException.UnsupportedDetectedLanguage` for `ca`, `ne`, `sw`, `tl`, `other`.
 
 ### 2.5 Model store, downloader, installer
 
@@ -313,16 +313,16 @@ ASR variants (`ckb→ku-Sorani`, `kmr→ku-Kurmanji`, `no→no-Bokmål`,
 `transcribe(uri/file/stream)` runs under `opLock` (rejects `Busy` while a live
 session is active). Steps:
 
-1. Open `DecodedAudio` on `ioDispatcher`; errors map to `AudioDecodeException`.
+1. Open `DecodedAudio` on `ioDispatcher`; errors map to `TinyAsrException.AudioDecode`.
 2. Explicit language: resolve + `ensureLoaded` + native `fileNew`. AUTO: ensure
    LID loaded.
 3. Loop decoded chunks on IO; resample via native resampler (recreated if the
    decoder reports a different sample rate mid-stream, e.g. Opus 48 kHz);
    AUTO buffers up to 60 s, attempts LID at ≥30 s or EOF, buffers more up to
-   60 s if no speech was detected; resolution maps LID → pack, calls
-   `ensureLoaded`, creates native file handle and pushes the prefix. If the
-   buffered audio is full (32 s boundary in live is separate; file cap 60 s),
-   remainder handling keeps order.
+   60 s if no speech was detected; if 60 s of non-speech elapses before EOF the
+   window slides (silence dropped) and listening/LID continues. Resolution maps
+   LID → pack, calls `ensureLoaded`, creates the native file handle and pushes
+   the prefix; remainder handling keeps order.
 4. Push resampled chunks to native `Transcription`, drain all ready pieces via
    `fileNext` on the worker, parse with `NativeEventParser.parseWords` into
    `TranscriptionSegment`s, accumulate words, throttle progress
@@ -344,9 +344,10 @@ session is active). Steps:
   cancels the scope, closes the events channel and clears the live slot
   immediately; `stop()` sets `stopRequested` and joins the job.
 - `LivePipeline.run`: resolves explicit language (sets initial `language`),
-  creates capture, calls `ensurePackLoaded` + `sessionNew` for explicit or
-  `ensureLidLoaded` for AUTO, opens a native resampler if capture rate ≠ 16 kHz,
-  starts capture on IO. Capture loop reads `AudioRecord` chunks (default 20 ms),
+  creates capture; for explicit calls `ensurePackLoaded` (emitting `ModelPreparing`
+  progress via `trySend` and a guaranteed `Ready` via `send`) + `sessionNew`, for
+  AUTO calls `ensureLidLoaded` before capture starts, opens a native resampler if
+  capture rate ≠ 16 kHz, then starts capture on IO. Capture loop reads `AudioRecord` chunks (default 20 ms),
   converts PCM16→float, sends to a bounded `Channel(256)` (≈5.1 s at 20 ms);
   when `stopRequested`/`cancelRequested`/read error occurs it closes the audio
   channel.
@@ -363,7 +364,7 @@ session is active). Steps:
     emits `LanguageDetected`, starts `ensurePackLoaded` asynchronously while
     continuing to drain audio into a bounded overflow buffer (drop-oldest),
     emits `ModelPreparing` progress via `trySend`, creates the native session,
-    then pushes pre-roll snapshot + remainder + overflow in order.
+    then pushes pre-roll snapshot + remainder + overflow in order (overflow drops oldest samples if the 32 s bound is exceeded).
   - When capture ends before lock (auto), a final `lidDetect` on the buffer
     either locks (any confidence) or emits `NoSpeechDetected`.
 - `finishAndComplete`: `sessionFinish` events → final `Commit`/`Replace`;

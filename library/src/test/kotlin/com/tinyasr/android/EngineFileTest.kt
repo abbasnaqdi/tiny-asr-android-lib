@@ -168,6 +168,38 @@ class EngineFileTest {
         } finally { h.close() }
     }
 
+
+    @Test fun corruptInstalledAssetIsDetectedAndReportedOffline() = runTest(timeout = 120.seconds) {
+        val h = TestHarness(newTempDir("tinyasr-corrupt"))
+        try {
+            h.install(listOf("fa", "vad"))
+            val faFile = File(h.dir, "fa.tzf")
+            val original = faFile.readBytes()
+            // same size corruption keeps the shallow receipt valid; deep verification must catch it
+            java.io.RandomAccessFile(faFile, "rw").use { raf ->
+                raf.seek(original.size / 2L)
+                raf.write(original[original.size / 2].toInt() xor 0xff)
+            }
+            val engine = h.engine(TinyAsrConfig(language = Language.PERSIAN, paragraphing = false, networkAllowed = false))
+            try { engine.prepare(); fail() } catch (e: TinyAsrException.CorruptAsset) {
+                assertEquals("fa", e.assetId); assertTrue(e.message!!.contains("corrupt"))
+            }
+            assertFalse(faFile.exists())
+            engine.close()
+        } finally { h.close() }
+    }
+
+    @Test fun prepareAndStartAreMutuallyExclusiveWithLiveSession() = runTest(timeout = 60.seconds) {
+        val samples = FloatArray(16000 * 4)
+        val engine = harness.engine(TinyAsrConfig(language = Language.PERSIAN), { _ -> ScriptedCapture(samples, repeatSilenceAfter = true, sleepAfterMs = 5) })
+        engine.prepare()
+        val live = engine.startListening()
+        try { engine.prepare(); fail() } catch (e: TinyAsrException.Busy) { assertTrue(e.message!!.contains("live")) }
+        try { engine.startListening(); fail() } catch (e: TinyAsrException.Busy) {}
+        live.cancel()
+        engine.close()
+    }
+
     @Test fun cancellationMidTranscriptionKeepsEngineUsable() = runTest(timeout = 120.seconds) {
         val sample = TestAssets.sample("fa")
         val bytes = sample.wav.readBytes()

@@ -144,7 +144,7 @@ then quantized tensors.
 Everything in `catalog/tinyasr-catalog.json` is derived from the model files themselves:
 
 - **38 ASR packs** (`*.tzf.gz`), **100 runtime language codes**, **94 distinct codes**, **73 base
-  languages**. 11 packs are Zipformer (TZF3–TZF6), 27 are Zapformer (TZF7, `arch=1`).
+  languages**. 12 packs are Zipformer (11 TZF3–TZF6 plus `ar` TZF7), 26 are Zapformer (TZF7, `arch=1`).
 - Script/variant codes: Arabic standard + 11 dialects (`ar-EG`, `ar-Levantine`, `ar-Gulf`, `ar-IQ`,
   `ar-MA`, `ar-DZ`, `ar-TN`, `ar-LY`, `ar-SD`, `ar-YE`, `ar-MR`); Norwegian `no-Bokmål` /
   `no-Nynorsk`; Serbian `sr` (Cyrillic) and `sr_latn` (Latin, underscore in the model file);
@@ -183,7 +183,7 @@ Everything in `catalog/tinyasr-catalog.json` is derived from the model files the
   re-packaged the same payload without them. The registry therefore uses **HF sizes and HF LFS
   SHA-256** for downloads and the verified raw SHA-256 of the decompressed payload separately.
   `tools/build_catalog.py --check-upstream` passes against the pinned HF revision.
-- Sizes: ASR packs 30.11–39.73 MB gzip (34.62–49.85 MB raw, 38 packs total ~1.30 GB gzip);
+- Sizes: ASR packs 30.11–39.73 MB gzip (34.62–49.85 MB raw, 38 packs total 1,354,486,382 bytes ≈ 1.35 GB gzip);
   `tinylid.bin.gz` 3.88 MB; `tinypar.tpar.gz` 0.71 MB; `silero_vad.onnx.gz` 1.94 MB.
 - **License**: upstream repository and models are Apache-2.0 since commit `ded454f` (2026-12-29,
   "License update from GPL-v3 to Apache 2.0"); earlier commits were GPL-3.0. The pinned revision

@@ -150,11 +150,11 @@ internal class FilePipeline(
     }
 
     suspend fun run(): TranscriptionResult {
-        val explicitResolved = if (auto) null else (catalog.resolve(requestedLanguage.code, config.packId) ?: throw TinyAsrException.UnsupportedLanguage(requestedLanguage.code))
         val lidBuffer = if (auto) FloatBuffer(MAX_LID_PREFIX_SAMPLES) else null
         var lidTried30 = false
         var anySourceSamples = false
         try {
+            val explicitResolved = if (auto) null else (catalog.resolve(requestedLanguage.code, config.packId) ?: throw TinyAsrException.UnsupportedLanguage(requestedLanguage.code))
             if (!auto) {
                 val r = explicitResolved!!
                 val modelsHandle = ensurePackLoaded(r, paragraphing)
@@ -215,7 +215,9 @@ internal class FilePipeline(
                             } else if (eof) {
                                 throw TinyAsrException.NoSpeechDetected()
                             } else if (secs >= LID_MAX_SECONDS) {
-                                throw TinyAsrException.NoSpeechDetected()
+                                // 60 s of non-speech so far: slide the window (drop the silence) and keep listening.
+                                buf.clear()
+                                lidTried30 = false
                             } else {
                                 lidTried30 = true
                             }

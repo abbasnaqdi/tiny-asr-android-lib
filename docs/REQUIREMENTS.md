@@ -37,8 +37,8 @@ supported by upstream at pinned revision.
   HF gzip SHA-256, raw SHA-256, VAD thresholds, download file; components: VAD, TinyLID (with
   language list, map to ASR variants, unsupported list), TinyP.
 - **FR-MODEL-2 [M]** Registry reproducibility tool `tools/build_catalog.py` compares local catalog
-  with upstream model files and with pinned Hugging Face metadata (sizes, SHA-256, file list,
-  languages). CI runs it and fails on drift.
+  with upstream model files (`--check`) and with pinned Hugging Face metadata (`--check-upstream`).
+  CI runs `--check-upstream`; `--check` requires a local upstream checkout.
 - **FR-MODEL-3 [M]** `ModelManager` operations: catalog query, installed state, ensure/install a
   pack or component, delete, import from local file/stream/assets, prefetch optional models, total
   cache size.
@@ -123,10 +123,11 @@ supported by upstream at pinned revision.
   anti-aliased streaming resampler (native Rust windowed-sinc polyphase filter; passthrough for
   16 kHz), convert to float32.
 - **FR-FILE-4 [M]** Stream decoding → bounded native `Transcription`; forward decoded PCM in
-  chunks; drain decoded word pieces; report progress (0..1) from native `position/duration` plus
-  decode progress; support cancellation, releasing native objects and temp files.
-- **FR-FILE-5 [M]** Long recordings: constant bounded memory in native (`~2–3 MiB` sliding window)
-  and Kotlin (chunked decoder + bounded LID prefix buffer); never load full recording into RAM.
+  chunks; drain decoded word pieces; report progress (0..1) from decoded samples consumed over the
+  known duration; support cancellation, releasing native objects and temp files.
+- **FR-FILE-5 [M]** Long recordings: bounded audio memory — native sliding window (`~2–3 MiB`),
+  chunked decoder and bounded LID prefix buffer (60 s); never load full recording audio into RAM.
+  (Returned word/segment lists and text necessarily grow with transcript length.)
 - **FR-FILE-6 [M]** Output: full text, words with start/end seconds and `join`, detected/selected
   language, duration; segments = pieces (word groups) as emitted by upstream.
 - **FR-FILE-7 [X]** Forced alignment/word-level timestamps for arbitrary formats not supported by

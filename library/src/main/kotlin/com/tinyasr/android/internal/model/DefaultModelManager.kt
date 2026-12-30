@@ -79,6 +79,13 @@ internal class DefaultModelManager(
         return DownloadProgress(asset.id, got, total, fraction, phase)
     }
 
+    private fun checkStorage(asset: AssetDescriptor, extraBytes: Long = 0L) {
+        modelDirectory.mkdirs()
+        val available = spaceProvider(modelDirectory)
+        val required = asset.gzipBytes + asset.rawBytes + STORAGE_SLACK_BYTES + extraBytes
+        if (available < required) throw TinyAsrException.InsufficientStorage(required, available)
+    }
+
     private suspend fun ensureAsset(assetId: String, onProgress: (DownloadProgress) -> Unit): InstalledAsset {
         val asset = requireAsset(assetId)
         register(assetId, onProgress)
@@ -92,9 +99,7 @@ internal class DefaultModelManager(
                 withContext(ioDispatcher) {
                     val check = { context.ensureActive() }
                     check()
-                    val available = spaceProvider(modelDirectory)
-                    val required = asset.gzipBytes + asset.rawBytes + STORAGE_SLACK_BYTES
-                    if (available < required) throw TinyAsrException.InsufficientStorage(required, available)
+                    checkStorage(asset)
                     val part = store.partFile(asset)
                     emit(progress(asset, if (part.isFile) part.length() else 0L, DownloadPhase.CONNECTING))
                     try {
@@ -144,7 +149,10 @@ internal class DefaultModelManager(
         if (source.length() > asset.gzipBytes) throw TinyAsrException.InvalidInput("Source file larger than expected (${asset.gzipBytes} bytes)")
         return installLocal(asset, onProgress) { part, check ->
             emit(progress(asset, 0, DownloadPhase.CONNECTING))
-            java.io.FileInputStream(source).use { input -> copyToPart(asset, input, part, check) }
+            val input = try { java.io.FileInputStream(source) } catch (e: IOException) {
+                throw TinyAsrException.InvalidInput("Cannot read source file: ${e.message}")
+            }
+            input.use { copyToPart(asset, it, part, check) }
         }
     }
 
@@ -176,6 +184,8 @@ internal class DefaultModelManager(
                 val context = currentCoroutineContext()
                 withContext(ioDispatcher) {
                     val check = { context.ensureActive() }
+                    check()
+                    checkStorage(asset)
                     val part = store.partFile(asset)
                     copy(part, check)
                     check()
@@ -201,13 +211,14 @@ internal class DefaultModelManager(
                     if (total > asset.gzipBytes) {
                         throw TinyAsrException.InvalidInput("Source larger than expected (${asset.gzipBytes} bytes)")
                     }
-                    out.write(buf, 0, n)
+                    try { out.write(buf, 0, n) } catch (e: IOException) { throw TinyAsrException.InvalidInput("Failed writing download file: ${e.message}") }
                     emit(DownloadProgress(asset.id, total, asset.gzipBytes, (total.toDouble() / asset.gzipBytes).toFloat().coerceIn(0f, 1f), DownloadPhase.DOWNLOADING))
                 }
                 out.flush()
             }
-        } catch (e: TinyAsrException.InvalidInput) {
+        } catch (e: Throwable) {
             part.delete()
+            if (e is IOException) throw TinyAsrException.InvalidInput("Installation failed: ${e.message}")
             throw e
         }
     }

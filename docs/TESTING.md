@@ -7,14 +7,14 @@ what exists, what was verified, and the honest measured coverage and gaps.
 
 | Suite | Location | Count | Tooling |
 | --- | --- | --- | --- |
-| Kotlin JVM unit tests | `library/src/test/kotlin/com/tinyasr/android/` | **58 tests** | JUnit4 + kotlinx-coroutines-test; real host `libtinyasr.so` + real model fixtures |
+| Kotlin JVM unit tests | `library/src/test/kotlin/com/tinyasr/android/` | **62 tests** | JUnit4 + kotlinx-coroutines-test; real host `libtinyasr.so` + real model fixtures |
 | Rust unit tests | `native/src/*.rs` (`#[cfg(test)]`) | **15 tests** | `cargo test --locked` |
 | Rust real-model integration tests | `native/tests/engine_models.rs` | **4 tests** | `cargo test --release --locked -- --include-ignored` with cached models (skipped when absent) |
-| Library Android instrumentation | `library/src/androidTest/kotlin/com/tinyasr/android/AndroidNativeIntegrationTest.kt` | **7 tests** | `androidx.test` on API 34 x86_64 emulator (real packaged `.so`, models, codecs, mic) |
+| Library Android instrumentation | `library/src/androidTest/kotlin/com/tinyasr/android/AndroidNativeIntegrationTest.kt` | **6 tests** | `androidx.test` on API 34 x86_64 emulator (real packaged `.so`, models, codecs, mic) |
 | Sample Compose UI tests | `sample/src/androidTest/kotlin/com/tinyasr/sample/SampleScreenTest.kt` | **17 tests** | `createComposeRule`, semantics tags, RTL, dark theme, all states |
 | Sample activity & ViewModel tests | `MainActivityTest.kt` (3), `SampleViewModelInstrumentedTest.kt` (1) | **4 tests** | `createAndroidComposeRule`, real engine + models on emulator |
 | Sample JVM unit tests | `sample/src/test/kotlin/com/tinyasr/sample/HelpersTest.kt` | **3 tests** | JUnit4 |
-| External consumer tests | `consumer-test/app/src/androidTest/...` | **2 tests** | Independent Gradle app resolving AAR from Maven |
+| External consumer tests | `consumer-test/app/src/androidTest/...` | **2 tests** | Independent Gradle app resolving the locally published AAR (`mavenLocal`) |
 
 ### What the tests actually cover
 
@@ -44,7 +44,7 @@ what exists, what was verified, and the honest measured coverage and gaps.
   capture resampled natively, invalid language; `LidMappingTest`; multilingual
   validation (`MultilingualHostTest`); real `ModelManager` file downloads
   (`ModelManagerTest`); error mapping (`ModelIncompatible`, `UnsupportedLanguage`).
-- **Library instrumentation (7)**: native library load/version/pinning on the
+- **Library instrumentation (6)**: native library load/version/pinning on the
   device ABI; public API `TinyAsr.create` prepare + Persian file + AUTO English
   file with LID on emulator; typed errors for bad language/file/streams;
   MediaCodec decoding of AAC/MP3/Opus(48 kHz)/FLAC + full transcription of AAC,
@@ -69,7 +69,8 @@ what exists, what was verified, and the honest measured coverage and gaps.
   initial cache info; select Persian → prepare → transcribe FLEURS fa file →
   «سند»; clear; switch AUTO → prepare → transcribe en file → detected English;
   settings changes recreate engine/re-prepare; missing file error + dismiss.
-- **Consumer (2)**: resolves published AAR from Maven, loads packaged native
+- **Consumer (2)**: resolves the locally published AAR from `mavenLocal` (run
+  `./gradlew :library:publishToMavenLocal` first), loads packaged native
   lib on emulator, prepare + transcribe Persian file; catalog + error via public
   API.
 - **Multilingual host test**: real inference + script + word assertions for
@@ -163,15 +164,16 @@ merged numbers.
 
 | Module | Instruction | Line | Branch | Method | Function |
 | --- | --- | --- | --- | --- | --- |
-| Kotlin library (`com.tinyasr.android.*`) | 83.71% (15359/18347) | **91.47% (1866/2040)** | **73.77% (973/1319)** | 85.19% (621/729) | — |
+| Kotlin library (`com.tinyasr.android.*`) | 83.01% (15939/19202) | **90.89% (1936/2130)** | **73.10% (1008/1379)** | 85.17% (626/735) | — |
 | Sample app (`com.tinyasr.sample.*`) | 86.96% (11273/12964) | **86.36% (969/1122)** | **61.47% (327/532)** | 86.25% (232/269) | — |
-| Rust wrapper (`native/src`) | — | **90.62% (744/821)** | — | — | **91.27% (115/126)**; regions 88.00% |
+| Rust wrapper (`native/src`) | — | **90.70% (751/828)** | — | — | **91.34% (116/127)**; regions 88.08% (1271/1443) |
 
-Per-package line/branch (library merged): `internal/audio` 87.3%/70.5%,
-`internal/pipeline` 80.0%/54.1%, `com.tinyasr.android` (public API) 90.6%/84.2%,
-`internal/platform` 93.3%/58.3%, `internal` 88.6%/70.3%, `internal/model`
-92.2%/70.4%. Rust files: `resample.rs` 98.1%, `engine.rs` 93.9%, `jni_api.rs`
-91.4%, `affinity.rs` 91.7%, `event.rs` 75.5%.
+Per-package line/branch (library merged): `internal/audio` 86.3%/69.9% (316/366,
+197/282), `internal/pipeline` 79.5%/54.9% (140/176, 67/122), `com.tinyasr.android`
+(public API) 97.6%/84.2% (281/288, 32/38), `internal/platform` 93.3%/58.3%
+(28/30, 7/12), `internal` 91.2%/75.1% (855/938, 545/726), `internal/model`
+95.2%/80.4% (316/332, 160/199). Rust files: `resample.rs` 98.1%, `engine.rs`
+93.9%, `jni_api.rs` 91.6%, `affinity.rs` 91.7%, `event.rs` 75.5%.
 
 Reports: `build/reports/coverage/summary.{md,json}`, `library/build/reports/jacoco/merged/`,
 `sample/build/reports/jacoco/merged/`, `build/reports/coverage/rust-coverage.{txt,json}`.
@@ -209,6 +211,8 @@ every metric below the 100% target.
 
 ## 5. Mutation testing (practical check)
 
+Measured output is preserved in `docs/VERIFICATION.md`.
+
 A lightweight mutation script `tools/mutation_check.sh` performs targeted
 source mutations and verifies the test suite catches them:
 - Kotlin `LanguageResolver.eq` forced to `false` for `-`/`_` equivalence →
@@ -222,7 +226,13 @@ source mutations and verifies the test suite catches them:
 full PIT/cargo-mutants run was not installed in this environment; these
 targeted mutants verify the core invariants are enforced by tests.
 
-## 6. Environment limitations
+## 6. Verification evidence
+
+Command outputs, test counts, multilingual transcripts, performance/memory
+measurements, mutation results and coverage summaries are captured in
+[`docs/VERIFICATION.md`](VERIFICATION.md).
+
+## 7. Environment limitations
 
 - No physical ARM device was available: `arm64-v8a` and `armeabi-v7a` binaries
   are compiled and ELF-verified but **not runtime-executed**. Emulator is

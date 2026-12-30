@@ -45,8 +45,9 @@ src/affinity.rs  big-core detection (/sys/devices/system/cpu/cpu*/cpu_capacity �
 ## 3. JNI surface (`com.tinyasr.android.internal.NativeBridge`)
 
 All methods static; Kotlin `NativeBridge` is an interface with `JniNativeBridge` object calling
-these. Every exported function wraps its body in `catch_unwind`; panics return an error marker
-instead of aborting. No Java exceptions are thrown from Rust.
+these. Every exported function (including the `Free` exports) wraps its body in `catch_unwind`; panics
+return an error marker instead of aborting. Local JNI references for phrase arrays and returned
+arrays are deleted after use. No Java exceptions are thrown from Rust.
 
 | Kotlin external fun | Returns | Semantics |
 | --- | --- | --- |
@@ -94,15 +95,18 @@ avoid nullable strings (JSON `"[]"` simpler: parser handles empty quickly).
 Kotlin `NativeWorker` guarantees:
 1. All native calls run on the engine's single worker thread; no concurrent use of any handle.
 2. A `Models` handle is never freed while any `Session`, `File` or `Lid` derived from it is
-   alive (engine keeps refcounts; `close()` cancels/frees sessions first).
-3. Each handle freed exactly once; handles nulled after free; further calls on closed wrapper
-   throw before reaching JNI.
+   alive: engine operations are mutually exclusive (live vs prepare/transcribe/startListening
+   throw `TinyAsrException.Busy`; `ensureLoaded`/`ensureLidLoaded` are serialized by a load mutex),
+   and `ensureLoaded` frees the old handle only after the new one loads when no other operation
+   exists. `close()` cancels sessions/files first and frees models on the worker afterwards.
+3. Each handle freed exactly once; handles are freed on the worker and further calls on closed
+   wrappers throw before reaching JNI.
 4. Raw pointer `&'static Models` stored in Session/File is valid under (1)+(2). Rust checks
    null; it cannot validate use-after-free (same as upstream C API contract).
 
 Panic safety: `catch_unwind` around all JNI bodies. A panic in a session may leave upstream
 session state inconsistent; the wrapper marks the handle as poisoned? Not needed in practice;
-return error string `"native panic: …"` → Kotlin `InferenceException`; Kotlin closes handles.
+return error string `"native panic: …"` → Kotlin `TinyAsrException.Inference`; Kotlin closes handles.
 
 ## 5. Event serialization
 
@@ -177,10 +181,10 @@ Schema identical to upstream `ffi.rs::events_json`:
 
 | Source | Example | Kotlin exception |
 | --- | --- | --- |
-| load missing file | `asr file: cannot read` | `ModelMissingException`/`ModelIncompatibleException` |
-| parse errors | `not a tinyasr model file`, `model file: truncated`, `model file: …` | `ModelIncompatibleException` |
-| vad parse | `silero_vad.onnx: …` | `ModelIncompatibleException` |
-| session language | `this model does not have the language given: …` | `UnsupportedLanguageException` |
-| session/file new null | `no language given` | `InvalidInputException`/`UnsupportedLanguageException` |
-| native panic | `native panic: …` | `InferenceException` |
-| JNI library missing | `UnsatisfiedLinkError` | `NativeLoadException` / `UnsupportedAbiException` |
+| load missing file | `asr file: cannot read` | `TinyAsrException.ModelMissing`/`TinyAsrException.ModelIncompatible` |
+| parse errors | `not a tinyasr model file`, `model file: truncated`, `model file: …` | `TinyAsrException.ModelIncompatible` |
+| vad parse | `silero_vad.onnx: …` | `TinyAsrException.ModelIncompatible` |
+| session language | `this model does not have the language given: …` | `TinyAsrException.UnsupportedLanguage` |
+| session/file new null | `no language given` | `TinyAsrException.InvalidInput`/`TinyAsrException.UnsupportedLanguage` |
+| native panic | `native panic: …` | `TinyAsrException.Inference` |
+| JNI library missing | `UnsatisfiedLinkError` | `TinyAsrException.NativeLoad` / `TinyAsrException.UnsupportedAbi` |

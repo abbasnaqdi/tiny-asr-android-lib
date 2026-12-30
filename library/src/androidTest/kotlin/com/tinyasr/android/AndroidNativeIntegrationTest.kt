@@ -91,7 +91,7 @@ class AndroidNativeIntegrationTest {
             val bad = File(context.cacheDir, "bad-${System.nanoTime()}.m4a").apply { writeText("not audio") }
             try { AndroidAudioDecoder(context).openFile(bad); fail() } catch (e: TinyAsrException.AudioDecode) {}
             bad.delete()
-            try { AndroidAudioDecoder(context).openStream(java.io.ByteArrayInputStream(ByteArray(0))); fail() } catch (e: TinyAsrException.AudioDecode) {}
+            try { AndroidAudioDecoder(context).openStream(java.io.ByteArrayInputStream(ByteArray(0))); fail() } catch (e: TinyAsrException.InvalidInput) {}
             try { AndroidAudioDecoder(context).openStream("garbage bytes not wav".byteInputStream()); fail() } catch (e: TinyAsrException.AudioDecode) {}
         } finally { ok.close() }
     }
@@ -231,5 +231,4 @@ class AndroidNativeIntegrationTest {
         assertEquals(38, publicMm.catalog.packs.size)
         publicMm.clearAll()
     }
-    @Test fun workingDirectory() = Unit
 }

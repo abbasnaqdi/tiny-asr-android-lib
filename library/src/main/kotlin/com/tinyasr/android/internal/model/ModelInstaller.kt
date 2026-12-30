@@ -54,7 +54,12 @@ internal class ModelInstaller(private val store: ModelStore) {
                 throw TinyAsrException.CorruptAsset(asset.id, "raw sha256 mismatch")
             }
             atomicMove(installing, store.finalFile(asset))
-            store.writeMeta(asset)
+            try {
+                store.writeMeta(asset)
+            } catch (e: IOException) {
+                store.finalFile(asset).delete()
+                throw TinyAsrException.CorruptAsset(asset.id, "metadata write failed: ${e.message}")
+            }
             partFile.delete()
             return store.installed(asset) ?: throw TinyAsrException.CorruptAsset(asset.id, "installed file missing after move")
         } catch (e: TinyAsrException.CorruptAsset) {

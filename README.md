@@ -21,7 +21,8 @@ leaving the device.
   cancellation.
 - **Audio files**: WAV (pure Kotlin) plus AAC/M4A, MP3, Opus/OGG, FLAC, Vorbis,
   AMR through Android `MediaExtractor`/`MediaCodec`; no FFmpeg dependency.
-  Long recordings are streamed with constant memory.
+  Long recordings use a bounded native sliding window (~2–3 MiB) and chunked decoding; the returned
+  word/segment lists and transcript text still grow with transcript length.
 - **Proper model manager**: lazy per-language downloads from an immutable
   Hugging Face revision, SHA-256 (+ decompressed SHA-256) verification, atomic
   install, resume, concurrent download deduplication, offline mode, manual
@@ -35,7 +36,13 @@ leaving the device.
 | --- | --- | --- | --- |
 | ![empty](docs/screenshots/01_empty_light.png) | ![fa](docs/screenshots/06_persian_result_light.png) | ![lang](docs/screenshots/02_language_sheet_light.png) | ![settings](docs/screenshots/04_settings_light.png) |
 
-## Installation (JitPack)
+## Installation
+
+> **Publication status:** the library is verified through **local Maven** (`publishToMavenLocal`) and the
+> independent `consumer-test` project. GitHub/JitPack publication is prepared (`jitpack.yml`, tag `1.0.0`)
+> but **not yet externally verified**: creating the public GitHub repository was blocked by an invalid
+> `GITHUB_TOKEN` (HTTP 401) in the build environment; SSH authentication works for existing repositories
+> only. See `docs/PUBLISHING.md` §7. The JitPack coordinate below is the intended one once published.
 
 ```kotlin
 // settings.gradle.kts
@@ -93,7 +100,7 @@ println(result.text) // e.g. «این سند بر اساس ...»
 
 ```kotlin
 val asr = TinyAsr.create(context) { language = Language.ENGLISH }
-// or any of the 100 catalog codes, dynamically:
+// or any of the 94 catalog codes (100 pack-language entries), dynamically:
 val code = Language.catalog().first { it.baseCode == "uz" && it.script == "Cyrl" }.code
 val asr2 = TinyAsr.create(context) { language = Language.of(code) }
 ```
@@ -176,7 +183,8 @@ models.
 
 - Only the selected language's pack + required shared assets are downloaded:
   explicit Persian = `fa.tzf.gz` (34.2 MiB) + `silero_vad.onnx.gz` (1.85 MiB) +
-  `tinypar.tpar.gz` (0.68 MiB) ≈ **36.7 MiB download / 42.9 MB installed**.
+  `tinypar.tpar.gz` (0.68 MiB) = **38,467,377 bytes ≈ 36.7 MiB download / 43,127,654 bytes ≈ 43.13 MB
+  (41.13 MiB) installed**.
   `Language.AUTO` additionally needs `tinylid.bin.gz` (3.70 MiB).
 - All 38 packs total ≈ 1.35 GB gzip / 1.56 GB installed; never downloaded
   eagerly.
@@ -250,11 +258,14 @@ Rust nor NDK).
   running inference.
 - **Not runtime-verified**: `arm64-v8a` and `armeabi-v7a` on physical ARM
   hardware (no device available; compiled and ELF-verified only).
-- **Coverage**: see `docs/TESTING.md` — Kotlin library 91.5% line / 73.8% branch
-  (unit + instrumented merged, JaCoCo), sample app 86.4% line / 61.5% branch,
-  Rust wrapper 91.8% line / 91.3% function (llvm-cov, unit + model integration +
-  host JNI tests). The required 100% line/branch/function target is **not yet
-  met**; remaining gaps are listed in `docs/TESTING.md`.
+- **Not externally verified**: JitPack resolution and GitHub Actions remote runs
+  (see `docs/PUBLISHING.md` §7).
+- **Coverage**: see `docs/TESTING.md` — Kotlin library **90.89% line / 73.10% branch**
+  (unit + instrumented merged, JaCoCo; 83.01% instruction, 85.17% method), sample app
+  **86.36% line / 61.47% branch** (86.96% instruction, 86.25% method), Rust wrapper
+  **90.70% line / 91.34% function / 88.08% region** (llvm-cov, unit + real-model +
+  host JNI tests). The required 100% line/branch/function target is **not yet met**;
+  remaining gaps are listed in `docs/TESTING.md`.
 
 ## Licensing
 
@@ -274,7 +285,8 @@ clips are CC BY 4.0; Vazirmatn font (sample) is OFL-1.1. See `NOTICE` and
 - Live pause/resume is not supported (upstream streaming state cannot be
   suspended); start a new session instead.
 - The first seconds of live `AUTO` speech are buffered (bounded pre-roll, ≤32 s)
-  until a confident language prediction and model load complete.
+  until a confident language prediction and model load complete. If model loading takes longer than
+  the 32 s overflow window, the oldest buffered audio is dropped (documented in `docs/AUDIO_PIPELINE.md`).
 - Device codec support determines which compressed audio formats work.
 - ARM ABI runtime inference is unverified in this environment.
 - JitPack resolution depends on the remote build service; see

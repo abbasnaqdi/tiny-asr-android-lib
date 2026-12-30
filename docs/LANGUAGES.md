@@ -4,7 +4,7 @@ Verified catalog derived from the 38 runtime model files at upstream commit `c2e
 
 ## Summary
 
-- **38 ASR model packs**: 27 Zapformer (TZF7, `arch=1`, 320 ms chunks) and 11 Zipformer (TZF3–TZF6, 320/640 ms chunks).
+- **38 ASR model packs**: 26 Zapformer (TZF7, `arch=1`, 320 ms chunks) and 12 Zipformer (11 TZF3–TZF6 plus `ar` TZF7, 320/640 ms chunks).
 - **100 pack-language codes**, **94 distinct codes**, **73 base languages**.
 - **TinyLID**: 79 output classes = 78 language codes + `other`; 74 codes map onto ASR variants; **4 LID-only languages have no ASR model: `ca`, `ne`, `sw`, `tl`**.
 - Script/variant codes: `ar` + 11 dialects (`ar-EG`, `ar-Levantine`, `ar-Gulf`, `ar-IQ`, `ar-MA`, `ar-DZ`, `ar-TN`, `ar-LY`, `ar-SD`, `ar-YE`, `ar-MR`), `no-Bokmål`, `no-Nynorsk`, `sr` (Cyrillic), `sr_latn` (Latin), `uz-Latn`, `uz-Latin-Russian`, `uz-Cyrl`, `hi`, `hi-Deva`, `mr`, `mr-Deva`, `ja`, `ja-Hira`, `ja-Kana`, `zh-Hans`, `zh-Hant`, `ku-Kurmanji`, `ku-Sorani`.
@@ -24,7 +24,7 @@ Verified catalog derived from the 38 runtime model files at upstream commit `c2e
 | Arabic `ar` | `ar` | "تشكلت في المحيط الأطلسي ليوم عاشر عاصفة مسماة لموسم الأعاصير الأطلسية، العاصفة شبه الاستوائية جيري." | ar 0.934 |
 | Hindi `hi` | `hi-mr-ur` | "कुछ अणुओं में अस्थिर केंद्रक होता है जिसका मतलब यह है कि उनमें थोड़े या बिना किसी झटके से टूटने की प्रवृत्ति होती है." | hi 0.960 |
 
-Device validation also transcribes Persian and English (via LID) with the packaged x86_64 AAR on Android 14. Remaining packs are structurally validated (header, languages, hashes, registry, weights load); `tools/fetch_test_assets.py` + `MultilingualHostTest` can validate any fetched pack on the host.
+Device validation also transcribes Persian and English (via LID) with the packaged x86_64 AAR on Android 14. The remaining packs are structurally validated (header parse, language/rules extraction, sizes and SHA-256; catalog/HF check), but were not all natively loaded/inferred here; `tools/fetch_test_assets.py` + `MultilingualHostTest` can validate any fetched pack on the host.
 
 ## Packs
 

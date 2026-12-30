@@ -99,7 +99,9 @@ fn read_hints(env: &mut JNIEnv, title: &JString, desc: &JString, caption: &JStri
         for i in 0..len {
             let obj = env.get_object_array_element(phrases, i).map_err(|e| format!("jni array elem: {e}"))?;
             let js = JString::from(obj);
-            list.push(read_string(env, &js)?);
+            let s = read_string(env, &js)?;
+            let _ = env.delete_local_ref(js);
+            list.push(s);
         }
     }
     Ok(ContextHints {
@@ -134,10 +136,11 @@ fn return_string_array(env: &mut JNIEnv, items: &[String]) -> jni::sys::jobjectA
                 return std::ptr::null_mut();
             }
         };
-        if let Err(e) = env.set_object_array_element(&arr, i as jsize, js) {
+        if let Err(e) = env.set_object_array_element(&arr, i as jsize, &js) {
             set_err(format!("jni: {e}"));
             return std::ptr::null_mut();
         }
+        let _ = env.delete_local_ref(js);
     }
     arr.into_raw()
 }
@@ -204,9 +207,12 @@ fn handle_result<T>(r: Result<Box<T>, String>) -> jlong {
 }
 
 fn free_handle<T>(p: jlong) {
-    if p != 0 {
-        unsafe { drop(Box::from_raw(p as *mut T)) };
-    }
+    let _ = catch(|| {
+        if p != 0 {
+            unsafe { drop(Box::from_raw(p as *mut T)) };
+        }
+        Ok(())
+    });
 }
 
 // ------------------------------------------------------------------------------------------- exports

@@ -18,6 +18,7 @@ import com.tinyasr.android.TranscriptionWord
 import com.tinyasr.android.internal.audio.AudioCapture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
@@ -67,9 +69,17 @@ internal class LivePipeline(
         try { capture?.close() } catch (_: Throwable) { }
     }
 
-    fun closeEvents() { eventChannel.close() }
+    fun closeEvents() {
+        // Discard any events still buffered so cancel() does not deliver events after cancellation.
+        while (eventChannel.tryReceive().isSuccess) { }
+        eventChannel.close()
+    }
 
-    private fun error(e: TinyAsrException) { eventChannel.trySend(AsrEvent.Error(e)) }
+    private suspend fun sendError(e: TinyAsrException) {
+        withContext(NonCancellable) {
+            try { eventChannel.send(AsrEvent.Error(e)) } catch (_: Throwable) { }
+        }
+    }
 
     private inner class Run(
         private val channelAudio: Channel<FloatArray>,
@@ -220,7 +230,7 @@ internal class LivePipeline(
                     eventChannel.trySend(AsrEvent.ModelPreparing(res.language, PrepareProgress.Downloading(p.assetId, p.bytesDownloaded, p.totalBytes, p.fraction)))
                 }
             }
-            eventChannel.trySend(AsrEvent.ModelPreparing(res.language, PrepareProgress.Ready(res.language)))
+            send(AsrEvent.ModelPreparing(res.language, PrepareProgress.Ready(res.language)))
             createSession(models, res.language.code)
             pushPcm(snapshot)
             if (remainder != null && remainder.isNotEmpty()) pushPcm(remainder)
@@ -248,8 +258,14 @@ internal class LivePipeline(
                 if (srcRate <= 0) throw TinyAsrException.AudioDecode("Invalid capture sample rate: $srcRate")
                 if (!auto) {
                     val r = explicit!!
-                    val models = ensurePackLoaded(r, paragraphing) { }
+                    val models = ensurePackLoaded(r, paragraphing) { p ->
+                        eventChannel.trySend(AsrEvent.ModelPreparing(r.language, PrepareProgress.Downloading(p.assetId, p.bytesDownloaded, p.totalBytes, p.fraction)))
+                    }
+                    send(AsrEvent.ModelPreparing(r.language, PrepareProgress.Ready(r.language)))
                     createSession(models, r.language.code)
+                } else {
+                    // make sure TinyLID is available before capture starts (downloads may take long)
+                    ensureLidLoaded()
                 }
                 openResampler(srcRate)
                 cap.start()
@@ -271,10 +287,6 @@ internal class LivePipeline(
                     var locked = !auto
                     var milestoneIdx = 0
                     try {
-                    if (auto) {
-                        // make sure TinyLID is available before capture starts
-                        ensureLidLoaded()
-                    }
                     for (chunk in channelAudio) {
                         val pcm = resample(chunk, false)
                         if (pcm.isEmpty()) continue
@@ -345,6 +357,10 @@ internal class LivePipeline(
                     }
                     capJob.join()
                 }
+                if (sessionHandle != 0L && resamplerHandle != 0L) {
+                    val tail = resample(FloatArray(0), true)
+                    if (tail.isNotEmpty()) pushPcm(tail)
+                }
                 finishAndComplete()
             } finally {
                 try { cap.close() } catch (_: Throwable) { }
@@ -381,11 +397,11 @@ internal class LivePipeline(
         } catch (e: CancellationException) {
             throw e
         } catch (e: TinyAsrException) {
-            error(e)
+            sendError(e)
         } catch (e: NativeFailure) {
-            error(TinyAsrException.Inference(e.detail))
+            sendError(TinyAsrException.Inference(e.detail))
         } catch (e: Throwable) {
-            error(TinyAsrException.Inference(e.message ?: "live transcription failed"))
+            sendError(TinyAsrException.Inference(e.message ?: "live transcription failed"))
         } finally {
             channelAudio.cancel()
             eventChannel.close()

@@ -77,11 +77,16 @@ Detailed contracts in `docs/API_DESIGN.md`.
 `EngineCoordinator` (internal, implements `TinyAsr`):
 
 - Owns `ModelManager`, `NativeBridge`, a `NativeWorker` (single-thread executor named
-  `tinyasr-native`), and a `Mutex` protecting state.
-- States: `Created → Preparing → Ready → Closed`. Active sessions tracked so `close()` cancels
-  them first, then frees native handles on the worker.
+  `tinyasr-native`), an operation mutex, a model-load mutex and a state monitor.
+- States: `Created → Preparing → Ready → Closed`. `activeJobs` tracks running operations; `close()`
+  cancels the live session and jobs and waits/cleans up off the caller thread when jobs exist.
 - Loads at most one ASR `ModelsHandle` at a time (plus optional LID handle when Auto is needed).
-  Loading a different pack frees the previous one after active sessions finish.
+  Exclusivity guarantees no handle is freed while in use: `prepare()` throws
+  `TinyAsrException.Busy` while a live session exists; `transcribe()` throws `Busy` while live;
+  `startListening()` throws `Busy` while a live session, preparation, or file transcription is in
+  progress; `ensureLoaded`/`ensureLidLoaded` are serialized by a load mutex. When a new pack is
+  loaded it frees the previous handle only after the new one loaded successfully and no other
+  operation can hold a session/file borrowing it.
 - `prepare()` resolves the language:
   - explicit code → `ModelManager.ensurePack(pack)` + `ensureComponent("vad")` + optional
     `tinypar` (when paragraphing enabled), then native load (asr path, vad path, optional para
@@ -113,7 +118,7 @@ Detailed contracts in `docs/API_DESIGN.md`.
   reinstall.
 - Storage check: `parent.usableSpace >= gzSize + rawSize + slack` before download.
 - Offline: `ensure` returns installed assets without touching network; if download fails because
-  offline, error `ModelDownloadException` with target id and cause; existing installed assets
+  offline, error `TinyAsrException.ModelDownload` with target id and cause; existing installed assets
   remain discoverable.
 - `importFromFile(assetId, source)` / `importFromStream` / `importFromAssets(context, assetPath)`
   expose manual/offline installation through the same installer verification.
@@ -151,7 +156,7 @@ InputStream/File/Uri
 
 - Cancellation: coroutine `ensureActive()` per chunk; `finally` frees native handles and closes
   decoder. `onProgress` called with throttling (≥1% or ≥200 ms).
-- Progress = decodedDuration/totalDuration weighted with native `file_progress()`.
+- Progress = consumed decoded samples / known duration (250 ms / 1% throttle; final 1.0).
 - Text assembly: concatenate `word.text`; insert `" "` before a word when `!word.join` and the
   accumulated text is non-empty and doesn't end with `\n`/space (newline words `"\n"`/`"\n\n"`
   have `join=true` and no space). Capitals/punctuation already from upstream.
@@ -165,7 +170,7 @@ AudioCapture (AudioRecord) ──PCM16 frames──► Channel(ring buffer, capa
    capture coroutine (IO)                         │
                                                   ▼
                                pipeline coroutine:
-                                 ├─ AUTO: accumulate pre-roll (bounded 30 s) → progressive LID
+                                 ├─ AUTO: accumulate pre-roll (bounded 32 s) → progressive LID
                                  │        emit LanguageDetected; ensure/load pack (emit
                                  │        ModelPreparing/DownloadProgress); create Session;
                                  │        push entire pre-roll
@@ -176,12 +181,9 @@ AudioCapture (AudioRecord) ──PCM16 frames──► Channel(ring buffer, capa
 ```
 
 - Capture runs on `Dispatchers.IO`; native worker calls are `withContext(nativeDispatcher)`.
-- Channel is bounded (e.g. 512 frames of 1600 samples = 51.2 s capacity; default chunk 20 ms
-  frames of 320 samples from AudioRecord); if full, the capture side suspends on send
-  (`Channel` with capacity = bounded backpressure), so no audio is dropped silently while the
-  worker is busy; if the worker falls behind (e.g. during download), capture suspends and
-  AudioRecord's internal buffer fills; we document and keep model loading in parallel with
-  pre-roll buffering.
+- Audio channel is `Channel<FloatArray>(256)` of captured chunks (default 20 ms = 320 samples →
+  ~5.1 s capacity); when full, capture suspends on send (backpressure). AUTO pre-roll/overflow
+  buffers are bounded to 32 s with drop-oldest overflow during model loading.
 - `ListeningSession.events` is a cold `Flow` backed by a `Channel` (UNLIMITED? bounded
   `BUFFERED` 64 events; events are small and UI consumes promptly; if consumer is slow, flow
   suspends producer via `send`, applying backpressure through the whole pipeline).
@@ -189,7 +191,7 @@ AudioCapture (AudioRecord) ──PCM16 frames──► Channel(ring buffer, capa
   `Completed` → closes events channel. `cancel()` cancels the pipeline job, stops capture, frees
   session (on worker), closes channel with cancellation.
 - Error path: emit `AsrEvent.Error(error)` then close channel; resources freed.
-- LID progressive loop: keep float pre-roll up to 30 s (1.92 MB). At speech lengths/thresholds
+- LID progressive loop: keep float pre-roll up to 32 s (2.05 MB). At speech lengths/thresholds
   `(1s,0.85),(2s,0.75),(5s,0.6),(10s,0.6),(20s,0.6)` run `nativeLidDetect` on the whole pre-roll
   (upstream internally VAD-filters). Speech length estimated via native `lidSpeechSeconds`.
   When confident, lock language (no switching after session start; upstream language fixed).
@@ -201,21 +203,21 @@ AudioCapture (AudioRecord) ──PCM16 frames──► Channel(ring buffer, capa
 ### 3.6 Error model
 
 `TinyAsrException` sealed hierarchy with stable `code` string and optional `cause`:
-- `NativeLoadException(abi)` — `UnsatisfiedLinkError`
-- `UnsupportedAbiException`
-- `UnsupportedLanguageException(code)`
-- `UnsupportedDetectedLanguageException(code, confidence)`
-- `NoSpeechDetectedException`
-- `ModelMissingException(assetId)`
-- `ModelDownloadException(assetId, cause)` (with `NetworkUnavailable`/`HttpError` subtypes via cause)
-- `CorruptAssetException(assetId, reason)`
-- `ModelIncompatibleException(reason)`
-- `AudioDecodeException(message, cause)`
-- `InvalidInputException(message)`
-- `PermissionRequiredException(permission)`
-- `InsufficientStorageException(required, available)`
-- `InferenceException(message)` (native error string / panic caught)
-- `ConcurrentAccessException` / `EngineClosedException`
+- `TinyAsrException.NativeLoad(abi)` — `UnsatisfiedLinkError`
+- `TinyAsrException.UnsupportedAbi`
+- `TinyAsrException.UnsupportedLanguage(code)`
+- `TinyAsrException.UnsupportedDetectedLanguage(code, confidence)`
+- `TinyAsrException.NoSpeechDetected`
+- `TinyAsrException.ModelMissing(assetId)`
+- `TinyAsrException.ModelDownload(assetId, cause)` (with `NetworkUnavailable`/`HttpError` subtypes via cause)
+- `TinyAsrException.CorruptAsset(assetId, reason)`
+- `TinyAsrException.ModelIncompatible(reason)`
+- `TinyAsrException.AudioDecode(message, cause)`
+- `TinyAsrException.InvalidInput(message)`
+- `TinyAsrException.PermissionRequired(permission)`
+- `TinyAsrException.InsufficientStorage(required, available)`
+- `TinyAsrException.Inference(message)` (native error string / panic caught)
+- `TinyAsrException.Busy` / `TinyAsrException.EngineClosed`
 - `CancellationException` rethrown as kotlinx.coroutines `CancellationException` (never wrapped)
 
 Native returns error strings; the engine maps known prefixes (`model file:`, `not a tinyasr
@@ -257,7 +259,8 @@ engine worker thread (enforced in Kotlin); Rust still validates null and catches
 Because upstream `Session<'m>` / `Transcription<'m>` borrow `&'m Models`, the wrapper stores
 `&'static Models` from a raw pointer after validating ownership contract: Kotlin guarantees the
 Models handle outlives all sessions/files and is not freed while sessions exist (EngineCoordinator
-refcounts active sessions before freeing a pack; `close()` frees sessions first). Rust documents
+exclusivity rules: no live session exists during prepare/transcribe/startListening and model
+loads are serialized; `close()` cancels sessions/files first and frees models afterwards). Rust documents
 this as an unsafe invariant (same contract as upstream C API).
 
 `Session::push` events are serialized with the exact upstream JSON schema:
@@ -288,8 +291,8 @@ runs `std::panic::catch_unwind(AssertUnwindSafe(...))` and maps panic to an erro
 ### 4.4 Resampler
 
 Streaming band-limited resampler in `resample.rs`: windowed-sinc (Kaiser/Hann) polyphase
-low-pass with 32 taps per phase, cutoff 0.9 × min(1, 16k/src) cycles/sample, stateful history
-for chunk continuity; passthrough when source rate is 16 kHz; handles 8–192 kHz. Pure Rust,
+low-pass with 32 taps per phase, cutoff 0.45 × min(1, 16k/src) cycles/sample, stateful history
+for chunk continuity; passthrough when source rate is 16 kHz; handles 4–192 kHz. Pure Rust,
 deterministic, unit-tested (impulse response, sine aliasing suppression, continuity across chunk
 boundaries, length). Kotlin `Resampler` wrapper calls it on the native worker.
 
@@ -297,7 +300,7 @@ boundaries, length). Kotlin `Resampler` wrapper calls it on the native worker.
 
 - **WAV parser** (`WavDecoder`, pure Kotlin): RIFF/WAVE chunks, PCM 8-bit unsigned, 16/24/32-bit
   signed LE, IEEE float 32/64, extensible format tag 0xFFFE, mono/stereo/multichannel → mono
-  average, chunks of 1600 frames. Rejects malformed headers with `AudioDecodeException`.
+  average, chunks of 1600 frames. Rejects malformed headers with `TinyAsrException.AudioDecode`.
 - **Platform decoder** (`MediaCodecDecoder`): `MediaExtractor` selects first audio track,
   `MediaCodec` async? no — synchronous loop `dequeueInputBuffer/dequeueOutputBuffer`, feeds
   extractor samples, reads `INFO_OUTPUT_FORMAT_CHANGED` to learn sample rate/channel count,
@@ -310,7 +313,7 @@ boundaries, length). Kotlin `Resampler` wrapper calls it on the native worker.
 - **Capture**: `MicCapture` with `AudioRecord.Builder`; `MediaRecorder.AudioSource.VOICE_RECOGNITION`
   if available else `MIC`; 16 kHz mono PCM16; buffer = max(minBuffer, 4×chunk); loop `read(short[])`
   with cancellation; convert to float chunk (320 samples = 20 ms) and send to pipeline channel.
-  Errors (init failure, read error) become `AudioDecodeException`/`InferenceException`; permission
+  Errors (init failure, read error) become `TinyAsrException.AudioDecode`/`TinyAsrException.Inference`; permission
   checked before starting.
 - **Native 16 kHz requirement**: all recognition audio is mono float32 16 kHz in [-1,1].
 
@@ -333,7 +336,7 @@ Uri ──open──► AudioDecoder ──PCM16 mono raw──► Float mono �
 
 ```
 AudioRecord ─► chat channel (bounded) ─► pipeline coroutine
-                                            │ pre-roll buffer (≤30 s) + native Lid.detect/speech
+                                            │ pre-roll buffer (≤32 s) + native Lid.detect/speech
                                             │   thresholds (1s/.85, 2s/.75, 5s/.6, 10s/.6, 20s/.6)
                                             ▼
                                     LanguageDetected(lang,p) ─► ModelManager.ensure(pack) if missing
@@ -353,9 +356,11 @@ AudioRecord ─► chat channel (bounded) ─► pipeline coroutine
 - Single-thread `NativeWorker` owns all native handles; Kotlin facade uses `Mutex` for engine
   state transitions. A `transcribe` in progress and a live session serialize on the worker, so
   native objects are never accessed concurrently.
-- Model pack handle refcounting: `LoadedPack(pack, modelsHandle, activeUsers)`. Releasing last
-  user allows eviction on language switch. `EngineCoordinator.close()` cancels jobs, joins
-  worker, frees LID/models.
+- Model pack ownership: one `LoadedPack(pack, modelsHandle, paragraphing)` at a time. Language
+  switches load the new pack then free the old handle; live/file/prepare mutual exclusion guarantees
+  no session or file borrows the handle being replaced. `EngineCoordinator.close()` cancels the
+  live session/jobs, waits for their cleanup off the caller thread, then frees LID/models on the
+  worker.
 - Cancellation is cooperative at chunk boundaries and before/after native calls; large native
   calls (`Session.push` 20 ms chunk, `Transcription.push` ~1600 samples) are short (~ms), so
   cancellation latency is bounded by one chunk; `Transcription.finish()`/final decode is not

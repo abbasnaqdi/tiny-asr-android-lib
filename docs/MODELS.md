@@ -70,7 +70,7 @@ Totals: 38 packs, 1,354,486,382 gzip bytes (~1.35 GB), 1,557,228,979 raw bytes (
 
 ## Download policy
 
-- Explicit language: its pack + `vad` + `tinypar` (when paragraphing enabled). Example Persian: 35,815,700 + 1,936,861 + 714,826 = **38,467,387 bytes** download; installed raw **42,894,634 bytes**.
+- Explicit language: its pack + `vad` + `tinypar` (when paragraphing enabled). Example Persian: 35,815,690 + 1,936,861 + 714,826 = **38,467,377 bytes** download; installed raw 40,114,515 + 2,204,103 + 809,036 = **43,127,654 bytes** (43.13 MB / 41.13 MiB).
 - `Language.AUTO`: add `tinylid` (3,877,996 bytes) to prepare; the detected language's pack is then downloaded if missing.
 - Nothing is prefetched unless the app calls `ModelManager.ensurePack/ensureComponent`; models are never bundled in the AAR.
 - Offline: `networkAllowed=false` or cached assets work without network; manual install via `installFromFile/installFromStream/installFromAssets`.
@@ -78,5 +78,5 @@ Totals: 38 packs, 1,354,486,382 gzip bytes (~1.35 GB), 1,557,228,979 raw bytes (
 ## Memory and performance (measured)
 
 - Host x86_64 (Rust `libtinyasr.so`, 4 threads): `fa` + `silero_vad` + `tinypar` load **173 ms**; 10 s Persian FLEURS file transcription **195 ms** (~51× realtime); 10 s English **~185 ms**; TinyLID load 26 ms; LID detections fa 0.976 / en 0.929.
-- Android 14 x86_64 emulator: public-API test (prepare fa, transcribe 10 s fa, prepare AUTO, LID-detect + transcribe 10 s en) **1.81 s**; MediaCodec decode+transcribe AAC/MP3/Opus/FLAC smoke test **4.71 s**; sample ViewModel integration test **2.76 s**. Sample app after Persian inference: **143.6 MB PSS / 233.5 MB RSS**, native heap ~75 MB.
+- Android 14 x86_64 emulator: public-API test (prepare fa, transcribe 10 s fa, prepare AUTO, LID-detect + transcribe 10 s en) **1.806 s**; MediaCodec decode+transcribe AAC/MP3/Opus/FLAC smoke test **4.705 s**; sample ViewModel integration test **2.764 s** (from connected test XMLs). Sample app after Persian inference: **143.6 MB PSS / 233.5 MB RSS**, native heap ~75 MB. Raw measurement logs: `docs/VERIFICATION.md`.
 - Upstream documentation reports ~30–38 MiB gzipped packs (~120 MiB RAM) and ~2–3 MiB constant audio window for long files; our measurements are consistent with the higher end when TinyLID + tinypar + pack are all resident.
