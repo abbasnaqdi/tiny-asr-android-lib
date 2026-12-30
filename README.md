@@ -48,13 +48,13 @@ Outputs (sizes measured; full table in [`docs/ARTIFACT_SIZES.md`](docs/ARTIFACT_
 
 | Artifact | ABIs | Bundled models | Size |
 | --- | --- | --- | --- |
-| `tinyasr-android-1.0.0.aar` (universal, model-free) | all 3 | — | 2.34 MB |
-| `tinyasr-android-1.0.0-arm64-v8a.aar` | arm64-v8a | — | 1.02 MB |
-| `tinyasr-android-1.0.0-armeabi-v7a.aar` | armeabi-v7a | — | 0.93 MB |
-| `tinyasr-android-1.0.0-x86_64.aar` | x86_64 | — | 1.17 MB |
-| `tinyasr-android-1.0.0-fa.aar` | all 3 | Persian (`fa`+VAD+tinypar) | 40.80 MB |
-| `tinyasr-android-1.0.0-en.aar` | all 3 | English (`en-ru-uk`+VAD+tinypar) | 38.39 MB |
-| `tinyasr-android-1.0.0-auto-en-fa.aar` | all 3 | Auto EN/FA (`fa`+`en-ru-uk`+TinyLID+VAD+tinypar) | 78.08 MB |
+| `tinyasr-android-1.0.0.aar` (universal, model-free) | all 3 | — | 2.38 MB |
+| `tinyasr-android-1.0.0-arm64-v8a.aar` | arm64-v8a | — | 1.07 MB |
+| `tinyasr-android-1.0.0-armeabi-v7a.aar` | armeabi-v7a | — | 0.98 MB |
+| `tinyasr-android-1.0.0-x86_64.aar` | x86_64 | — | 1.21 MB |
+| `tinyasr-android-1.0.0-fa.aar` | all 3 | Persian (`fa`+VAD+tinypar) | 40.85 MB |
+| `tinyasr-android-1.0.0-en.aar` | all 3 | English (`en-ru-uk`+VAD+tinypar) | 38.43 MB |
+| `tinyasr-android-1.0.0-auto-en-fa.aar` | all 3 | Auto EN/FA (`fa`+`en-ru-uk`+TinyLID+VAD+tinypar) | 78.13 MB |
 
 Native sizes: upstream `libtinyasr.a` 22.2–27.3 MB per target; our `libtinyasr.so` per ABI
 1.11–1.92 MB unstripped (0.86–1.70 MB stripped inside the AAR, 4.60 MB / 3.80 MB combined across 3

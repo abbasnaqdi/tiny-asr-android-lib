@@ -164,5 +164,6 @@ Full table in `docs/ARTIFACT_SIZES.md`. Summary:
   armeabi-v7a 22.21 MB, x86_64 27.30 MB.
 - Our `libtinyasr.so`: arm64-v8a 1.57 MB unstripped / 1.23 MB stripped in AAR; armeabi-v7a
   1.11 / 0.86 MB; x86_64 1.92 / 1.70 MB; all 3 combined 4.60 MB → 3.80 MB; host 1.90 MB.
-- AARs: universal model-free 2.34 MB; per-ABI 1.02 / 0.93 / 1.17 MB; bundled `-fa` 40.80 MB,
-  `-en` 38.39 MB, `-auto-en-fa` 78.08 MB; `SHA256SUMS` in `dist/1.0.0/`.
+- AARs (final build after adaptive-switching additions): universal model-free 2.38 MB; per-ABI
+  1.07 / 0.98 / 1.21 MB; bundled `-fa` 40.85 MB, `-en` 38.43 MB, `-auto-en-fa` 78.13 MB;
+  `SHA256SUMS` in `dist/1.0.0/`.
