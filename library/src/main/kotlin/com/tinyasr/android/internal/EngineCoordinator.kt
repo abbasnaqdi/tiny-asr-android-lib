@@ -53,7 +53,12 @@ internal class EngineDeps(
     val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 )
 
-internal class LoadedPack(val resolved: ResolvedLanguage, val handle: Long, val paragraphing: Boolean)
+internal class LoadedPack(
+    val resolved: ResolvedLanguage,
+    val handle: Long,
+    val paragraphing: Boolean,
+    val paths: List<String?> = emptyList(),
+)
 
 internal class EngineCoordinator(
     override val config: TinyAsrConfig,
@@ -159,28 +164,56 @@ internal class EngineCoordinator(
         }
     }
 
+    private fun isGzip(file: File): Boolean = try {
+        file.inputStream().use { s ->
+            val h = ByteArray(2)
+            s.read(h) == 2 && h[0] == 0x1f.toByte() && h[1] == 0x8b.toByte()
+        }
+    } catch (_: java.io.IOException) { false }
+
+    private suspend fun overridePath(assetId: String, file: File, onProgress: (DownloadProgress) -> Unit): String {
+        if (!file.isFile) throw TinyAsrException.ModelMissing(assetId)
+        if (!isGzip(file)) return file.path
+        val installed = try {
+            modelManager.installFromFile(assetId, file, onProgress)
+        } catch (e: TinyAsrException.InvalidInput) {
+            throw TinyAsrException.ModelMissing(assetId)
+        }
+        verifiedAssets.add(assetId)
+        return installed.path
+    }
+
+    private suspend fun ensureAssetPath(
+        assetId: String,
+        ensure: suspend ((DownloadProgress) -> Unit) -> InstalledAssetAlias,
+        onProgress: (DownloadProgress) -> Unit,
+    ): String {
+        val override = config.modelFiles[assetId]
+        if (override != null) return overridePath(assetId, override, onProgress)
+        ensureAssetHealthy(assetId, ensure, onProgress)
+        return installedPath(assetId)
+    }
+
     internal suspend fun ensureLoaded(
         resolved: ResolvedLanguage,
         paragraphing: Boolean,
         onDownloadProgress: (DownloadProgress) -> Unit = {},
     ): Long = loadLock.withLock {
-        ensureAssetHealthy(resolved.pack.id, { cb -> modelManager.ensurePack(resolved.pack.id, cb) }, onDownloadProgress)
-        ensureAssetHealthy("vad", { cb -> modelManager.ensureComponent("vad", cb) }, onDownloadProgress)
-        if (paragraphing) ensureAssetHealthy("tinypar", { cb -> modelManager.ensureComponent("tinypar", cb) }, onDownloadProgress)
+        val asrPath = ensureAssetPath(resolved.pack.id, { cb -> modelManager.ensurePack(resolved.pack.id, cb) }, onDownloadProgress)
+        val vadPath = ensureAssetPath("vad", { cb -> modelManager.ensureComponent("vad", cb) }, onDownloadProgress)
+        val paraPath = if (paragraphing) ensureAssetPath("tinypar", { cb -> modelManager.ensureComponent("tinypar", cb) }, onDownloadProgress) else null
         val existing = loadedPack
-        if (existing != null && existing.resolved.pack.id == resolved.pack.id && existing.paragraphing == paragraphing) {
+        val paths = listOf(asrPath, vadPath, paraPath)
+        if (existing != null && existing.resolved.pack.id == resolved.pack.id && existing.paragraphing == paragraphing && existing.paths == paths) {
             preparedLanguageInfo = resolved.language
             return@withLock existing.handle
         }
-        val asrPath = installedPath(resolved.pack.id)
-        val vadPath = installedPath("vad")
-        val paraPath = if (paragraphing) installedPath("tinypar") else null
         val threads = threadsForLoad()
         val handle = loadModelsNative(asrPath, vadPath, paraPath, threads)
         if (existing != null && existing.handle != 0L) {
             try { worker.call { deps.native.freeModels(existing.handle) } } catch (_: Throwable) { }
         }
-        loadedPack = LoadedPack(resolved, handle, paragraphing)
+        loadedPack = LoadedPack(resolved, handle, paragraphing, paths)
         preparedLanguageInfo = resolved.language
         return@withLock handle
     }
@@ -188,10 +221,8 @@ internal class EngineCoordinator(
     internal suspend fun ensureLidLoaded(onDownloadProgress: (DownloadProgress) -> Unit = {}): Long = loadLock.withLock {
         val existing = lidHandle
         if (existing != 0L) return@withLock existing
-        ensureAssetHealthy("tinylid", { cb -> modelManager.ensureComponent("tinylid", cb) }, onDownloadProgress)
-        ensureAssetHealthy("vad", { cb -> modelManager.ensureComponent("vad", cb) }, onDownloadProgress)
-        val lidPath = installedPath("tinylid")
-        val vadPath = installedPath("vad")
+        val lidPath = ensureAssetPath("tinylid", { cb -> modelManager.ensureComponent("tinylid", cb) }, onDownloadProgress)
+        val vadPath = ensureAssetPath("vad", { cb -> modelManager.ensureComponent("vad", cb) }, onDownloadProgress)
         val threads = threadsForLoad()
         var created = 0L
         try {

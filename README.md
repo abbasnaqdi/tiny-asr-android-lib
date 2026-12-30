@@ -23,6 +23,33 @@ leaving the device.
   AMR through Android `MediaExtractor`/`MediaCodec`; no FFmpeg dependency.
   Long recordings use a bounded native sliding window (~2–3 MiB) and chunked decoding; the returned
   word/segment lists and transcript text still grow with transcript length.
+
+## Distribution artifacts & one-command build
+
+`./build.sh` builds everything cleanly and writes versioned AARs to `dist/<version>/`:
+
+```bash
+./build.sh                       # catalog check, native builds, tests, release AAR, dist variants
+./build.sh --skip-tests          # faster; skips JVM/Rust tests
+./build.sh --version 1.0.1       # custom version
+```
+
+Outputs (sizes measured; full table in [`docs/ARTIFACT_SIZES.md`](docs/ARTIFACT_SIZES.md)):
+
+| Artifact | ABIs | Bundled models | Size |
+| --- | --- | --- | --- |
+| `tinyasr-android-1.0.0.aar` (universal, model-free) | all 3 | — | 2.34 MB |
+| `tinyasr-android-1.0.0-arm64-v8a.aar` | arm64-v8a | — | 1.02 MB |
+| `tinyasr-android-1.0.0-armeabi-v7a.aar` | armeabi-v7a | — | 0.93 MB |
+| `tinyasr-android-1.0.0-x86_64.aar` | x86_64 | — | 1.17 MB |
+| `tinyasr-android-1.0.0-fa.aar` | all 3 | Persian (`fa`+VAD+tinypar) | 40.80 MB |
+| `tinyasr-android-1.0.0-en.aar` | all 3 | English (`en-ru-uk`+VAD+tinypar) | 38.39 MB |
+| `tinyasr-android-1.0.0-auto-en-fa.aar` | all 3 | Auto EN/FA (`fa`+`en-ru-uk`+TinyLID+VAD+tinypar) | 78.08 MB |
+
+Native sizes: upstream `libtinyasr.a` 22.2–27.3 MB per target; our `libtinyasr.so` per ABI
+1.11–1.92 MB unstripped (0.86–1.70 MB stripped inside the AAR, 4.60 MB / 3.80 MB combined across 3
+ABIs). `dist/` also contains `SHA256SUMS`. Bundled AARs were verified offline on the Android 14
+emulator in a fresh model directory; the universal AAR was verified through `consumer-test`.
 - **Proper model manager**: lazy per-language downloads from an immutable
   Hugging Face revision, SHA-256 (+ decompressed SHA-256) verification, atomic
   install, resume, concurrent download deduplication, offline mode, manual
@@ -77,16 +104,55 @@ Local Maven publishing for development: `./gradlew :library:publishToMavenLocal`
 
 ## Quick start
 
+### Idiomatic Kotlin DSL
+
+```kotlin
+val asr = TinyAsr.create(context, Language.PERSIAN) {
+    recognition { beam = 4; paragraphing = true }
+    models {
+        directory = File(context.filesDir, "models")   // optional
+        offline = false                                // or online = true
+        baseUrl = null                                 // optional mirror
+        model("fa", File("/path/to/fa.tzf"))           // optional local model file (raw or official .gz)
+    }
+    hints { title = "Family chat"; phrase("TinyASR") }
+    live { lowCpu = false; threads = Threading.Auto; audio { chunkMillis = 20 } }
+}
+```
+
 ### Transcribe an audio file with automatic language detection
 
 ```kotlin
-val asr = TinyAsr.create(context) {
-    language = Language.AUTO
-}
+val asr = TinyAsr.create(context, Language.AUTO)
 asr.prepare { progress -> /* download progress */ }
 val result = asr.transcribe(audioUri)
+// or: asr.transcribe(audioUri { language = ... }? use asr.transcribe(audioUri, Language.PERSIAN))
 println("${result.language.displayName}: ${result.text}")
 asr.close()
+```
+
+### Supply models yourself (path, URL, bundled assets)
+
+```kotlin
+// 1. Load directly from local runtime files (no copy/network)
+val asr = TinyAsr.create(context, Language.PERSIAN) {
+    models {
+        offline = true
+        model("fa", File("/sdcard/Download/fa.tzf"))
+        model("vad", File("/sdcard/Download/silero_vad.onnx"))
+        // or infer ids from catalog names: model(File("tinypar.tpar"))
+    }
+}
+
+// 2. Download one asset from your own URL (SHA-256 checked against the catalog)
+val installed = asr.modelManager.installFromUrl("fa", "https://mirror.example/fa.tzf.gz") { p -> }
+
+// 3. Install from a downloaded file/stream/assets
+asr.modelManager.installFromFile("fa", File("/sdcard/Download/fa.tzf.gz"))
+asr.modelManager.installFromAssets("models/fa.tzf.gz")
+
+// 4. Bundled AARs: if a flavor AAR ships assets/models/<file>.gz, prepare() installs it
+//    automatically offline (no network) before looking at the network. See "Distribution artifacts".
 ```
 
 ### Explicit language (Persian, English, or any catalog language)
@@ -240,6 +306,8 @@ Rust nor NDK).
 - [`docs/TESTING.md`](docs/TESTING.md) — test suites, TDD records, results and
   measured coverage.
 - [`docs/PUBLISHING.md`](docs/PUBLISHING.md) — JitPack, Maven, CI and releases.
+- [`docs/ARTIFACT_SIZES.md`](docs/ARTIFACT_SIZES.md) — measured binary and AAR sizes.
+- [`docs/USAGE_FA.md`](docs/USAGE_FA.md) — quick usage guide (Persian).
 - Design/research: `docs/RESEARCH.md`, `docs/REQUIREMENTS.md`,
   `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `docs/API_DESIGN.md`,
   `docs/MODEL_DESIGN.md`, `docs/AUDIO_PIPELINE.md`, `docs/NATIVE_DESIGN.md`,

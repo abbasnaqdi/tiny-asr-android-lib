@@ -7,7 +7,7 @@ what exists, what was verified, and the honest measured coverage and gaps.
 
 | Suite | Location | Count | Tooling |
 | --- | --- | --- | --- |
-| Kotlin JVM unit tests | `library/src/test/kotlin/com/tinyasr/android/` | **62 tests** | JUnit4 + kotlinx-coroutines-test; real host `libtinyasr.so` + real model fixtures |
+| Kotlin JVM unit tests | `library/src/test/kotlin/com/tinyasr/android/` | **70 tests** | JUnit4 + kotlinx-coroutines-test; real host `libtinyasr.so` + real model fixtures |
 | Rust unit tests | `native/src/*.rs` (`#[cfg(test)]`) | **15 tests** | `cargo test --locked` |
 | Rust real-model integration tests | `native/tests/engine_models.rs` | **4 tests** | `cargo test --release --locked -- --include-ignored` with cached models (skipped when absent) |
 | Library Android instrumentation | `library/src/androidTest/kotlin/com/tinyasr/android/AndroidNativeIntegrationTest.kt` | **6 tests** | `androidx.test` on API 34 x86_64 emulator (real packaged `.so`, models, codecs, mic) |
@@ -164,15 +164,15 @@ merged numbers.
 
 | Module | Instruction | Line | Branch | Method | Function |
 | --- | --- | --- | --- | --- | --- |
-| Kotlin library (`com.tinyasr.android.*`) | 83.01% (15939/19202) | **90.89% (1936/2130)** | **73.10% (1008/1379)** | 85.17% (626/735) | — |
-| Sample app (`com.tinyasr.sample.*`) | 86.96% (11273/12964) | **86.36% (969/1122)** | **61.47% (327/532)** | 86.25% (232/269) | — |
+| Kotlin library (`com.tinyasr.android.*`) | 82.31% (17367/21099) | **90.49% (2113/2335)** | **73.23% (1075/1468)** | 83.17% (687/826) | — |
+| Sample app (`com.tinyasr.sample.*`) | 86.96% (11274/12965) | **86.36% (969/1122)** | **61.47% (327/532)** | 86.25% (232/269) | — |
 | Rust wrapper (`native/src`) | — | **90.70% (751/828)** | — | — | **91.34% (116/127)**; regions 88.08% (1271/1443) |
 
 Per-package line/branch (library merged): `internal/audio` 86.3%/69.9% (316/366,
 197/282), `internal/pipeline` 79.5%/54.9% (140/176, 67/122), `com.tinyasr.android`
-(public API) 97.6%/84.2% (281/288, 32/38), `internal/platform` 93.3%/58.3%
-(28/30, 7/12), `internal` 91.2%/75.1% (855/938, 545/726), `internal/model`
-95.2%/80.4% (316/332, 160/199). Rust files: `resample.rs` 98.1%, `engine.rs`
+(public API) 93.9%/78.9% (356/379, 56/71), `internal/platform` 90.6%/50.0%
+(29/32, 8/16), `internal` 91.1%/75.3% (871/956, 556/738), `internal/model`
+94.1%/79.9% (401/426, 191/239). Rust files: `resample.rs` 98.1%, `engine.rs`
 93.9%, `jni_api.rs` 91.6%, `affinity.rs` 91.7%, `event.rs` 75.5%.
 
 Reports: `build/reports/coverage/summary.{md,json}`, `library/build/reports/jacoco/merged/`,

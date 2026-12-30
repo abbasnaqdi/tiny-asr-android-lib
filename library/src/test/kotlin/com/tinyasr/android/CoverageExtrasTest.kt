@@ -277,7 +277,7 @@ class CoverageExtrasTest {
             try { d.download(asset, base, part, { _, _ -> }, { throw kotlinx.coroutines.CancellationException("c") }); fail() } catch (e: kotlinx.coroutines.CancellationException) {}
             server.stop(0)
             // not HTTP URL
-            try { d.download(asset, "file:///tmp/", part, { _, _ -> }, {}); fail() } catch (e: DownloadException) { assertTrue(e.message!!.contains("not an HTTP URL")) }
+            try { d.download(asset, "file:///tmp/", part, { _, _ -> }, {}); fail() } catch (e: DownloadException) { assertTrue(e.message!!.contains("not an HTTP URL") || e.message!!.contains("insecure URL")) }
         } finally { server.stop(0); dir.deleteRecursively() }
     }
 
@@ -295,6 +295,7 @@ class CoverageExtrasTest {
             override suspend fun ensurePack(packId: String, onProgress: (DownloadProgress) -> Unit) = installed(packId)
             override suspend fun ensureComponent(componentId: String, onProgress: (DownloadProgress) -> Unit) = installed(componentId)
             override suspend fun installFromFile(assetId: String, source: File, onProgress: (DownloadProgress) -> Unit) = installed(assetId)
+            override suspend fun installFromUrl(assetId: String, url: String, onProgress: (DownloadProgress) -> Unit) = installed(assetId)
             override suspend fun installFromStream(assetId: String, input: InputStream, onProgress: (DownloadProgress) -> Unit) = installed(assetId)
             override suspend fun installFromAssets(assetPath: String, onProgress: (DownloadProgress) -> Unit) = installed("vad")
             override fun delete(assetId: String) = false

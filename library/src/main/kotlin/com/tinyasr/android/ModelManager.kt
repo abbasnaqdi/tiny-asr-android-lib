@@ -33,6 +33,9 @@ interface ModelManager {
     suspend fun ensureComponent(componentId: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledAsset
 
     suspend fun installFromFile(assetId: String, source: File, onProgress: (DownloadProgress) -> Unit = {}): InstalledAsset
+
+    /** Downloads one catalog asset from an explicit URL (HTTPS, or loopback HTTP for tests), verifies its SHA-256 and installs it atomically. */
+    suspend fun installFromUrl(assetId: String, url: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledAsset
     suspend fun installFromStream(assetId: String, input: InputStream, onProgress: (DownloadProgress) -> Unit = {}): InstalledAsset
     suspend fun installFromAssets(assetPath: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledAsset
 

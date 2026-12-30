@@ -118,6 +118,24 @@ llvm-nm -D --defined-only library/src/main/jniLibs/x86_64/libtinyasr.so | grep J
 llvm-readelf -l library/src/main/jniLibs/x86_64/libtinyasr.so | grep LOAD
 ```
 
+## 5.4 One-command build + distribution (`./build.sh`)
+
+```bash
+./build.sh                          # full: catalog check, native builds+verify, tests, release AAR, dist variants
+./build.sh --skip-tests             # skip JVM/Rust tests
+./build.sh --skip-native            # reuse existing .so files
+./build.sh --skip-bundled           # model-free + per-ABI AARs only
+./build.sh --version 1.0.1          # version / dist/<version>
+```
+
+Outputs in `dist/<version>/`: universal model-free AAR, one AAR per ABI (`-arm64-v8a`,
+`-armeabi-v7a`, `-x86_64`), universal bundled AARs (`-fa`, `-en`, `-auto-en-fa` with official
+`.gz` assets under `assets/models/`), `SHA256SUMS`; regenerates `docs/ARTIFACT_SIZES.md`
+(upstream staticlib sizes via `tools/measure-upstream.sh`, wrapper `.so` sizes unstripped/AAR,
+all AAR sizes). Bundled offline behavior was verified on the emulator with a fresh model directory:
+the `-fa` AAR installed its bundled assets offline and transcribed Persian (see
+`docs/VERIFICATION.md`).
+
 ## 6. Test assets (needed for real inference tests)
 
 ```bash

@@ -1,0 +1,111 @@
+# راهنمای سریع استفاده (فارسی)
+
+کتابخانه روی دستگاه (on-device) و کاملاً آفلاین کار می‌کند؛ فقط برای دانلود مدل‌ها (در صورت نبود مدل
+داخل APK) به شبکه نیاز دارد. حداقل اندروید ۸ (API 26) و ABIهای `arm64-v8a`، `armeabi-v7a` و
+`x86_64` پشتیبانی می‌شوند. مجوز `INTERNET` را اگر دانلود مدل لازم است و `RECORD_AUDIO` را برای
+ضبط زنده به Manifest برنامه اضافه کنید؛ کتابخانه خودش مجوزی اعلام یا درخواست نمی‌کند.
+
+## ۱) ساخت خروجی‌ها با یک اسکریپت
+
+```bash
+./build.sh                         # بیلد کامل: کاتالوگ، نیتیو ۳ ABI، تست‌ها، AAR و نسخه‌های توزیع
+./build.sh --skip-tests            # سریع‌تر
+./build.sh --skip-bundled          # فقط AAR پایه + تقسیم‌شده بر اساس CPU
+./build.sh --skip-native           # استفاده از .soهای موجود
+```
+
+خروجی‌ها در `dist/1.0.0/` ساخته می‌شوند و جدول اندازه‌های واقعی در `docs/ARTIFACT_SIZES.md`
+به‌روزرسانی می‌شود:
+
+| فایل | توضیح | اندازه |
+| --- | --- | --- |
+| `tinyasr-android-1.0.0.aar` | یونیورسال، بدون مدل (۳ ABI) | 2.34 MB |
+| `tinyasr-android-1.0.0-arm64-v8a.aar` | فقط arm64-v8a | 1.02 MB |
+| `tinyasr-android-1.0.0-armeabi-v7a.aar` | فقط armeabi-v7a | 0.93 MB |
+| `tinyasr-android-1.0.0-x86_64.aar` | فقط x86_64 | 1.17 MB |
+| `tinyasr-android-1.0.0-fa.aar` | مدل فارسی + VAD + tinypar داخل خودش | 40.80 MB |
+| `tinyasr-android-1.0.0-en.aar` | مدل انگلیسی (`en-ru-uk`) + VAD + tinypar | 38.39 MB |
+| `tinyasr-android-1.0.0-auto-en-fa.aar` | تشخیص خودکار زبان بین فارسی/انگلیسی (TinyLID + هر دو مدل) | 78.08 MB |
+
+AARهای دارای مدل، فایل‌های رسمی `.gz` را در `assets/models/` دارند؛ کتابخانه هنگام `prepare()`
+اول آن‌ها را به‌صورت آفلاین (با بررسی SHA-256) نصب می‌کند و بعد سراغ شبکه می‌رود. AAR پایه مدل ندارد
+و از Hugging Face (نسخه پین‌شده) دانلود می‌کند یا مدل را از فایل/URL خودتان می‌گیرد.
+
+## ۲) استفاده سریع در کاتلین
+
+```kotlin
+val asr = TinyAsr.create(context, Language.PERSIAN) {
+    recognition { beam = 4; paragraphing = true }
+    models { offline = true }   // یا مدل را خودتان بدهید
+}
+asr.prepare { progress -> /* درصد دانلود/آماده‌سازی */ }
+val result = asr.transcribe(audioUri)   // نتیجه: result.text و result.words
+println(result.text)
+asr.close()
+```
+
+تشخیص خودکار زبان:
+
+```kotlin
+val asr = TinyAsr.create(context, Language.AUTO)
+```
+
+فایل یا URL مدل دلخواه:
+
+```kotlin
+// فایل محلی (خام .tzf یا .gz رسمی)
+TinyAsr.create(context, Language.PERSIAN) {
+    models {
+        offline = true
+        model("fa", File("/sdcard/Download/fa.tzf"))
+        model("vad", File("/sdcard/Download/silero_vad.onnx"))
+    }
+}
+
+// دانلود از URL دلخواه (SHA-256 با کاتالوگ بررسی می‌شود)
+asr.modelManager.installFromUrl("fa", "https://mirror.example/fa.tzf.gz") { p -> }
+```
+
+## ۳) ضبط زنده (میکروفون)
+
+```kotlin
+val asr = TinyAsr.create(context, Language.AUTO)
+val session = asr.startListening()
+session.events.collect { e ->
+    when (e) {
+        is AsrEvent.Partial -> showPartial(e.text)
+        is AsrEvent.LanguageDetected -> showLanguage(e.language)
+        is AsrEvent.Completed -> showFinal(e.result.text)
+        is AsrEvent.Error -> showError(e.error)
+        else -> Unit
+    }
+}
+// در جای دیگر: session.stop()  (پایان نرم و ارسال Completed)  یا  session.cancel()
+```
+
+مجوز `RECORD_AUDIO` را خود برنامه باید بگیرد (مثل نمونه با `ActivityResultContracts.RequestPermission`).
+اگر مجوز نباشد `startListening()` خطای `TinyAsrException.PermissionRequired` می‌دهد.
+
+## ۴) فایل صوتی
+
+```kotlin
+val result = asr.transcribe(File("/sdcard/Download/audio.wav"))
+// Uri اندرویدی یا InputStream هم پشتیبانی می‌شود؛ پسوند/کدک‌های AAC، MP3، Opus، FLAC و ... با
+// MediaExtractor/MediaCodec خود دستگاه دیکود می‌شوند.
+```
+
+## ۵) زبان‌ها و مدل‌ها
+
+- کاتالوگ کامل: ۳۸ پک، ۱۰۰ کد زبانی (۹۴ کد یکتا، ۷۳ زبان پایه) +
+  `Language.catalog()` یا `asr.modelManager.catalog`.
+- زبان‌ها به‌صورت پویا: `Language.of("uz-Cyrl")` یا `Language("fa")`.
+- مدل فارسی: پک `fa`؛ انگلیسی: `en-ru-uk`؛ تشخیص خودکار: TinyLID (۷۸ زبان؛ اگر زبان شناسایی‌شده مدل
+  ASR نداشته باشد مثل `ca`) خطای صریح `UnsupportedDetectedLanguage` برمی‌گردد.
+- تمام استثناها زیرکلاس‌های `TinyAsrException` با کد ثابت (`UNSUPPORTED_LANGUAGE`،
+  `MODEL_MISSING`، `PERMISSION_REQUIRED`، …) هستند.
+
+## ۶) مستندات کامل
+
+`README.md`، `docs/API.md`، `docs/HOW_IT_WORKS.md`، `docs/BUILDING.md`،
+`docs/MODELS.md`، `docs/LANGUAGES.md`، `docs/TESTING.md`، `docs/ARTIFACT_SIZES.md`،
+`docs/PUBLISHING.md`، `docs/VERIFICATION.md`.

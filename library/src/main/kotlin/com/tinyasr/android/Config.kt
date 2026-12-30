@@ -1,5 +1,6 @@
 package com.tinyasr.android
 
+import com.tinyasr.android.internal.CatalogParser
 import java.io.File
 
 sealed interface Threading {
@@ -53,9 +54,15 @@ data class TinyAsrConfig(
     val contextHints: ContextHints = ContextHints(),
     val networkAllowed: Boolean = true,
     val audioConfig: AudioConfig = AudioConfig(),
+    /**
+     * Local runtime model files supplied by the caller, keyed by asset id (`"fa"`, `"en-fa"`, `"vad"`,
+     * `"tinylid"`, `"tinypar"`). Values may be uncompressed runtime files (`.tzf`, `silero_vad.onnx`, …)
+     * or official `.gz` distribution files (verified against the catalog SHA-256 and installed).
+     */
+    val modelFiles: Map<String, File> = emptyMap(),
 )
 
-/** Mutable builder used by the `TinyAsr.create(context) { ... }` DSL. */
+/** Mutable builder for the idiomatic `TinyAsr.create(context) { … }` DSL. */
 class TinyAsrConfigBuilder {
     var language: Language = Language.AUTO
     var packId: String? = null
@@ -68,23 +75,132 @@ class TinyAsrConfigBuilder {
     var contextHints: ContextHints = ContextHints()
     var networkAllowed: Boolean = true
     var audioConfig: AudioConfig = AudioConfig()
+    val modelFiles: MutableMap<String, File> = LinkedHashMap()
+
+    /** `recognition { beam = 4; paragraphing = true }` */
+    fun recognition(block: RecognitionConfigBuilder.() -> Unit) {
+        RecognitionConfigBuilder().apply(block).applyTo(this)
+    }
+
+    /** `models { directory = …; offline = true; model("fa", file) }` */
+    fun models(block: ModelsConfigBuilder.() -> Unit) {
+        ModelsConfigBuilder(this).apply(block)
+    }
+
+    /** `hints { title = "Family chat"; phrase("TinyASR") }` */
+    fun hints(block: ContextHintsBuilder.() -> Unit) {
+        contextHints = ContextHintsBuilder().apply(block).build(contextHints)
+    }
+
+    /** `live { lowCpu = true; threads = Threading.Auto; audio { chunkMillis = 20 } }` */
+    fun live(block: LiveConfigBuilder.() -> Unit) {
+        LiveConfigBuilder(config = audioConfig).apply(block).applyTo(this)
+    }
+
+    fun model(assetId: String, file: File) {
+        modelFiles[assetId] = file
+    }
+
+    /** Infers the asset id from the catalog file name (`fa.tzf`, `fa.tzf.gz`, `silero_vad.onnx`, …). */
+    fun model(file: File) {
+        val catalog = CatalogParser.loadEmbedded()
+        val id = catalog.assets.values.firstOrNull { it.file == file.name || it.downloadFile == file.name || file.name == it.id + ".tzf" }?.id
+            ?: throw TinyAsrException.InvalidInput("Unknown model file name '${file.name}'; use model(assetId, file)")
+        modelFiles[id] = file
+    }
 
     fun build(): TinyAsrConfig = TinyAsrConfig(
         language = language, packId = packId, beamWidth = beamWidth, lowCpuMode = lowCpuMode,
         paragraphing = paragraphing, threads = threads, modelDirectory = modelDirectory,
         downloadBaseUrl = downloadBaseUrl, contextHints = contextHints, networkAllowed = networkAllowed,
-        audioConfig = audioConfig,
+        audioConfig = audioConfig, modelFiles = modelFiles.toMap(),
     )
 }
 
+class RecognitionConfigBuilder {
+    /** 0 = upstream default (4), 1 = greedy. */
+    var beam: Int = 0
+    var paragraphing: Boolean = true
+
+    internal fun applyTo(b: TinyAsrConfigBuilder) {
+        b.beamWidth = beam
+        b.paragraphing = paragraphing
+    }
+}
+
+class ModelsConfigBuilder(private val config: TinyAsrConfigBuilder) {
+    var directory: File?
+        get() = config.modelDirectory
+        set(value) { config.modelDirectory = value }
+
+    var baseUrl: String?
+        get() = config.downloadBaseUrl
+        set(value) { config.downloadBaseUrl = value }
+
+    var offline: Boolean
+        get() = !config.networkAllowed
+        set(value) { config.networkAllowed = !value }
+
+    var online: Boolean
+        get() = config.networkAllowed
+        set(value) { config.networkAllowed = value }
+
+    fun model(assetId: String, file: File) { config.model(assetId, file) }
+    fun model(file: File) { config.model(file) }
+}
+
+class ContextHintsBuilder {
+    var title: String? = null
+    var description: String? = null
+    var caption: String? = null
+    var boost: Float = 0f
+    private val phrases = mutableListOf<String>()
+
+    fun phrase(text: String) { phrases.add(text) }
+    fun phrases(vararg texts: String) { phrases.addAll(texts) }
+
+    internal fun build(base: ContextHints): ContextHints = ContextHints(
+        title = title ?: base.title,
+        description = description ?: base.description,
+        caption = caption ?: base.caption,
+        phrases = base.phrases + phrases,
+        boost = boost,
+    )
+}
+
+class AudioConfigBuilder {
+    var sampleRate: Int = 16_000
+    var chunkMillis: Int = 20
+    var source: AudioSource = AudioSource.AUTO
+
+    internal fun build(): AudioConfig = AudioConfig(sampleRate = sampleRate, channel = 1, chunkMillis = chunkMillis, audioSource = source)
+}
+
+class LiveConfigBuilder(private val config: AudioConfig) {
+    var lowCpu: Boolean = false
+    var threads: Threading = Threading.Auto
+    private var audioOverride: AudioConfig? = null
+    private val audioBuilder = AudioConfigBuilder().apply {
+        sampleRate = config.sampleRate; chunkMillis = config.chunkMillis; source = config.audioSource
+    }
+
+    fun audio(block: AudioConfigBuilder.() -> Unit) {
+        audioBuilder.apply(block)
+        audioOverride = audioBuilder.build()
+    }
+
+    internal fun applyTo(b: TinyAsrConfigBuilder) {
+        b.lowCpuMode = lowCpu
+        b.threads = threads
+        b.audioConfig = audioOverride ?: config
+    }
+}
+
 internal fun validateConfig(config: TinyAsrConfig) {
-    if (config.beamWidth < 0) throw TinyAsrException.InvalidInput("beamWidth must be >= 0 (0 = default)")
+    if (config.beamWidth < 0) throw TinyAsrException.InvalidInput("beam must be >= 0 (0 = default)")
     val t = config.threads
     if (t is Threading.Fixed && t.threads < 1) throw TinyAsrException.InvalidInput("threads must be >= 1")
     if (config.audioConfig.channel != 1) throw TinyAsrException.InvalidInput("Only mono capture is supported (channel = 1)")
     if (config.audioConfig.sampleRate <= 0) throw TinyAsrException.InvalidInput("sampleRate must be > 0")
     if (config.audioConfig.chunkMillis <= 0) throw TinyAsrException.InvalidInput("chunkMillis must be > 0")
-    if (config.paragraphing && config.packId != null) {
-        // allowed: pack selection is validated at resolve time
-    }
 }

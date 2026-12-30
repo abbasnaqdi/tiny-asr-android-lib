@@ -8,8 +8,49 @@ in the `library` module and works through the AAR.
 ```kotlin
 fun TinyAsr.Companion.create(context: Context, config: TinyAsrConfig = TinyAsrConfig()): TinyAsr
 fun TinyAsr.Companion.create(context: Context, configure: TinyAsrConfigBuilder.() -> Unit): TinyAsr
+fun TinyAsr.Companion.create(context: Context, language: Language, configure: TinyAsrConfigBuilder.() -> Unit = {}): TinyAsr
 fun TinyAsr.Companion.createModelManager(context: Context, config: TinyAsrConfig = TinyAsrConfig()): ModelManager
 ```
+
+Idiomatic Kotlin DSL (nested scopes):
+
+```kotlin
+val asr = TinyAsr.create(context, Language.PERSIAN) {
+    recognition { beam = 4; paragraphing = true }
+    models {
+        directory = File(context.filesDir, "models")
+        offline = false            // or online = true
+        baseUrl = null             // optional download mirror (HTTPS, or loopback for tests)
+        model("fa", file)          // local raw runtime file OR official .gz (verified & installed)
+        model(file)                // infers asset id from catalog filename (fa.tzf, silero_vad.onnx, …)
+    }
+    hints { title = "Chat"; description = "Bio"; caption = "Video"; phrase("TinyASR"); boost = 1.5f }
+    live { lowCpu = true; threads = Threading.Fixed(2); audio { sampleRate = 16_000; chunkMillis = 20 } }
+}
+```
+
+Extensions: `Language("fa")` (operator invoke), `Language.isAuto`,
+`TinyAsr.transcribe(uri|file|inputStream, Language.PERSIAN)`,
+`TinyAsr.startListening(Language.PERSIAN)`,
+`ListeningSession.awaitResult { partialText -> }` (collects until completion, throws typed errors),
+and `TinyAsr.create(context, Language.PERSIAN)`.
+
+Model sources:
+- **Bundled assets**: if an AAR flavor ships `assets/models/<downloadFile>` (or raw
+  `assets/models/<file>`), `ModelManager.ensure*` installs that asset first — offline, SHA-256
+  verified — before considering the network. (The Android build may decompress `.gz` assets into
+  `assets/models/<file>`; both names are handled.)
+- **Local files**: `TinyAsrConfig.modelFiles` / `models { model(assetId, file) }` bypass the model
+  manager for that asset. Raw runtime files are passed directly to the native loader; official
+  `.gz` files are verified + installed via `installFromFile`.
+- **URL**: `ModelManager.installFromUrl(assetId, url, onProgress)` downloads from an explicit URL
+  (HTTPS, or loopback/10.0.2.2 HTTP for tests), verifies the catalog SHA-256 and installs atomically.
+- **File/stream/assets**: `installFromFile`, `installFromStream`, `installFromAssets`.
+- Default: pinned HF revision download (if `networkAllowed`) or `ModelMissing`.
+
+`TinyAsrConfig` also exposes flat fields (`language`, `packId`, `beamWidth`, `lowCpuMode`,
+`paragraphing`, `threads`, `modelDirectory`, `downloadBaseUrl`, `contextHints`, `networkAllowed`,
+`audioConfig`, `modelFiles`), all with defaults.
 
 `create` uses `context.applicationContext`, validates config, checks the device
 ABI against `{arm64-v8a, armeabi-v7a, x86_64}`, loads `libtinyasr.so`, and
@@ -120,6 +161,7 @@ interface ModelManager {
     suspend fun ensurePack(packId: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledAsset
     suspend fun ensureComponent(componentId: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledAsset
     suspend fun installFromFile(assetId: String, source: File, onProgress: (DownloadProgress) -> Unit = {}): InstalledAsset
+    suspend fun installFromUrl(assetId: String, url: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledAsset
     suspend fun installFromStream(assetId: String, input: InputStream, onProgress: (DownloadProgress) -> Unit = {}): InstalledAsset
     suspend fun installFromAssets(assetPath: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledAsset
     fun delete(assetId: String): Boolean
@@ -142,6 +184,10 @@ Asset ids: pack ids (`"fa"`, `"en-fa"`, …) and component ids `"vad"`,
   `downloadFile` (e.g. `"models/fa.tzf.gz"`) and reads via the Android asset
   opener; it throws `TinyAsrException.InvalidInput` for unknown paths or when not
   configured (JVM engines).
+- `installFromUrl(assetId, url)` requires `networkAllowed` (otherwise `ModelMissing`), validates
+  the URL scheme, downloads with resume/redirect checks, verifies SHA-256 and installs atomically.
+- Bundled assets (see Entry points) are checked before the network; corrupt bundled assets throw
+  `TinyAsrException.CorruptAsset` rather than silently falling back.
 - `delete`/`deletePack` return whether any file was removed; `clearAll` removes
   all known asset files and `.tmp/`.
 - `networkAllowed=false` and missing asset → `TinyAsrException.ModelMissing`.

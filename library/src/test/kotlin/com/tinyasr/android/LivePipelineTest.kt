@@ -101,6 +101,22 @@ class LivePipelineTest {
         engine.close()
     }
 
+
+    @Test fun awaitResultHelperCollectsPartialsAndThrowsTypedErrors() = runBlocking {
+        val samples = readWavFloat(TestAssets.sample("fa").wav)
+        val engine = harness.engine(TinyAsrConfig(language = Language.PERSIAN), faucetCapture(samples, repeatSilence = false))
+        val session = engine.startListening(Language.PERSIAN)
+        val partials = CopyOnWriteArrayList<String>()
+        val result = withTimeout(60_000) { session.awaitResult { partials.add(it) } }
+        assertTrue(result.text.contains("سند"))
+        assertTrue(partials.isNotEmpty())
+        engine.close()
+        val silent = harness.engine(TinyAsrConfig(language = Language.AUTO), faucetCapture(FloatArray(16000), repeatSilence = false))
+        val s2 = silent.startListening()
+        try { withTimeout(30_000) { s2.awaitResult() }; fail() } catch (e: TinyAsrException.NoSpeechDetected) {}
+        silent.close()
+    }
+
     @Test fun autoLiveNoSpeechEmitsNoSpeechError() = runBlocking {
         val silence = FloatArray(16000 * 2)
         val engine = harness.engine(TinyAsrConfig(language = Language.AUTO), faucetCapture(silence, repeatSilence = false))

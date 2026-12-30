@@ -28,6 +28,9 @@ internal object AndroidEngine {
     fun create(context: Context, config: TinyAsrConfig): TinyAsr {
         validateConfig(config)
         val catalog = CatalogParser.loadEmbedded()
+        config.modelFiles.keys.firstOrNull { catalog.asset(it) == null }?.let {
+            throw TinyAsrException.InvalidInput("Unknown model asset id: $it")
+        }
         val abis = Build.SUPPORTED_ABIS?.toList() ?: emptyList()
         if (abis.none { it in SUPPORTED_ABIS }) throw TinyAsrException.UnsupportedAbi(abis)
         try {

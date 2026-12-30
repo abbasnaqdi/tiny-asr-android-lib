@@ -26,14 +26,32 @@ internal class Downloader(
         onProgress: (Long, Long) -> Unit,
         checkCancelled: () -> Unit,
     ) {
+        val base = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
+        val url = try { URL(base + asset.downloadFile) } catch (e: IOException) { throw DownloadException("bad URL: $e", e) }
+        downloadUrl(url, asset, partFile, onProgress, checkCancelled, rejectInsecureInitial = true)
+    }
+
+    fun downloadFrom(urlString: String, asset: AssetDescriptor, partFile: File, onProgress: (Long, Long) -> Unit, checkCancelled: () -> Unit) {
+        val url = try { URL(urlString) } catch (e: IOException) { throw DownloadException("bad URL: $e", e) }
+        downloadUrl(url, asset, partFile, onProgress, checkCancelled, rejectInsecureInitial = true)
+    }
+
+    private fun downloadUrl(
+        initialUrl: URL,
+        asset: AssetDescriptor,
+        partFile: File,
+        onProgress: (Long, Long) -> Unit,
+        checkCancelled: () -> Unit,
+        rejectInsecureInitial: Boolean,
+    ) {
+        if (rejectInsecureInitial && !isAllowedUrl(initialUrl)) throw DownloadException("insecure URL: $initialUrl")
         partFile.parentFile?.mkdirs()
         var existing = if (partFile.isFile) partFile.length() else 0L
         if (existing > asset.gzipBytes) {
             partFile.delete()
             existing = 0L
         }
-        val base = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
-        var url = try { URL(base + asset.downloadFile) } catch (e: IOException) { throw DownloadException("bad URL: $e", e) }
+        var url = initialUrl
         var redirects = 0
         while (true) {
             checkCancelled()

@@ -26,9 +26,14 @@ value class Language private constructor(val code: String) {
         val BENGALI = Language("bn")
         val URDU = Language("ur")
 
+        operator fun invoke(code: String): Language = of(code)
+
         fun of(code: String): Language = Language(code.trim())
 
         /** All canonical catalog languages (94 entries, 73 base languages). */
         fun catalog(): List<LanguageInfo> = CatalogParser.loadEmbedded().languages
     }
 }
+
+/** True for [Language.AUTO] (spoken language identification). */
+val Language.isAuto: Boolean get() = this == Language.AUTO

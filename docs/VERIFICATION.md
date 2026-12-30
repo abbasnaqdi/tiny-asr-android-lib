@@ -37,13 +37,14 @@ dynamic JNI exports.)
 
 | Suite | Result |
 | --- | --- |
-| Library JVM (`:library:testDebugUnitTest`) | **62 tests, 0 failed** |
+| Library JVM (`:library:testDebugUnitTest`) | **70 tests, 0 failed** |
 | Sample JVM (`:sample:testDebugUnitTest`) | **3 tests, 0 failed** |
 | Rust unit (`cargo test --locked`) | **15 tests, 0 failed** |
 | Rust real-model (`engine_models`, release) | **4 tests, 0 failed** (session 10 s fa, file en, LID, resample) |
 | Library instrumentation (`:library:connectedDebugAndroidTest`) | **6 tests, 0 failed** |
 | Sample instrumentation (`:sample:connectedDebugAndroidTest`) | **21 tests, 0 failed** (17 UI + 3 activity + 1 VM end-to-end) |
-| Consumer instrumentation (`consumer-test`) | **2 tests, 0 failed** |
+| Consumer instrumentation (`consumer-test`, committed) | **2 tests, 0 failed** |
+| Bundled/direct-DSL consumer check (temp consumer copy with `tinyasr-android-1.0.0-fa.aar`) | **4 tests, 0 failed** (bundled offline fa in fresh dir; direct `modelFiles` DSL; base tests) |
 
 Emulator connected test durations from XML: library
 `publicApiExplicitPersianAndAutoEnglish` 1.806 s,
@@ -102,10 +103,10 @@ $ adb shell dumpsys meminfo com.tinyasr.sample
 
 ```
 $ python3 tools/coverage_summary.py --gate
-| library | instruction | 83.01% | 15939/19202 |
-| library | line        | 90.89% | 1936/2130   |
-| library | branch      | 73.10% | 1008/1379   |
-| library | method      | 85.17% | 626/735     |
+| library | instruction | 82.31% | 17367/21099 |
+| library | line        | 90.49% | 2113/2335   |
+| library | branch      | 73.23% | 1075/1468   |
+| library | method      | 83.17% | 687/826     |
 | sample  | instruction | 86.96% | 11273/12964 |
 | sample  | line        | 86.36% | 969/1122    |
 | sample  | branch      | 61.47% | 327/532     |
@@ -154,3 +155,14 @@ creation and JitPack build: **blocked** — `GITHUB_TOKEN` returns HTTP 401 (Bad
 credentials), GitHub repo 404, JitPack 401 "Repo not found or no token
 provided"; SSH auth works for existing repositories only. See
 `docs/PUBLISHING.md` §7.
+
+
+## 11. Distribution artifacts (`./build.sh`, version 1.0.0)
+
+Full table in `docs/ARTIFACT_SIZES.md`. Summary:
+- Upstream `libtinyasr.a` (`--features c-api`): host 26.58 MB; Android arm64-v8a 26.55 MB,
+  armeabi-v7a 22.21 MB, x86_64 27.30 MB.
+- Our `libtinyasr.so`: arm64-v8a 1.57 MB unstripped / 1.23 MB stripped in AAR; armeabi-v7a
+  1.11 / 0.86 MB; x86_64 1.92 / 1.70 MB; all 3 combined 4.60 MB → 3.80 MB; host 1.90 MB.
+- AARs: universal model-free 2.34 MB; per-ABI 1.02 / 0.93 / 1.17 MB; bundled `-fa` 40.80 MB,
+  `-en` 38.39 MB, `-auto-en-fa` 78.08 MB; `SHA256SUMS` in `dist/1.0.0/`.

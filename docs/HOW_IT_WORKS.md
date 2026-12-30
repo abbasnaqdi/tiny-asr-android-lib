@@ -265,6 +265,13 @@ ASR variants (`ckb→ku-Sorani`, `kmr→ku-Kurmanji`, `no→no-Bokmål`,
 
 ### 2.5 Model store, downloader, installer
 
+Sources (in order): installed valid cache → bundled asset (`assets/models/<downloadFile>` `.gz` or
+`assets/models/<file>` raw; AGP may decompress `.gz` assets into the raw name, so both are checked;
+raw installs verify size/raw SHA-256) → explicit override files (`TinyAsrConfig.modelFiles`; raw files
+go directly to the native loader, `.gz` files are verified+installed via `installFromFile`) →
+network download (if allowed). `ModelManager.installFromUrl` performs an explicit URL download with
+scheme validation, SHA-256 verification and atomic install.
+
 - Layout under `modelDirectory` (default `filesDir/models`): uncompressed final
   files (`<pack>.tzf`, `silero_vad.onnx`, `tinylid.bin`, `tinypar.tpar`),
   `<file>.meta` JSON receipts (`id`, `sha256Gz`, `sha256Raw`, `revision`), and
@@ -397,7 +404,18 @@ banner with retry/dismiss, record/stop action dock with pulse ring, light/dark
 Material 3 themes, `ACTION_VIEW` audio intent handling and a `FileProvider`
 for share/open. All functionality is real; no mocked results.
 
-### 2.10 Build and packaging
+### 2.10 Build, packaging and distribution
+
+`./build.sh` is the single build entry point: catalog check → host + 3-ABI native builds + ELF
+verify → JVM/Rust tests → upstream staticlib size measurement → release AAR → `tools/make_dist.py`
+creates `dist/<version>/` with the universal model-free AAR, 3 per-ABI AARs, universal bundled
+variants (`-fa`, `-en`, `-auto-en-fa`; official `.gz` assets under `assets/models/`), `SHA256SUMS`,
+and regenerates `docs/ARTIFACT_SIZES.md`. Measured sizes: upstream `libtinyasr.a` 22.2–27.3 MB per
+target; wrapper `libtinyasr.so` 1.11–1.92 MB per ABI unstripped (0.86–1.70 MB stripped in AAR,
+4.60 MB → 3.80 MB combined); AARs 2.34 MB universal, 0.93–1.17 MB per-ABI, 40.80 MB fa, 38.39 MB en,
+78.08 MB auto-en-fa.
+
+
 
 Gradle 9.9.3 wrapper, AGP 9.5.3 (built-in Kotlin; the root classpath supplies
 Kotlin 2.5.0 via the Compose plugin alias), Kover 0.9.11 (unit tests),

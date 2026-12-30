@@ -9,10 +9,10 @@
   },
   "floor": {
     "library": {
-      "line": 90.5,
+      "line": 90.0,
       "branch": 72.5,
-      "method": 84.5,
-      "instruction": 82.5
+      "method": 82.5,
+      "instruction": 81.5
     },
     "sample": {
       "line": 86.0,

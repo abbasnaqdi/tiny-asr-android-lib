@@ -86,6 +86,57 @@ internal class DefaultModelManager(
         if (available < required) throw TinyAsrException.InsufficientStorage(required, available)
     }
 
+    /** Returns (stream, isGzip) for a bundled asset; tries the `.gz` name first, then the raw name. */
+    private fun openBundled(asset: AssetDescriptor): Pair<InputStream, Boolean>? {
+        val opener = assetOpener ?: return null
+        val gz = try { opener("models/${asset.downloadFile}") } catch (_: IOException) { null }
+        if (gz != null) return gz to true
+        val raw = try { opener("models/${asset.file}") } catch (_: IOException) { null }
+        if (raw != null) return raw to false
+        return null
+    }
+
+    /** Verifies and installs a raw (already decompressed) bundled stream using the catalog's raw SHA-256. */
+    private fun installRawBundled(asset: AssetDescriptor, input: InputStream, partFile: File, check: () -> Unit) {
+        val installing = store.installingFile(asset)
+        installing.parentFile?.mkdirs()
+        try {
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            var total = 0L
+            installing.outputStream().use { out ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    check()
+                    val n = try { input.read(buf) } catch (e: IOException) { throw TinyAsrException.CorruptAsset(asset.id, "cannot read bundled asset: ${e.message}") }
+                    if (n < 0) break
+                    total += n
+                    if (total > asset.rawBytes) throw TinyAsrException.CorruptAsset(asset.id, "bundled payload exceeds expected ${asset.rawBytes} bytes")
+                    md.update(buf, 0, n)
+                    out.write(buf, 0, n)
+                    emit(DownloadProgress(asset.id, total, asset.rawBytes, (total.toDouble() / asset.rawBytes).toFloat().coerceIn(0f, 1f), DownloadPhase.DOWNLOADING))
+                }
+                out.flush()
+            }
+            if (total != asset.rawBytes) throw TinyAsrException.CorruptAsset(asset.id, "bundled raw size mismatch: got $total, expected ${asset.rawBytes}")
+            if (!Hashing.hex(md.digest()).equals(asset.sha256Raw, ignoreCase = true)) throw TinyAsrException.CorruptAsset(asset.id, "bundled raw sha256 mismatch")
+            atomicMove(installing, store.finalFile(asset))
+            try { store.writeMeta(asset) } catch (e: IOException) {
+                store.finalFile(asset).delete()
+                throw TinyAsrException.CorruptAsset(asset.id, "metadata write failed: ${e.message}")
+            }
+            partFile.delete()
+        } catch (e: TinyAsrException) {
+            installing.delete()
+            throw e
+        } catch (e: IOException) {
+            installing.delete()
+            throw TinyAsrException.CorruptAsset(asset.id, "bundled install failed: ${e.message}")
+        } catch (t: Throwable) {
+            installing.delete()
+            throw t
+        }
+    }
+
     private suspend fun ensureAsset(assetId: String, onProgress: (DownloadProgress) -> Unit): InstalledAsset {
         val asset = requireAsset(assetId)
         register(assetId, onProgress)
@@ -94,6 +145,32 @@ internal class DefaultModelManager(
             val lock = locks.computeIfAbsent(assetId) { Mutex() }
             return lock.withLock {
                 store.installed(asset)?.let { return@withLock it }
+                val bundled = openBundled(asset)
+                if (bundled != null) {
+                    val (stream, isGzip) = bundled
+                    val context = currentCoroutineContext()
+                    return@withLock withContext(ioDispatcher) {
+                        val check = { context.ensureActive() }
+                        check()
+                        checkStorage(asset)
+                        val part = store.partFile(asset)
+                        emit(progress(asset, 0, DownloadPhase.CONNECTING))
+                        stream.use {
+                            if (isGzip) {
+                                try { copyToPart(asset, it, part, check) } catch (e: TinyAsrException.InvalidInput) {
+                                    throw TinyAsrException.CorruptAsset(asset.id, "bundled asset unreadable: ${e.message}")
+                                }
+                                check()
+                                installVerified(asset, part)
+                            } else {
+                                emit(progress(asset, asset.rawBytes, DownloadPhase.INSTALLING))
+                                installRawBundled(asset, it, part, check)
+                                emit(progress(asset, asset.rawBytes, DownloadPhase.DONE))
+                                store.installed(asset) ?: throw TinyAsrException.CorruptAsset(asset.id, "installed file missing")
+                            }
+                        }
+                    }
+                }
                 if (!networkAllowed) throw TinyAsrException.ModelMissing(assetId)
                 val context = currentCoroutineContext()
                 withContext(ioDispatcher) {
@@ -153,6 +230,36 @@ internal class DefaultModelManager(
                 throw TinyAsrException.InvalidInput("Cannot read source file: ${e.message}")
             }
             input.use { copyToPart(asset, it, part, check) }
+        }
+    }
+
+    override suspend fun installFromUrl(assetId: String, url: String, onProgress: (DownloadProgress) -> Unit): InstalledAsset {
+        val asset = requireAsset(assetId)
+        register(assetId, onProgress)
+        try {
+            val lock = locks.computeIfAbsent(assetId) { Mutex() }
+            return lock.withLock {
+                store.installed(asset)?.let { return@withLock it }
+                if (!networkAllowed) throw TinyAsrException.ModelMissing(assetId)
+                val context = currentCoroutineContext()
+                withContext(ioDispatcher) {
+                    val check = { context.ensureActive() }
+                    check()
+                    checkStorage(asset)
+                    val part = store.partFile(asset)
+                    emit(progress(asset, 0, DownloadPhase.CONNECTING))
+                    try {
+                        downloader.downloadFrom(url, asset, part,
+                            onProgress = { got, _ -> emit(DownloadProgress(asset.id, got, asset.gzipBytes, if (asset.gzipBytes > 0) (got.toDouble() / asset.gzipBytes).toFloat().coerceIn(0f, 1f) else 0f, DownloadPhase.DOWNLOADING)) },
+                            checkCancelled = check)
+                    } catch (e: DownloadException) {
+                        throw TinyAsrException.ModelDownload(asset.id, e.message ?: "download failed", e)
+                    }
+                    installVerified(asset, part)
+                }
+            }
+        } finally {
+            unregister(assetId, onProgress)
         }
     }
 
