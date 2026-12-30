@@ -75,11 +75,13 @@ emulator in a fresh model directory; the universal AAR was verified through `con
 
 ## Installation
 
-> **Publication status:** the library is verified through **local Maven** (`publishToMavenLocal`) and the
-> independent `consumer-test` project. GitHub/JitPack publication is prepared (`jitpack.yml`, tag `1.0.0`)
-> but **not yet externally verified**: creating the public GitHub repository was blocked by an invalid
-> `GITHUB_TOKEN` (HTTP 401) in the build environment; SSH authentication works for existing repositories
-> only. See `docs/PUBLISHING.md` §7. The JitPack coordinate below is the intended one once published.
+> **Publication status:** the code is pushed to `git@github.com:abbasnaqdi/tiny-asr-android-lib.git`
+> (main + tag `1.0.0`; the repository uses Git's SHA-256 object format, so the local repo was converted
+> accordingly). The repository is currently **private** (unauthenticated GitHub API returns 404 and
+> JitPack returns 401 "Repo not found or no token provided"), so **JitPack resolution is not yet verified**.
+> The locally verified path is `publishToMavenLocal` + the independent `consumer-test` project. Once the
+> repository is public (or a JitPack token is configured), JitPack will build the tag using the committed
+> `jitpack.yml`; check `docs/PUBLISHING.md` §7 for exact steps/coordinates.
 
 ```kotlin
 // settings.gradle.kts
@@ -363,8 +365,9 @@ Rust nor NDK).
   model directory on the emulator; 70 library JVM tests + 15 Rust unit + 4 Rust model tests.
 - **Not runtime-verified**: `arm64-v8a` and `armeabi-v7a` on physical ARM
   hardware (no device available; compiled and ELF-verified only).
-- **Not externally verified**: JitPack resolution and GitHub Actions remote runs
-  (see `docs/PUBLISHING.md` §7).
+- **Pushed**: `github.com/abbasnaqdi/tiny-asr-android-lib` (private, SHA-256 Git repository, `main` + tag `1.0.0`).
+- **Not externally verified**: JitPack resolution (repo currently private → JitPack 401) and GitHub
+  Actions remote runs (see `docs/PUBLISHING.md` §7).
 - **Coverage**: see `docs/TESTING.md` — Kotlin library **90.21% line / 72.61% branch**
   (unit + instrumented merged, JaCoCo; 82.63% instruction, 82.91% method), sample app
   **86.30% line / 61.38% branch** (86.78% instruction, 86.30% method), Rust wrapper

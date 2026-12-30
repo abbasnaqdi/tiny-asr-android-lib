@@ -21,7 +21,7 @@
 
 ```bash
 ./gradlew :library:publishToMavenLocal -PVERSION_NAME=1.0.0
-ls ~/.m2/repository/com/github/abbasnaqdi/tinyasr-android/1.0.0/
+ls ~/.m2/repository/com/github/abbasnaqdi/tiny-asr-android-lib/1.0.0/
 # tinyasr-android-1.0.0.aar, .pom, .module, -sources.jar
 tools/verify-aar.sh
 ```
@@ -42,7 +42,7 @@ Kotlin compilers reject the 2.5 metadata.
 
 ## 3. JitPack
 
-JitPack builds from the public GitHub repository `abbasnaqdi/tinyasr-android`
+JitPack builds from the **public** GitHub repository `abbasnaqdi/tiny-asr-android-lib`
 at a tag. Requirements and configuration:
 
 - `jitpack.yml` at repository root:
@@ -59,14 +59,18 @@ at a tag. Requirements and configuration:
   requested for Gradle 9.9.3/AGP 9.5.3; JitPack's Android SDK is used for
   `compileSdk 37.1` (if the image lacks that platform, `sdkmanager` can install
   it in `before_install`; see Troubleshooting below).
-- Release process: commit, push `main`, create tag `1.0.0`, then request
-  `https://jitpack.io/com/github/abbasnaqdi/tinyasr-android/1.0.0/tinyasr-android-1.0.0.pom`
-  (or use the JitPack Look Up UI) which triggers the build. Build logs are at
-  `https://jitpack.io/com/github/abbasnaqdi/tinyasr-android/1.0.0/build.log`.
+- Release process: commit, push `main`, create tag `1.0.0`, make the repository public, then request
+  `https://jitpack.io/com/github/abbasnaqdi/tiny-asr-android-lib/1.0.0/build.log` (or use the JitPack
+  Look Up UI). JitPack publishes multi-module builds as
+  `com.github.abbasnaqdi.tiny-asr-android-lib:<module>:<tag>` (aggregate `com.github.abbasnaqdi:tiny-asr-android-lib:<tag>`);
+  our custom `install` publishes `com.github.abbasnaqdi:tinyasr-android:<version>` to Maven local, so confirm
+  the artifact coordinates JitPack reports in its build output/UI after the first build.
 - Consumers:
   ```kotlin
   repositories { maven { url = uri("https://jitpack.io") } }
   dependencies { implementation("com.github.abbasnaqdi:tinyasr-android:1.0.0") }
+  // or the JitPack module coordinate reported by JitPack after the first build, e.g.
+  // implementation("com.github.abbasnaqdi.tiny-asr-android-lib:library:1.0.0")
   ```
 - **Verification status**: **NOT verified** — see §7. Local Maven resolution and
   the external consumer project are verified; JitPack cannot be built until the
@@ -126,24 +130,26 @@ remote run should be treated as verification, not assumed.
 ## 7. Publication verification log (2026-12-30)
 
 - **Local Maven — verified.** `./gradlew :library:publishToMavenLocal -PVERSION_NAME=1.0.0`
-  wrote `~/.m2/repository/com/github/abbasnaqdi/tinyasr-android/1.0.0/{aar,pom,module,-sources.jar}`;
+  wrote `~/.m2/repository/com/github/abbasnaqdi/tiny-asr-android-lib/1.0.0/{aar,pom,module,-sources.jar}`;
   `tools/verify-aar.sh` passed (3 ABIs, `TinyAsr`/`JniNativeBridge`, catalog resource);
   `consumer-test` resolved the AAR from `mavenLocal()` and its 2 instrumented tests passed on the
   API 34 x86_64 emulator (real native load + Persian transcription).
-- **GitHub repository — blocked.** `git push`/`git ls-remote` SSH authentication succeeds as
-  `abbasnaqdi`, but `abbasnaqdi/tinyasr-android` does not exist, and repository creation failed:
-  the environment's `GITHUB_TOKEN` (93 chars) returns **HTTP 401 Bad credentials** from
-  `api.github.com/user` with both `Bearer` and `token` headers; `gh` is not installed; SSH cannot
-  create repositories. GitHub API check of the repo returns 404. Local git has two commits and tag
-  `1.0.0` at HEAD; remote `origin` is configured as `git@github.com:abbasnaqdi/tinyasr-android.git`.
-- **JitPack — blocked by the above.** Requests to
-  `https://jitpack.io/com/github/abbasnaqdi/tinyasr-android/1.0.0/...` return HTTP 401
-  ("Repo not found or no token provided"). No JitPack build was started; no JitPack claim is made.
-- **To finish publication** (once a valid token or an existing empty public repo is provided):
+- **GitHub repository — pushed.** The account created `git@github.com:abbasnaqdi/tiny-asr-android-lib.git`
+  using Git's **SHA-256 object format**. The local SHA-1 history was converted with
+  `git fast-export | git fast-import` into a SHA-256 repository (same commits/trees/messages; hashes
+  differ) and pushed: `main` and tag `1.0.0` at commit `4d21751…` (SHA-256). Note: an earlier attempt to
+  create `abbasnaqdi/tiny-asr-android-lib` failed because `GITHUB_TOKEN` returns HTTP 401 Bad credentials and
+  SSH cannot create repositories; that is no longer relevant for pushing.
+- **JitPack — blocked (repository is private).** Unauthenticated GitHub API
+  `GET /repos/abbasnaqdi/tiny-asr-android-lib` returns 404 (not in the public repo list), and
+  `https://jitpack.io/com/github/abbasnaqdi/tiny-asr-android-lib/1.0.0/build.log` plus the JitPack build API
+  return **HTTP 401 "Repo not found or no token provided"**. No JitPack build ran; no JitPack claim is made.
+- **To finish publication**: make the GitHub repository public (or add a JitPack access token in the
+  JitPack UI), then:
   ```bash
-  git push -u origin main && git push origin 1.0.0
-  curl -sS https://jitpack.io/com/github/abbasnaqdi/tinyasr-android/1.0.0/build.log
-  # then in consumer-test/settings.gradle.kts replace mavenLocal() with maven("https://jitpack.io")
+  curl -sS https://jitpack.io/com/github/abbasnaqdi/tiny-asr-android-lib/1.0.0/build.log
+  # confirm the published coordinate in the JitPack Look Up UI, switch consumer-test/settings.gradle.kts
+  # from mavenLocal() to maven("https://jitpack.io"), then:
   (cd consumer-test && ./gradlew :app:assembleDebug :app:connectedDebugAndroidTest)
   ```
 - **GitHub Actions — not remotely executed** (no remote repo/runner); workflow YAML is committed

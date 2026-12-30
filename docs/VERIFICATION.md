@@ -150,11 +150,12 @@ AAR from `mavenLocal()` and passed its 2 instrumented tests on the emulator.
 
 ## 10. Publication status
 
-Local Maven publication and consumer resolution: verified. GitHub repository
-creation and JitPack build: **blocked** — `GITHUB_TOKEN` returns HTTP 401 (Bad
-credentials), GitHub repo 404, JitPack 401 "Repo not found or no token
-provided"; SSH auth works for existing repositories only. See
-`docs/PUBLISHING.md` §7.
+Local Maven publication and consumer resolution: verified. GitHub push: **done** to
+`git@github.com:abbasnaqdi/tiny-asr-android-lib.git` (`main` + tag `1.0.0`; the repo uses
+Git SHA-256 object format, local history was converted via fast-export/fast-import). JitPack
+build: **blocked** — the GitHub repository is private (unauthenticated GitHub API 404; JitPack
+returns HTTP 401 "Repo not found or no token provided"). Make the repository public (or configure
+a JitPack token) to let JitPack build the committed `jitpack.yml`. See `docs/PUBLISHING.md` §7.
 
 
 ## 11. Distribution artifacts (`./build.sh`, version 1.0.0)
