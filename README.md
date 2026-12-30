@@ -368,7 +368,7 @@ Rust nor NDK).
 - **Pushed**: `github.com/abbasnaqdi/tiny-asr-android-lib` (private, SHA-256 Git repository, `main` + tag `1.0.0`).
 - **Not externally verified**: JitPack resolution (repo currently private → JitPack 401) and GitHub
   Actions remote runs (see `docs/PUBLISHING.md` §7).
-- **Coverage**: see `docs/TESTING.md` — Kotlin library **90.21% line / 72.61% branch**
+- **Coverage**: see `docs/TESTING.md` — Kotlin library **90.21% line / 72.55% branch**
   (unit + instrumented merged, JaCoCo; 82.63% instruction, 82.91% method), sample app
   **86.30% line / 61.38% branch** (86.78% instruction, 86.30% method), Rust wrapper
   **90.70% line / 91.34% function / 88.08% region** (llvm-cov, unit + real-model +
