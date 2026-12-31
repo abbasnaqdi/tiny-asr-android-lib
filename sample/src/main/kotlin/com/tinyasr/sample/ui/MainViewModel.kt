@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.tinyasr.android.RecognitionMode
 import com.tinyasr.android.TinyAsr
+import com.tinyasr.android.TinyTranslate
 import com.tinyasr.android.create
 import com.tinyasr.sample.data.AndroidClipboard
 import com.tinyasr.sample.data.model.ModelRepositoryFactory
@@ -21,6 +22,7 @@ import com.tinyasr.sample.domain.AudioSource
 import com.tinyasr.sample.domain.ClipboardWriter
 import com.tinyasr.sample.domain.ThemeMode
 import com.tinyasr.sample.domain.TinyAsrEngineAdapter
+import com.tinyasr.sample.domain.TinyTranslateEngineAdapter
 import com.tinyasr.sample.presentation.MainActions
 import com.tinyasr.sample.presentation.MainController
 import com.tinyasr.sample.presentation.MainUiState
@@ -54,6 +56,8 @@ class MainViewModel(
         clipboard = AndroidClipboard(app),
         strings = AndroidUiStrings(app, prefs.appLanguage()),
         scope = viewModelScope,
+        translateModelSource = RepositoryModelSource(repository),
+        translatorFactory = { config -> TinyTranslateEngineAdapter(TinyTranslate.create(app, config)) },
     )
 
     val state: StateFlow<MainUiState> = controller.state
@@ -79,6 +83,12 @@ class MainViewModel(
     fun setBeam(value: Int) = controller.setBeam(value)
     fun setThreads(value: Int) = controller.setThreads(value)
     fun setRecognitionMode(value: RecognitionMode) = controller.setRecognitionMode(value)
+    fun setTranslationEnabled(value: Boolean) = controller.setTranslationEnabled(value)
+    fun openTranslateLanguageSheet() = controller.openTranslateLanguageSheet()
+    fun closeTranslateLanguageSheet() = controller.closeTranslateLanguageSheet()
+    fun selectTranslationTarget(language: com.tinyasr.android.Language) = controller.selectTranslationTarget(language)
+    fun copyTranslation() = controller.copyTranslation()
+    fun setKeyboardNumberRow(value: Boolean) = controller.setKeyboardNumberRow(value)
     fun clearModels() = controller.clearModels()
 
     override fun onCleared() {
@@ -115,6 +125,12 @@ fun buildActions(vm: MainViewModel, context: android.content.Context, onToggleTh
         onClearModels = vm::clearModels,
         onEnableKeyboard = onEnableKeyboard,
         onPickKeyboard = onPickKeyboard,
+        onToggleTranslation = vm::setTranslationEnabled,
+        onTranslationTargetClick = vm::openTranslateLanguageSheet,
+        onDismissTranslateLanguageSheet = vm::closeTranslateLanguageSheet,
+        onSelectTranslationTarget = vm::selectTranslationTarget,
+        onCopyTranslation = vm::copyTranslation,
+        onToggleKeyboardNumberRow = vm::setKeyboardNumberRow,
     )
 }
 

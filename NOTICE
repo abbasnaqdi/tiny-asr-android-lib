@@ -16,9 +16,15 @@ Upstream engine and models
 - Silero VAD (https://github.com/snakers4/silero-vad), MIT License. The silero_vad.onnx model is
   distributed in the TinyASR model repository.
 
+- tinytranslate (https://github.com/dkaraush/tinytranslate), revision 7a5531ca12c0712394664dd7dc9f94d888c9a6c5,
+  licensed under the Apache License 2.0. Vendored at native/third_party/tinytranslate/ with its LICENSE;
+  modular model packs (core + per-language vocab/embeddings + encoder/decoder) are distributed in the upstream
+  repository at the same revision under Apache-2.0 and downloaded by the sample app only when needed.
+  Upstream attribution: Tencent Hy-MT3, Qwen3.8, FineWeb, FineWeb2, HPLT, Wikipedia, Aya, OpenAssistant.
+
 Rust dependencies (native wrapper; pinned in native/Cargo.lock)
 --------------------------------------------------------------
-- jni 0.21.1 (Apache-2.0 OR MIT), jni-sys (Apache-2.0 OR MIT), cesu8 (Apache-2.0 OR MIT),
+- jni 0.22.5 (Apache-2.0 OR MIT), jni-sys (Apache-2.0 OR MIT), cesu8 (Apache-2.0 OR MIT),
   combine (MIT), thiserror (MIT OR Apache-2.0), log (MIT OR Apache-2.0), memchr (Unlicense OR MIT),
   syn/quote/proc-macro2 (MIT OR Apache-2.0), unicode-ident ((MIT OR Apache-2.0) AND Unicode-DFS-2016),
   bytes (MIT), cfg-if (MIT OR Apache-2.0), windows-sys/windows-targets (MIT OR Apache-2.0; build-only

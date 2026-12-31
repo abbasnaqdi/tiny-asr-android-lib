@@ -20,6 +20,26 @@ interface AppPreferences {
     /** Persisted voice-keyboard recognition language code ("auto" or a catalog code), null if unset. */
     fun keyboardLanguage(): String?
     fun setKeyboardLanguage(code: String)
+
+    /** Persisted recognition settings (so low-CPU/beam/threads/mode/paragraphing survive restarts/updates). */
+    fun recognitionSettings(): RecognitionSettings = RecognitionSettings()
+    fun setRecognitionSettings(settings: RecognitionSettings) {}
+
+    /** Main-screen optional translation settings. */
+    fun translationEnabled(): Boolean = false
+    fun setTranslationEnabled(enabled: Boolean) {}
+    fun translationTarget(): String = "en"
+    fun setTranslationTarget(code: String) {}
+
+    /** Keyboard translation settings. */
+    fun keyboardTranslateEnabled(): Boolean = false
+    fun setKeyboardTranslateEnabled(enabled: Boolean) {}
+    fun keyboardTranslateTarget(): String? = null
+    fun setKeyboardTranslateTarget(code: String?) {}
+
+    /** Gboard-style top number row (default on). */
+    fun keyboardNumberRow(): Boolean = true
+    fun setKeyboardNumberRow(enabled: Boolean) {}
 }
 
 /** Clipboard boundary (implemented with Android ClipboardManager). */

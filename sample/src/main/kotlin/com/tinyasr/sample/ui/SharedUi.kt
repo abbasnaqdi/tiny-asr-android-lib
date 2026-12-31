@@ -4,9 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,7 +19,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,7 +37,7 @@ internal fun AppIcon(icon: ImageVector, color: Color, modifier: Modifier = Modif
     Icon(icon, contentDescription, modifier = modifier, tint = color)
 }
 
-/** Ghost icon button used in the neo-minimal top bar. */
+/** Gboard-style 48dp circular icon button with generous 24dp icon. */
 @Composable
 internal fun GhostIconButton(
     icon: ImageVector,
@@ -53,15 +50,9 @@ internal fun GhostIconButton(
 ) {
     Box(
         modifier
-            .size(38.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(
-                enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .testTag(tag)
             .semantics {
                 this.contentDescription = contentDescription
@@ -69,7 +60,7 @@ internal fun GhostIconButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, modifier = Modifier.size(19.dp), tint = tint)
+        Icon(icon, null, modifier = Modifier.size(24.dp), tint = tint)
     }
 }
 
@@ -78,7 +69,6 @@ internal fun Hairline(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
 }
 
-/** Minimal text action (no filled pill). */
 @Composable
 internal fun GhostTextButton(
     text: String,
@@ -92,23 +82,17 @@ internal fun GhostTextButton(
     val tint = if (enabled) color else cs.onSurfaceVariant.copy(alpha = 0.4f)
     Box(
         modifier
-            .clip(RoundedCornerShape(6.dp))
-            .clickable(
-                enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .then(if (tag != null) Modifier.semantics { contentDescription = text } else Modifier)
-            .padding(horizontal = 8.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = MaterialTheme.typography.labelMedium, color = tint)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = tint)
     }
 }
 
-/** Minimal solid accent button with modest corner radius (neo-minimal, not a pill). */
+/** Google/Gboard-style filled pill button with a large icon and generous touch target. */
 @Composable
 internal fun AccentButton(
     text: String,
@@ -120,36 +104,30 @@ internal fun AccentButton(
     contentDescription: String? = null,
 ) {
     val cs = MaterialTheme.colorScheme
-    val bg = if (enabled) cs.primary else cs.primary.copy(alpha = 0.4f)
+    val bg = if (enabled) cs.primary else cs.primary.copy(alpha = 0.38f)
     val fg = cs.onPrimary
     Row(
         modifier
-            .height(42.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .height(52.dp)
+            .clip(RoundedCornerShape(26.dp))
             .background(bg)
-            .clickable(
-                enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics {
                 if (contentDescription != null) this.contentDescription = contentDescription
                 role = Role.Button
             }
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, null, modifier = Modifier.size(17.dp), tint = fg)
-            Spacer(Modifier.width(7.dp))
+            Icon(icon, null, modifier = Modifier.size(22.dp), tint = fg)
+            Spacer(Modifier.width(8.dp))
         }
         Text(text, style = MaterialTheme.typography.labelLarge, color = fg, fontWeight = FontWeight.Medium)
     }
 }
 
-/** Minimal outlined/ghost button with hairline border. */
+/** Outlined pill button (Google Material style). */
 @Composable
 internal fun OutlineButton(
     text: String,
@@ -161,35 +139,29 @@ internal fun OutlineButton(
     contentDescription: String? = null,
 ) {
     val cs = MaterialTheme.colorScheme
-    val fg = if (enabled) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.4f)
+    val fg = if (enabled) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.4f)
     Row(
         modifier
-            .height(38.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .border(BorderStroke(1.dp, if (enabled) cs.outline else cs.outlineVariant), RoundedCornerShape(8.dp))
-            .clickable(
-                enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
+            .height(48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .border(BorderStroke(1.dp, if (enabled) cs.outline else cs.outlineVariant), RoundedCornerShape(24.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics {
                 if (contentDescription != null) this.contentDescription = contentDescription
                 role = Role.Button
             }
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, null, modifier = Modifier.size(16.dp), tint = fg)
-            Spacer(Modifier.width(6.dp))
+            Icon(icon, null, modifier = Modifier.size(20.dp), tint = fg)
+            Spacer(Modifier.width(7.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelMedium, color = fg)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = fg, fontWeight = FontWeight.Medium)
     }
 }
 
-/** Minimal custom switch (no Material track/thumb styling). */
+/** Google Material 3 style switch (52x32dp track, 24dp thumb). */
 @Composable
 internal fun NeoSwitch(
     checked: Boolean,
@@ -201,21 +173,21 @@ internal fun NeoSwitch(
     val track = if (checked) cs.primary else cs.outline
     Box(
         modifier
-            .size(width = 42.dp, height = 24.dp)
+            .size(width = 52.dp, height = 32.dp)
             .clip(CircleShape)
             .background(track)
             .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
-            .padding(3.dp),
+            .padding(4.dp),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        Box(Modifier.size(18.dp).clip(CircleShape).background(cs.surfaceContainerLowest))
+        Box(Modifier.size(24.dp).clip(CircleShape).background(if (checked) cs.onPrimary else cs.surfaceContainerLowest))
     }
 }
 
-/** Minimal segmented text tabs (underline/soft-fill instead of Material segmented buttons). */
+/** Clean segmented tabs with Google blue selected state. */
 @Composable
 internal fun NeoSegmented(
-    options: List<Pair<String, String?>>, // label to tag
+    options: List<Pair<String, String?>>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -225,32 +197,26 @@ internal fun NeoSegmented(
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(cs.surfaceVariant.copy(alpha = 0.55f))
-            .padding(3.dp),
+            .clip(RoundedCornerShape(14.dp))
+            .background(cs.surfaceVariant)
+            .padding(4.dp),
     ) {
         options.forEachIndexed { index, (label, tag) ->
             val selected = index == selectedIndex
             Box(
                 Modifier
                     .weight(1f)
-                    .height(32.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(if (selected) cs.surfaceContainerLowest else Color.Transparent)
-                    .clickable(
-                        enabled = enabled,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.Tab,
-                        onClick = { onSelect(index) },
-                    )
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (selected) cs.primaryContainer else Color.Transparent)
+                    .clickable(enabled = enabled, role = Role.Tab) { onSelect(index) }
                     .then(if (tag != null) Modifier.testTag(tag) else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label,
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (selected) cs.primary else if (enabled) cs.onSurfaceVariant else cs.onSurfaceVariant.copy(alpha = 0.4f),
+                    color = if (selected) cs.onPrimaryContainer else if (enabled) cs.onSurfaceVariant else cs.onSurfaceVariant.copy(alpha = 0.4f),
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,
                 )
@@ -263,8 +229,8 @@ internal fun NeoSegmented(
 internal fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
         modifier = modifier,
     )
 }

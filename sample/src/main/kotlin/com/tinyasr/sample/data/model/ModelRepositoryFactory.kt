@@ -2,6 +2,7 @@ package com.tinyasr.sample.data.model
 
 import android.content.Context
 import com.tinyasr.android.loadTinyAsrCatalog
+import com.tinyasr.android.loadTinyTranslateCatalog
 import kotlinx.coroutines.Dispatchers
 import java.io.File
 
@@ -22,6 +23,7 @@ object ModelRepositoryFactory {
             assetOpener = { path -> app.assets.open(path) },
             spaceProvider = { it.usableSpace },
             ioDispatcher = Dispatchers.IO,
+            translateCatalog = loadTinyTranslateCatalog(),
         )
     }
 }

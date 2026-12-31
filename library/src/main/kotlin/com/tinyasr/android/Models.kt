@@ -82,6 +82,8 @@ data class AssetDescriptor(
     val rawBytes: Long,
     val sha256Gz: String,
     val sha256Raw: String,
+    /** Optional download base URL override (e.g. the pinned TinyTranslate GitHub revision). */
+    val downloadBase: String? = null,
 )
 
 class Components(

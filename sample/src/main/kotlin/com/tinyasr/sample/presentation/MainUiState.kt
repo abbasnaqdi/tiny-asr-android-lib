@@ -2,6 +2,7 @@ package com.tinyasr.sample.presentation
 
 import com.tinyasr.android.Language
 import com.tinyasr.android.LanguageInfo
+import com.tinyasr.android.TranslateLanguageInfo
 import com.tinyasr.sample.domain.AppLanguage
 import com.tinyasr.sample.domain.RecognitionSettings
 import com.tinyasr.sample.domain.ThemeMode
@@ -48,6 +49,16 @@ data class MainUiState(
     val themeMode: ThemeMode = ThemeMode.System,
     val appLanguage: AppLanguage = AppLanguage.English,
     val copied: Boolean = false,
+    // Optional on-device translation (TinyTranslate)
+    val translatedText: String = "",
+    val translating: Boolean = false,
+    val translationProgress: Float? = null,
+    val translationEnabled: Boolean = false,
+    val translationTarget: Language = Language.ENGLISH,
+    val translationLanguages: List<TranslateLanguageInfo> = emptyList(),
+    val translateLanguageSheetOpen: Boolean = false,
+    val copiedTranslation: Boolean = false,
+    val keyboardNumberRow: Boolean = true,
 )
 
 class MainActions(
@@ -75,4 +86,10 @@ class MainActions(
     val onClearModels: () -> Unit = {},
     val onEnableKeyboard: () -> Unit = {},
     val onPickKeyboard: () -> Unit = {},
+    val onToggleTranslation: (Boolean) -> Unit = {},
+    val onTranslationTargetClick: () -> Unit = {},
+    val onDismissTranslateLanguageSheet: () -> Unit = {},
+    val onSelectTranslationTarget: (Language) -> Unit = {},
+    val onCopyTranslation: () -> Unit = {},
+    val onToggleKeyboardNumberRow: (Boolean) -> Unit = {},
 )

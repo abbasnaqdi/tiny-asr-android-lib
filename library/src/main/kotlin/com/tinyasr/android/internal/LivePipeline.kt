@@ -496,7 +496,10 @@ internal class LivePipeline(
     companion object {
         const val AUDIO_CHANNEL_CAPACITY = 256
         const val MAX_PREROLL_SAMPLES = 32 * 16_000
-        /** (speech seconds, required confidence), from the official web demo. */
-        val LID_AT = listOf(1f to 0.85f, 2f to 0.75f, 5f to 0.6f, 10f to 0.6f, 20f to 0.6f)
+        /**
+         * (speech seconds, required confidence): earlier, slightly more permissive thresholds than the
+         * upstream web demo so short Persian/English utterances lock quickly; capture-end always detects.
+         */
+        val LID_AT = listOf(0.5f to 0.72f, 1f to 0.65f, 2f to 0.60f, 5f to 0.55f, 10f to 0.55f, 20f to 0.55f)
     }
 }

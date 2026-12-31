@@ -27,6 +27,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.tinyasr.android.TinyAsr
+import com.tinyasr.android.TinyTranslate
 import com.tinyasr.android.create
 import com.tinyasr.sample.MainActivity
 import com.tinyasr.sample.data.AndroidClipboard
@@ -35,6 +36,7 @@ import com.tinyasr.sample.data.model.ModelRepositoryFactory
 import com.tinyasr.sample.data.model.RepositoryModelSource
 import com.tinyasr.sample.data.prefs.AppPrefs
 import com.tinyasr.sample.domain.TinyAsrEngineAdapter
+import com.tinyasr.sample.domain.TinyTranslateEngineAdapter
 import com.tinyasr.sample.domain.ThemeMode
 import com.tinyasr.sample.ui.TinyAsrTheme
 import kotlinx.coroutines.CoroutineScope
@@ -70,7 +72,9 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
         controller = VoiceImeController(
             repository = repository,
             modelSource = RepositoryModelSource(repository),
+            translateModelSource = RepositoryModelSource(repository),
             engineFactory = { config -> TinyAsrEngineAdapter(TinyAsr.create(this, config)) },
+            translatorFactory = { config -> TinyTranslateEngineAdapter(TinyTranslate.create(this, config)) },
             preferences = prefs,
             clipboard = AndroidClipboard(this),
             strings = strings,
@@ -84,6 +88,7 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        controller.refreshPreferences()
         if (lifecycleRegistry.currentState != Lifecycle.State.RESUMED) lifecycleRegistry.currentState = Lifecycle.State.RESUMED
     }
 
@@ -159,6 +164,7 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
                     state = state,
                     languages = controller.catalog.languages,
                     strings = strings,
+                    translateLanguages = controller.translateCatalog?.languages ?: emptyList(),
                     actions = ImePanelActions(
                         onKey = controller::type,
                         onBackspace = controller::backspace,
@@ -170,6 +176,9 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
                         onHide = controller::hide,
                         onOpenApp = controller::openApp,
                         onSelectLanguage = controller::selectLanguage,
+                        onTranslateToggle = controller::toggleTranslate,
+                        onSelectTranslateTarget = controller::setTranslateTarget,
+                        onToggleNumberRow = controller::setNumberRow,
                     ),
                 )
             }

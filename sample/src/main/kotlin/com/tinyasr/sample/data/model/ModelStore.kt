@@ -20,7 +20,15 @@ internal fun atomicMove(from: File, to: File) {
 
 internal data class InstalledMeta(val id: String, val sha256Gz: String, val sha256Raw: String, val revision: String)
 
-internal class ModelStore(val directory: File, private val catalog: TinyAsrCatalog) {
+internal class ModelStore(
+    val directory: File,
+    private val catalog: TinyAsrCatalog,
+    private val extraAssets: Map<String, AssetDescriptor> = emptyMap(),
+    private val extraRevision: String? = null,
+) {
+    private val allAssets: Map<String, AssetDescriptor> = catalog.assets + extraAssets
+    private fun revisionOf(asset: AssetDescriptor): String =
+        if (catalog.assets.containsKey(asset.id)) catalog.upstream.modelRevision else extraRevision ?: catalog.upstream.modelRevision
     val tmpDir: File get() = File(directory, ".tmp")
 
     fun finalFile(asset: AssetDescriptor): File = File(directory, asset.file)
@@ -43,7 +51,7 @@ internal class ModelStore(val directory: File, private val catalog: TinyAsrCatal
         val f = finalFile(asset)
         if (!f.isFile || f.length() != asset.rawBytes) return false
         val m = readMeta(asset) ?: return false
-        return m.id == asset.id && m.sha256Gz == asset.sha256Gz && m.sha256Raw == asset.sha256Raw && m.revision == catalog.upstream.modelRevision
+        return m.id == asset.id && m.sha256Gz == asset.sha256Gz && m.sha256Raw == asset.sha256Raw && m.revision == revisionOf(asset)
     }
 
     fun installed(asset: AssetDescriptor): InstalledModel? =
@@ -51,7 +59,7 @@ internal class ModelStore(val directory: File, private val catalog: TinyAsrCatal
 
     fun writeMeta(asset: AssetDescriptor) {
         directory.mkdirs()
-        val text = "{\"id\":\"${asset.id}\",\"sha256Gz\":\"${asset.sha256Gz}\",\"sha256Raw\":\"${asset.sha256Raw}\",\"revision\":\"${catalog.upstream.modelRevision}\"}\n"
+        val text = "{\"id\":\"${asset.id}\",\"sha256Gz\":\"${asset.sha256Gz}\",\"sha256Raw\":\"${asset.sha256Raw}\",\"revision\":\"${revisionOf(asset)}\"}\n"
         val tmp = File(directory, asset.file + ".meta.tmp")
         tmp.writeText(text, Charsets.UTF_8)
         atomicMove(tmp, metaFile(asset))
@@ -72,10 +80,10 @@ internal class ModelStore(val directory: File, private val catalog: TinyAsrCatal
 
     fun clearAll(): Boolean {
         var any = false
-        for (a in catalog.assets.values) if (delete(a)) any = true
+        for (a in allAssets.values) if (delete(a)) any = true
         if (tmpDir.exists() && tmpDir.deleteRecursively()) any = true
         return any
     }
 
-    fun cacheSizeBytes(): Long = catalog.assets.values.sumOf { installed(it)?.bytes ?: 0L }
+    fun cacheSizeBytes(): Long = allAssets.values.sumOf { installed(it)?.bytes ?: 0L }
 }

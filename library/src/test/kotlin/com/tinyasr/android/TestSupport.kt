@@ -14,6 +14,13 @@ internal class TestSample(val wav: File, val text: String, val json: String)
 internal object TestAssets {
     val dir: File get() = File(System.getProperty("tinyasr.test.assets") ?: (System.getProperty("user.home") + "/.cache/tinyasr-android"))
     val modelsDir: File get() = File(dir, "models")
+    val translateDir: File get() = File(dir, "translate")
+
+    fun requireTranslate(name: String): File {
+        val f = File(translateDir, name)
+        if (!f.isFile) throw AssertionError("Missing translation test asset ${f.path}. Run: python3 tools/fetch_test_assets.py translate fa en")
+        return f
+    }
 
     fun requireModel(file: String): File {
         val f = File(modelsDir, file)

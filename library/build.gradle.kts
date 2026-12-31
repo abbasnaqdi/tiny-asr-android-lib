@@ -10,8 +10,8 @@ jacoco {
 
 val syncCatalogResource by tasks.registering(Copy::class) {
     from(rootProject.file("catalog/tinyasr-catalog.json"))
+    from(rootProject.file("catalog/tinytranslate-catalog.json"))
     into(layout.buildDirectory.dir("generated/tinyasrResources/com/tinyasr/android"))
-    rename { "tinyasr-catalog.json" }
 }
 
 tasks.named("preBuild") {
@@ -80,6 +80,7 @@ val buildHostNative by tasks.registering(Exec::class) {
     inputs.file(File(root, "native/Cargo.toml"))
     inputs.file(File(root, "native/Cargo.lock"))
     inputs.dir(File(root, "native/third_party/tinyasr/src"))
+    inputs.dir(File(root, "native/third_party/tinytranslate/src"))
     outputs.file(File(root, "native/target/release/libtinyasr.so"))
 }
 
@@ -128,11 +129,11 @@ afterEvaluate {
             create<MavenPublication>("release") {
                 groupId = (project.findProperty("GROUP") as String?) ?: "com.github.abbasnaqdi"
                 artifactId = "tinyasr-android"
-                version = (project.findProperty("VERSION_NAME") as String?) ?: "1.3.0"
+                version = (project.findProperty("VERSION_NAME") as String?) ?: "1.4.0"
                 from(components["release"])
                 pom {
                     name.set("tinyasr-android")
-                    description.set("Production-quality on-device multilingual speech recognition for Android powered by TinyASR")
+                    description.set("On-device multilingual speech recognition and optional translation for Android powered by TinyASR and TinyTranslate")
                     url.set("https://github.com/abbasnaqdi/tinyasr-android")
                     licenses {
                         license {

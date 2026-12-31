@@ -8,6 +8,7 @@ test tar.gz so only a few megabytes are transferred per language.
 Usage:
   tools/fetch_test_assets.py models en-ru-uk fa tinylid vad tinypar
   tools/fetch_test_assets.py samples en fa ja zh de ar hi
+  tools/fetch_test_assets.py translate fa en      # TinyTranslate core + packs for both directions
   tools/fetch_test_assets.py smoke                 # models + samples used by default tests
 Options: --dest DIR (default ~/.cache/tinyasr-android), --max-samples N (default 2),
          --max-seconds S (default 10), --range-bytes N (default 6_000_000)
@@ -18,6 +19,8 @@ HF = "https://huggingface.co/datasets/google/fleurs/resolve/main/data/{cfg}/audi
 TSV = "https://huggingface.co/datasets/google/fleurs/resolve/main/data/{cfg}/test.tsv"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CATALOG = os.path.join(ROOT, "catalog", "tinyasr-catalog.json")
+
+TRANSLATE_CATALOG = os.path.join(ROOT, "catalog", "tinytranslate-catalog.json")
 
 FLEURS = {
     "en": "en_us", "fa": "fa_ir", "ja": "ja_jp", "zh": "cmn_hans_cn", "de": "de_de",
@@ -232,9 +235,56 @@ def fetch_samples(dest, langs, max_samples, max_seconds, range_bytes):
     json.dump(manifest, open(manifest_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 
+def fetch_translate(dest, langs):
+    cat = json.load(open(TRANSLATE_CATALOG, encoding="utf-8"))
+    assets = {a["id"]: a for a in cat["assets"]}
+    ids = ["core"]
+    for lang in langs:
+        info = next((l for l in cat["languages"] if l["code"] == lang or lang in l["aliases"]), None)
+        if not info:
+            print(f"unknown translate language {lang}", file=sys.stderr); sys.exit(2)
+        ids.extend([info["code"], info["code"] + "_in", info["code"] + "_out"])
+    outdir = os.path.join(dest, "translate")
+    os.makedirs(outdir, exist_ok=True)
+    for aid in ids:
+        if aid not in assets:
+            print(f"unknown translate asset {aid}", file=sys.stderr); sys.exit(2)
+        a = assets[aid]
+        final = os.path.join(outdir, a["file"])
+        if os.path.exists(final) and os.path.getsize(final) == a["rawSize"] and sha256_file(final) == a["sha256Raw"]:
+            print(f"ok (cached translate) {aid}: {final}")
+            continue
+        url = cat["upstream"]["downloadBase"] + a["downloadFile"]
+        print(f"downloading translate {aid}: {url}")
+        req = urllib.request.Request(url, headers={"User-Agent": "tinyasr-android-fetch"})
+        tmp_gz = final + ".part.gz"
+        h = hashlib.sha256()
+        with urllib.request.urlopen(req, timeout=120) as r, open(tmp_gz, "wb") as f:
+            while True:
+                b = r.read(1 << 20)
+                if not b:
+                    break
+                h.update(b); f.write(b)
+        if h.hexdigest() != a["sha256Gz"]:
+            os.remove(tmp_gz); print(f"SHA mismatch for translate {aid}", file=sys.stderr); sys.exit(1)
+        tmp_raw = final + ".installing"
+        h2 = hashlib.sha256(); n = 0
+        with gzip.open(tmp_gz, "rb") as g, open(tmp_raw, "wb") as f:
+            while True:
+                b = g.read(1 << 20)
+                if not b:
+                    break
+                h2.update(b); f.write(b); n += len(b)
+        os.remove(tmp_gz)
+        if n != a["rawSize"] or h2.hexdigest() != a["sha256Raw"]:
+            os.remove(tmp_raw); print(f"RAW SHA mismatch for translate {aid}", file=sys.stderr); sys.exit(1)
+        os.replace(tmp_raw, final)
+        print(f"installed translate {aid}: {final} ({n} bytes)")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("kind", choices=["models", "samples", "smoke"])
+    ap.add_argument("kind", choices=["models", "samples", "smoke", "translate"])
     ap.add_argument("items", nargs="*")
     ap.add_argument("--dest", default=os.path.expanduser("~/.cache/tinyasr-android"))
     ap.add_argument("--max-samples", type=int, default=2)
@@ -247,6 +297,8 @@ def main():
         fetch_samples(a.dest, ["en", "fa"], a.max_samples, a.max_seconds, a.range_bytes)
     elif a.kind == "models":
         fetch_models(a.dest, a.items or ["en-ru-uk", "fa", "vad", "tinylid", "tinypar"], cat)
+    elif a.kind == "translate":
+        fetch_translate(a.dest, a.items or ["fa", "en"])
     else:
         fetch_samples(a.dest, a.items, a.max_samples, a.max_seconds, a.range_bytes)
 

@@ -59,6 +59,31 @@ def main():
         if sha256_file(gz_path + ".tmp") != tp["sha256Gz"]:
             print("tinypar gz sha mismatch", file=sys.stderr); sys.exit(1)
         os.replace(gz_path + ".tmp", gz_path)
+    # TinyTranslate packs (core + fa/en + inputs/outputs) for library/Android translation tests
+    tcat_path = os.path.join(ROOT, "catalog", "tinytranslate-catalog.json")
+    if os.path.isfile(tcat_path):
+        tcat = json.load(open(tcat_path, encoding="utf-8"))
+        out_tr = os.path.join(a.out, "translate")
+        os.makedirs(out_tr, exist_ok=True)
+        for asset in tcat["assets"]:
+            if asset["id"] not in ("core", "tt_fa", "tt_fa_in", "tt_fa_out", "tt_en", "tt_en_in", "tt_en_out"):
+                continue
+            src = os.path.join(a.cache, "translate", asset["file"])
+            if not os.path.isfile(src):
+                print(f"missing cached translate model {src}; run tools/fetch_test_assets.py translate fa en", file=sys.stderr); sys.exit(1)
+            if sha256_file(src) != asset["sha256Raw"]:
+                print(f"cache raw sha mismatch for translate {asset['id']}", file=sys.stderr); sys.exit(1)
+            for target_dir in (out_tr, out_models):
+                dst_dir = os.path.join(target_dir, asset["file"])
+                if os.path.exists(dst_dir):
+                    os.remove(dst_dir)
+                try:
+                    os.link(src, dst_dir)
+                except OSError:
+                    shutil.copyfile(src, dst_dir)
+            with open(os.path.join(out_models, asset["file"] + ".meta"), "w") as f:
+                json.dump({"id": asset["id"], "sha256Gz": asset["sha256Gz"], "sha256Raw": asset["sha256Raw"],
+                           "revision": tcat["upstream"]["revision"]}, f)
     # samples
     for lang in ["en", "fa"]:
         d = os.path.join(a.out, "samples", lang)

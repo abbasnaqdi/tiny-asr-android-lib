@@ -11,6 +11,14 @@ import com.tinyasr.android.TinyAsrCatalog
 import com.tinyasr.android.TinyAsrConfig
 import com.tinyasr.android.TinyAsrException
 import com.tinyasr.android.TranscribeOptions
+import com.tinyasr.android.TranslateConfig
+import com.tinyasr.android.TranslateFiles
+import com.tinyasr.android.TranslateModelSource
+import com.tinyasr.android.TranslateOptions
+import com.tinyasr.android.TranslatePair
+import com.tinyasr.android.TinyTranslateCatalog
+import com.tinyasr.android.loadTinyTranslateCatalog
+import com.tinyasr.sample.domain.TranslatorEngine
 import com.tinyasr.android.TranscriptionProgress
 import com.tinyasr.android.TranscriptionResult
 import com.tinyasr.sample.domain.AppLanguage
@@ -51,6 +59,7 @@ class MainControllerTest {
 
     private class FakeRepository(cat: TinyAsrCatalog) : ModelRepository {
         override val catalog: TinyAsrCatalog = cat
+        override val translateCatalog: TinyTranslateCatalog? = loadTinyTranslateCatalog()
         override val modelDirectory: File = File("/tmp/fake-models")
         override val progress = MutableStateFlow<DownloadProgress?>(null)
         var installed = listOf("fa", "vad")
@@ -140,12 +149,30 @@ class MainControllerTest {
 
     private class FakePrefs(var theme: ThemeMode = ThemeMode.System, var lang: AppLanguage = AppLanguage.English) : AppPreferences {
         var kbLanguage: String? = null
+        var recognition = RecognitionSettings()
+        var transEnabled = false
+        var transTarget = "en"
+        var kbTranslate = false
+        var kbTranslateTarget: String? = null
+        var kbNumberRow = true
         override fun themeMode(): ThemeMode = theme
         override fun setThemeMode(mode: ThemeMode) { theme = mode }
         override fun appLanguage(): AppLanguage = lang
         override fun setAppLanguage(language: AppLanguage) { lang = language }
         override fun keyboardLanguage(): String? = kbLanguage
         override fun setKeyboardLanguage(code: String) { kbLanguage = code }
+        override fun recognitionSettings(): RecognitionSettings = recognition
+        override fun setRecognitionSettings(settings: RecognitionSettings) { recognition = settings }
+        override fun translationEnabled(): Boolean = transEnabled
+        override fun setTranslationEnabled(enabled: Boolean) { transEnabled = enabled }
+        override fun translationTarget(): String = transTarget
+        override fun setTranslationTarget(code: String) { transTarget = code }
+        override fun keyboardTranslateEnabled(): Boolean = kbTranslate
+        override fun setKeyboardTranslateEnabled(enabled: Boolean) { kbTranslate = enabled }
+        override fun keyboardTranslateTarget(): String? = kbTranslateTarget
+        override fun setKeyboardTranslateTarget(code: String?) { kbTranslateTarget = code }
+        override fun keyboardNumberRow(): Boolean = kbNumberRow
+        override fun setKeyboardNumberRow(enabled: Boolean) { kbNumberRow = enabled }
     }
 
     private class FakeClipboard(var ok: Boolean = true) : ClipboardWriter {
@@ -480,4 +507,259 @@ class MainControllerTest {
         // operations after dispose do not crash
         h.controller.onRecordClick(); advanceUntilIdle()
     }
+    @Test fun recognitionSettingsAreLoadedSavedAndSurviveRecreation() = runTest {
+        val scope = newScope()
+        val prefs = FakePrefs().apply {
+            recognition = RecognitionSettings(paragraphing = false, lowCpu = true, beamWidth = 2, threads = 3, recognitionMode = RecognitionMode.Accurate)
+        }
+        val repo = FakeRepository(com.tinyasr.android.loadTinyAsrCatalog())
+        fun controller(): MainController = MainController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { cfg -> FakeEngine(cfg) },
+            preferences = prefs,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            scope = scope,
+        )
+        val c1 = controller()
+        assertEquals(RecognitionSettings(false, true, 2, 3, RecognitionMode.Accurate), c1.state.value.settings)
+        assertTrue(c1.state.value.settings.lowCpu)
+        c1.setLowCpu(false)
+        c1.setParagraphing(true)
+        c1.setBeam(4)
+        c1.setThreads(2)
+        c1.setRecognitionMode(RecognitionMode.Fast)
+        assertEquals(RecognitionSettings(true, false, 4, 2, RecognitionMode.Fast), prefs.recognition)
+        c1.dispose()
+        val c2 = controller()
+        assertEquals(RecognitionSettings(true, false, 4, 2, RecognitionMode.Fast), c2.state.value.settings)
+        assertEquals(2, c2.state.value.settings.threads)
+        assertFalse(c2.state.value.settings.lowCpu)
+        c2.dispose()
+    }
+
+    private class FakeTranslator(override val catalog: TinyTranslateCatalog) : TranslatorEngine {
+        val pairs = mutableListOf<String>()
+        val calls = mutableListOf<String>()
+        var out = "translated"
+        var error: Throwable? = null
+        var block: (suspend () -> String)? = null
+        var closed = false
+        override var isPrepared = false
+        override var preparedPair: TranslatePair? = null
+        override suspend fun prepare() { isPrepared = true }
+        override suspend fun switchPair(source: Language, target: Language) {
+            pairs.add("${source.code}->${target.code}")
+            preparedPair = catalog.resolvePair(source, target)
+            isPrepared = true
+        }
+        override suspend fun translate(text: String, options: TranslateOptions): String {
+            calls.add("$text|${options.beamWidth}")
+            block?.let { return it() }
+            error?.let { throw it }
+            return out
+        }
+        override suspend fun unload() { isPrepared = false }
+        override fun close() { closed = true }
+    }
+
+    @Test fun translationIsOptionalPersistedTranslatesManualTargetAndErrors() = runTest {
+        val scope = newScope()
+        val repo = FakeRepository(com.tinyasr.android.loadTinyAsrCatalog())
+        val prefs = FakePrefs()
+        val clipboard = FakeClipboard()
+        val engine = FakeEngine(TinyAsrConfig(language = Language.AUTO))
+        val translators = mutableListOf<FakeTranslator>()
+        val configs = mutableListOf<TranslateConfig>()
+        val source = object : TranslateModelSource {
+            override suspend fun resolve(source: Language, target: Language): TranslateFiles? = null
+        }
+        val c = MainController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { engine },
+            preferences = prefs,
+            clipboard = clipboard,
+            strings = FakeStrings(),
+            scope = scope,
+            translateModelSource = source,
+            translatorFactory = { cfg -> configs.add(cfg); FakeTranslator(loadTinyTranslateCatalog()).also { translators.add(it) } },
+        )
+        assertEquals(82, c.state.value.translationLanguages.size)
+        assertEquals(Language.ENGLISH, c.state.value.translationTarget)
+        assertFalse(c.state.value.translationEnabled)
+        assertTrue(c.state.value.keyboardNumberRow)
+        // toggle without transcript only changes setting
+        c.setTranslationEnabled(true)
+        assertTrue(prefs.transEnabled)
+        assertTrue(c.state.value.translationEnabled)
+        assertTrue(translators.isEmpty())
+        c.setTranslationEnabled(true) // no-op
+        // file transcription triggers automatic translation with beam 4
+        engine.transcribeResult = TranscriptionResult("سلام دنیا", emptyList(), emptyList(), faInfo, 2f, 0.9f)
+        c.onFilePicked(AudioSource.LocalFile(File("/tmp/x.wav"))); advanceUntilIdle()
+        val tr = translators.single()
+        assertEquals(1, configs.size)
+        assertEquals(listOf("fa->en"), tr.pairs)
+        assertEquals(listOf("سلام دنیا|4"), tr.calls)
+        assertEquals("translated", c.state.value.translatedText)
+        assertFalse(c.state.value.translating)
+        // copy translation + state reset + failure/blank ignored
+        c.copyTranslation()
+        assertEquals("Transcript" to "translated", clipboard.copied.last())
+        assertTrue(c.state.value.copiedTranslation)
+        advanceTimeBy(2500); advanceUntilIdle()
+        assertFalse(c.state.value.copiedTranslation)
+        clipboard.ok = false; c.copyTranslation(); assertFalse(c.state.value.copiedTranslation)
+        clipboard.ok = true
+        // open/close target sheet, select valid target retranslates existing transcript
+        c.openTranslateLanguageSheet(); assertTrue(c.state.value.translateLanguageSheetOpen)
+        c.closeTranslateLanguageSheet(); assertFalse(c.state.value.translateLanguageSheetOpen)
+        c.selectTranslationTarget(Language.of("de")); advanceUntilIdle()
+        assertEquals("de", prefs.transTarget)
+        assertEquals(Language.GERMAN, c.state.value.translationTarget)
+        assertEquals("fa->de", tr.pairs.last())
+        assertEquals("سلام دنیا|4", tr.calls.last())
+        c.selectTranslationTarget(Language.of("zz")); assertEquals(Language.GERMAN, c.state.value.translationTarget)
+        c.selectTranslationTarget(Language.of("fa-IR")); advanceUntilIdle()
+        assertEquals("fa", prefs.transTarget)
+        // same source/target is rejected with error
+        c.selectLanguage(Language.PERSIAN); advanceUntilIdle()
+        engine.transcribeResult = TranscriptionResult("متن فارسی", emptyList(), emptyList(), faInfo, 1f, null)
+        c.onFilePicked(AudioSource.LocalFile(File("/tmp/x.wav"))); advanceUntilIdle()
+        c.selectTranslationTarget(Language.PERSIAN); advanceUntilIdle()
+        assertTrue(c.state.value.error != null)
+        assertEquals("", c.state.value.translatedText)
+        // live completion with auto language detection translates (fa -> en after target reset)
+        c.selectTranslationTarget(Language.ENGLISH)
+        c.selectLanguage(Language.AUTO); advanceUntilIdle()
+        tr.error = null; tr.out = "live translation"
+        c.onRecordClick(); advanceUntilIdle()
+        engine.session.emit(com.tinyasr.android.AsrEvent.LanguageDetected(faInfo, 0.9f))
+        engine.session.emit(com.tinyasr.android.AsrEvent.Completed(TranscriptionResult("متن زنده", emptyList(), emptyList(), faInfo, 1f, null)))
+        engine.session.finish(); advanceUntilIdle()
+        assertEquals("live translation", c.state.value.translatedText)
+        assertNull(c.state.value.error)
+        // translation error -> error banner and no translated text
+        c.setTranslationEnabled(false)
+        assertFalse(prefs.transEnabled)
+        assertEquals("", c.state.value.translatedText)
+        c.setTranslationEnabled(true)
+        advanceUntilIdle()
+        tr.error = RuntimeException("translate boom")
+        c.onRecordClick(); advanceUntilIdle()
+        engine.session.emit(com.tinyasr.android.AsrEvent.Completed(TranscriptionResult("خطا", emptyList(), emptyList(), faInfo, 1f, null)))
+        engine.session.finish(); advanceUntilIdle()
+        assertEquals("", c.state.value.translatedText)
+        assertTrue(c.state.value.error!!.message.contains("translate boom"))
+        tr.error = null
+        // download progress while translating updates progress fraction
+        tr.block = {
+            repo.progress.value = DownloadProgress("core", 10, 100, 0.25f, com.tinyasr.sample.domain.DownloadPhase.DOWNLOADING)
+            kotlinx.coroutines.awaitCancellation()
+        }
+        c.setTranslationEnabled(false); c.setTranslationEnabled(true)
+        advanceUntilIdle()
+        assertTrue(c.state.value.translating)
+        assertEquals(0.25f, c.state.value.translationProgress)
+        c.clearTranscript(); advanceUntilIdle()
+        assertFalse(c.state.value.translating)
+        assertEquals("", c.state.value.translatedText)
+        // keyboard number row toggle persists
+        c.setKeyboardNumberRow(false)
+        assertFalse(prefs.kbNumberRow)
+        assertFalse(c.state.value.keyboardNumberRow)
+        // clear models closes translator and disposes cleanly
+        c.clearModels(); advanceUntilIdle()
+        assertTrue(tr.closed)
+        assertTrue(c.state.value.translationEnabled)
+        assertEquals(0, c.state.value.cache.installedPacks)
+        c.dispose()
+    }
+
+    @Test fun translationTargetPersistsAndLoadsOnRecreation() = runTest {
+        val scope = newScope()
+        val prefs = FakePrefs().apply { transEnabled = true; transTarget = "fa-IR"; kbNumberRow = false }
+        val repo = FakeRepository(com.tinyasr.android.loadTinyAsrCatalog())
+        val c = MainController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { FakeEngine(it) },
+            preferences = prefs,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            scope = scope,
+            translateModelSource = object : TranslateModelSource { override suspend fun resolve(source: Language, target: Language): TranslateFiles? = null },
+            translatorFactory = { error("unused") },
+        )
+        assertTrue(c.state.value.translationEnabled)
+        assertEquals(Language.PERSIAN, c.state.value.translationTarget)
+        assertFalse(c.state.value.keyboardNumberRow)
+        c.dispose()
+    }
+
+    @Test fun translationUnsupportedSourceFactoryFailureAndDisableWhileTranslating() = runTest {
+        val scope = newScope()
+        val repo = FakeRepository(com.tinyasr.android.loadTinyAsrCatalog())
+        val prefs = FakePrefs().apply { transEnabled = true; transTarget = "en" }
+        val engine = FakeEngine(TinyAsrConfig(language = Language.AUTO))
+        val tr = FakeTranslator(loadTinyTranslateCatalog())
+        val c = MainController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { engine },
+            preferences = prefs,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            scope = scope,
+            translateModelSource = object : TranslateModelSource { override suspend fun resolve(source: Language, target: Language): TranslateFiles? = null },
+            translatorFactory = { tr },
+        )
+        // translation with unsupported source language (not in TinyTranslate catalog)
+        val unknownInfo = LanguageInfo("asrxx", "asrxx", "asrxx", "Latn", "ASR Test", "ASR Test", "fa", true, false, com.tinyasr.android.WordUnits.WORD, "", ".")
+        engine.transcribeResult = TranscriptionResult("hello", emptyList(), emptyList(), unknownInfo, 1f, null)
+        c.onFilePicked(AudioSource.LocalFile(File("/tmp/x.wav"))); advanceUntilIdle()
+        assertNotNull(c.state.value.error)
+        assertEquals("", c.state.value.translatedText)
+        c.dismissError()
+        // valid fa result; disable translation while translation is suspended cancels and clears
+        tr.block = { kotlinx.coroutines.awaitCancellation() }
+        engine.transcribeResult = TranscriptionResult("سلام", emptyList(), emptyList(), faInfo, 1f, null)
+        c.onFilePicked(AudioSource.LocalFile(File("/tmp/x.wav"))); advanceUntilIdle()
+        assertTrue(c.state.value.translating)
+        c.setTranslationEnabled(false); advanceUntilIdle()
+        assertFalse(c.state.value.translating)
+        assertEquals("", c.state.value.translatedText)
+        c.setTranslationEnabled(false) // no-op
+        // enabling again retranslates; target selection while no sheet closes & persists
+        tr.block = null; tr.out = "ok"
+        c.setTranslationEnabled(true); advanceUntilIdle()
+        assertEquals("ok", c.state.value.translatedText)
+        c.openTranslateLanguageSheet(); assertTrue(c.state.value.translateLanguageSheetOpen)
+        c.selectTranslationTarget(Language.ENGLISH); advanceUntilIdle()
+        assertFalse(c.state.value.translateLanguageSheetOpen)
+        // copy translation blank ignored when disabled
+        c.setTranslationEnabled(false)
+        c.copyTranslation(); assertFalse(c.state.value.copiedTranslation)
+        // translator factory failure surfaces error
+        val bad = MainController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { engine },
+            preferences = FakePrefs().apply { transEnabled = true; transTarget = "en" },
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            scope = scope,
+            translateModelSource = object : TranslateModelSource { override suspend fun resolve(source: Language, target: Language): TranslateFiles? = null },
+            translatorFactory = { error("no translator") },
+        )
+        engine.transcribeResult = TranscriptionResult("سلام", emptyList(), emptyList(), faInfo, 1f, null)
+        bad.onFilePicked(AudioSource.LocalFile(File("/tmp/x.wav"))); advanceUntilIdle()
+        assertTrue(bad.state.value.error!!.message.contains("no translator"))
+        bad.clearTranscript()
+        assertFalse(bad.state.value.translating)
+        c.dispose(); bad.dispose()
+    }
+
 }

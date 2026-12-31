@@ -29,7 +29,8 @@ class AndroidUiStrings(context: Context, language: AppLanguage) : UiStrings {
             "vad" -> str(R.string.asset_vad)
             "tinylid" -> str(R.string.asset_tinylid)
             "tinypar" -> str(R.string.asset_tinypar)
-            else -> str(R.string.asset_language)
+            "core" -> str(R.string.ime_asset_translation)
+            else -> if (assetId.startsWith("tt_") || assetId.endsWith("_in") || assetId.endsWith("_out")) str(R.string.ime_asset_translation) else str(R.string.asset_language)
         }
         return ctx.getString(R.string.downloading_progress, name, Transcript.formatBytes(downloadedBytes), Transcript.formatBytes(totalBytes))
     }

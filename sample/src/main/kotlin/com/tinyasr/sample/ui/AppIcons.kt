@@ -222,4 +222,19 @@ internal object AppIcons {
         }
     }
 
+
+    fun translate(color: Color): ImageVector = strokeIcon("Translate") {
+        line(color, 1.8f) {
+            moveTo(4f, 15.5f); lineTo(7.2f, 7.5f); lineTo(10.4f, 15.5f)
+            moveTo(5.3f, 12.8f); lineTo(9.1f, 12.8f)
+            moveTo(13.5f, 5.5f); lineTo(20f, 5.5f)
+            moveTo(16.8f, 3.8f); lineTo(16.8f, 7.2f)
+            moveTo(13.2f, 8.6f); lineTo(20.3f, 8.6f)
+            moveTo(15.2f, 8.6f)
+            curveTo(15.1f, 12.5f, 13.6f, 15.2f, 11.5f, 17f)
+            moveTo(15.8f, 10.8f)
+            curveTo(17f, 13.2f, 18.4f, 15f, 20.5f, 16.6f)
+        }
+    }
+
 }

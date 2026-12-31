@@ -1,12 +1,8 @@
 package com.tinyasr.sample.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,16 +10,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -53,25 +45,17 @@ import com.tinyasr.sample.presentation.MainUiState
 
 private data class SettingNote(val titleRes: Int, val bodyRes: Int)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
     val cs = MaterialTheme.colorScheme
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var note by remember { mutableStateOf<SettingNote?>(null) }
     val settings = state.settings
-    ModalBottomSheet(
-        onDismissRequest = actions.onDismissSettings,
-        sheetState = sheetState,
-        containerColor = cs.background,
-        contentColor = cs.onSurface,
-        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-        dragHandle = { BottomSheetDefaults.DragHandle(width = 34.dp, height = 3.dp, color = cs.outlineVariant) },
-    ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+    val targetInfo = state.translationLanguages.firstOrNull { it.code == state.translationTarget.code }
+    val targetLabel = targetInfo?.nativeName ?: state.translationTarget.code.uppercase()
+    FastSheet(heightFraction = 0.92f, onDismiss = actions.onDismissSettings) {
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(8.dp))
-            Hairline()
+            Spacer(Modifier.height(6.dp))
 
             // Appearance
             SectionHeader(stringResource(R.string.section_appearance), Modifier.padding(top = 14.dp, bottom = 4.dp))
@@ -161,6 +145,41 @@ internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
             )
             Hairline()
 
+            // Optional translation
+            SectionHeader(stringResource(R.string.section_translation), Modifier.padding(top = 14.dp, bottom = 4.dp))
+            SwitchRow(
+                title = stringResource(R.string.translation_enable_title),
+                summary = stringResource(R.string.translation_enable_summary),
+                checked = state.translationEnabled,
+                onChange = actions.onToggleTranslation,
+                switchTag = "switch_translation",
+                infoTag = "info_translation",
+                onInfo = { note = SettingNote(R.string.translation_enable_title, R.string.translation_info) },
+            )
+            Hairline()
+            SettingRow(
+                title = stringResource(R.string.translation_target_title),
+                summary = stringResource(R.string.translation_target_summary),
+                infoTag = "info_translation_target",
+                onInfo = { note = SettingNote(R.string.translation_target_title, R.string.translation_info) },
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(cs.surfaceVariant)
+                        .clickable(enabled = state.translationLanguages.isNotEmpty(), role = Role.Button, onClick = actions.onTranslationTargetClick)
+                        .testTag("translation_target_row")
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(targetLabel, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface, modifier = Modifier.weight(1f))
+                    AppIcon(AppIcons.chevronDown(cs.onSurfaceVariant), cs.onSurfaceVariant, Modifier.size(20.dp))
+                }
+            }
+            Hairline()
+
             // App language
             SectionHeader(stringResource(R.string.section_app_language), Modifier.padding(top = 14.dp, bottom = 4.dp))
             SettingRow(
@@ -183,16 +202,26 @@ internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
 
             // Voice keyboard
             SectionHeader(stringResource(R.string.section_keyboard), Modifier.padding(top = 14.dp, bottom = 4.dp))
+            SwitchRow(
+                title = stringResource(R.string.keyboard_number_row_title),
+                summary = stringResource(R.string.keyboard_number_row_summary),
+                checked = state.keyboardNumberRow,
+                onChange = actions.onToggleKeyboardNumberRow,
+                switchTag = "switch_keyboard_number_row",
+                infoTag = "info_keyboard_number_row",
+                onInfo = { note = SettingNote(R.string.keyboard_number_row_title, R.string.keyboard_number_row_info) },
+            )
+            Hairline()
             SettingRow(
                 title = stringResource(R.string.keyboard_title),
                 summary = stringResource(R.string.keyboard_summary),
                 infoTag = "info_keyboard",
                 onInfo = { note = SettingNote(R.string.keyboard_title, R.string.keyboard_info) },
             ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlineButton(
                         text = stringResource(R.string.enable_keyboard),
-                        icon = AppIcons.keyboard(cs.onSurface),
+                        icon = AppIcons.keyboard(cs.primary),
                         onClick = actions.onEnableKeyboard,
                         modifier = Modifier.testTag("enable_keyboard"),
                     )
@@ -244,16 +273,15 @@ internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(cs.surfaceContainerLowest)
-                    .border(BorderStroke(1.dp, cs.outlineVariant), RoundedCornerShape(12.dp))
-                    .padding(20.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(cs.surface)
+                    .padding(22.dp)
                     .testTag("setting_info_dialog"),
             ) {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                 Spacer(Modifier.height(10.dp))
                 Text(body, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.testTag("setting_info_text"))
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     GhostTextButton(
                         text = stringResource(R.string.got_it),
@@ -286,7 +314,7 @@ private fun SettingRow(
                 contentDescription = "$infoDesc: $title",
                 onClick = onInfo,
                 tag = infoTag,
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(38.dp),
             )
         }
         Text(summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
@@ -316,7 +344,7 @@ private fun SwitchRow(
                 contentDescription = "$infoDesc: $title",
                 onClick = onInfo,
                 tag = infoTag,
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(38.dp),
             )
             NeoSwitch(checked = checked, onCheckedChange = onChange, modifier = Modifier.testTag(switchTag))
         }
@@ -350,32 +378,32 @@ private fun StepperRow(
                 contentDescription = "$infoDesc: $title",
                 onClick = onInfo,
                 tag = infoTag,
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(38.dp),
             )
             GhostIconButton(
                 icon = AppIcons.minus(if (canMinus) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.35f)),
-                tint = if (canMinus) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.35f),
+                tint = if (canMinus) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.35f),
                 contentDescription = decDesc,
                 onClick = onMinus,
                 tag = "${tag}_minus",
                 enabled = canMinus,
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(40.dp),
             )
             Text(
                 valueText,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelLarge,
                 color = cs.onSurface,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.widthIn(min = 58.dp).testTag("${tag}_value"),
             )
             GhostIconButton(
                 icon = AppIcons.plus(if (canPlus) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.35f)),
-                tint = if (canPlus) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.35f),
+                tint = if (canPlus) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.35f),
                 contentDescription = incDesc,
                 onClick = onPlus,
                 tag = "${tag}_plus",
                 enabled = canPlus,
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(40.dp),
             )
         }
         Text(summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, end = 8.dp))

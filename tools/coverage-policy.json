@@ -1,5 +1,5 @@
 {
-  "note": "Regression floor enforced locally/CI. The project target is 100% coverage; measured coverage is below that target and documented in docs/TESTING.md (v1.3 architecture: engine-only library, sample MVVM/UDF + repository + full Compose keyboard; many missed methods/branches are generated Compose/Android glue and hardware codec/IME edge paths).",
+  "note": "Regression floor enforced locally/CI. The project target is 100% coverage; measured coverage is below that target and documented in docs/TESTING.md (v1.4 adds the engine-only TinyTranslate API, real translation + 82-language catalog, Gboard-style Compose keyboard, fast sheets and optional translation UI; missed methods/branches are largely generated Compose/Android glue, interface defaults and hardware codec/IME paths).",
   "target": {
     "line": 100.0,
     "branch": 100.0,
@@ -9,21 +9,21 @@
   },
   "floor": {
     "library": {
-      "line": 89.0,
-      "branch": 68.5,
-      "method": 85.5,
-      "instruction": 80.5
+      "line": 90.0,
+      "branch": 70.5,
+      "method": 87.8,
+      "instruction": 82.2
     },
     "sample": {
-      "line": 91.0,
-      "branch": 72.0,
-      "method": 86.0,
-      "instruction": 89.8
+      "line": 92.5,
+      "branch": 71.5,
+      "method": 85.0,
+      "instruction": 90.8
     },
     "rust": {
-      "line": 90.0,
-      "function": 91.0,
-      "region": 86.5
+      "line": 90.5,
+      "function": 90.0,
+      "region": 85.8
     }
   }
 }

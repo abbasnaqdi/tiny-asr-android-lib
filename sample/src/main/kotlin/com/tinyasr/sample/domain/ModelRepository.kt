@@ -4,6 +4,8 @@ import com.tinyasr.android.Language
 import com.tinyasr.android.LanguageInfo
 import com.tinyasr.android.ModelPack
 import com.tinyasr.android.TinyAsrCatalog
+import com.tinyasr.android.TinyTranslateCatalog
+import com.tinyasr.android.TranslateFiles
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.io.InputStream
@@ -92,4 +94,13 @@ interface ModelRepository {
     fun delete(assetId: String): Boolean
     fun deletePack(packId: String): Boolean
     fun clearAll(): Boolean
+
+    /** Optional app-owned TinyTranslate catalog; null when translation isn't configured. */
+    val translateCatalog: TinyTranslateCatalog? get() = null
+    /** True when all five packs for the directed pair are installed locally. */
+    fun translatePairInstalled(source: Language, target: Language): Boolean = false
+    /** Total compressed download size for the directed pair (0 if unavailable). */
+    fun translatePairBytes(source: Language, target: Language): Long = 0L
+    /** Downloads/verifies/installs the five packs and returns local files for the library engine. */
+    suspend fun translateFiles(source: Language, target: Language): TranslateFiles? = null
 }

@@ -178,7 +178,12 @@ version = "1.0.0"
 dependencies = [
  "jni",
  "tinyasr",
+ "tinytranslate",
 ]
+
+[[package]]
+name = "tinytranslate"
+version = "0.2.0"
 
 [[package]]
 name = "unicode-ident"

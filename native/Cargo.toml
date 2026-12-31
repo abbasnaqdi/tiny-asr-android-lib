@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 tinyasr_engine = { package = "tinyasr", path = "third_party/tinyasr" }
+tinytranslate_engine = { package = "tinytranslate", path = "third_party/tinytranslate" }
 jni = "0.22.5"
 
 [profile.release]

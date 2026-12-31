@@ -1,6 +1,8 @@
 # Public API Reference (`com.tinyasr.android`)
 
-Everything else is `internal`. The library wraps the TinyASR engine; **the app supplies local model files** through `ModelSource` (no downloads/storage in the library).
+Everything else is `internal`. The library wraps the TinyASR speech engine and the optional TinyTranslate
+translation engine; **the app supplies local model files** through `ModelSource`/`TranslateModelSource` (no
+downloads/storage/network in the library).
 
 ## Entry point and configuration
 
@@ -93,11 +95,86 @@ Extensions:
 - `TinyAsr.create(context, language, modelSource)`
 - `loadTinyAsrCatalog()` and `Language.catalog()` (static metadata)
 
+## Optional translation (`TinyTranslate`, TinyTranslate engine)
+
+Translation is an optional companion to `TinyAsr` in the same AAR/native library. It is engine-only: the app
+downloads/unzips/verifies/stores five `.ttpack` files per directed pair (`core`, `source`, `sourceInput`,
+`target`, `targetOutput`) and returns them as local `File`s.
+
+```kotlin
+val translator = TinyTranslate.create(
+    context,
+    TranslateConfig(
+        sourceLanguage = Language.PERSIAN,
+        targetLanguage = Language.ENGLISH,       // any of the 82 TinyTranslate catalog languages
+        modelSource = myTranslateSource,         // app-owned local files/downloads
+        // models = TranslateFiles(...)          // optional direct files for the initial pair
+        threads = Threading.Auto,                // or Threading.Fixed(n)
+    ),
+)
+translator.prepare()                             // or let translate() load lazily
+val text = translator.translate("سلام دنیا")     // beam 4 default (highest quality)
+val fast = translator.translate("سلام دنیا", TranslateOptions(beamWidth = 1))
+translator.switchPair(Language.ENGLISH, Language.PERSIAN)
+translator.unload()                              // free native translator, keep engine open
+translator.close()
+```
+
+Boundaries and types:
+
+```kotlin
+data class TranslateFiles(
+    val core: File, val source: File, val sourceInput: File,
+    val target: File, val targetOutput: File,
+)
+interface TranslateModelSource {
+    suspend fun resolve(source: Language, target: Language): TranslateFiles?
+}
+data class TranslateOptions(
+    val beamWidth: Int = 4,          // 0/default 4, 1 greedy fastest, 2..8 beam
+    val isHtml: Boolean = false,     // preserve/mask supported HTML tags for rich text hosts
+    val ctrlMask: Int = 0,           // TinyTranslate control bits (gender/formality/plural/variant)
+    val lengthPenalty: Float = 0.6f,
+    val maxTokensPerChunk: Int = 0,  // 0 = automatic
+)
+data class TranslateConfig(
+    val sourceLanguage: Language = Language.ENGLISH,
+    val targetLanguage: Language = Language.PERSIAN,
+    val modelSource: TranslateModelSource? = null,
+    val models: TranslateFiles? = null,
+    val threads: Threading = Threading.Auto,
+)
+interface TinyTranslate : Closeable {
+    val catalog: TinyTranslateCatalog   // 82 languages / 247 assets / pinned revision + checksums
+    val config: TranslateConfig
+    val isPrepared: Boolean
+    val preparedPair: TranslatePair?
+    val currentSource: Language
+    val currentTarget: Language
+    suspend fun prepare()
+    suspend fun switchPair(source: Language, target: Language)
+    suspend fun unload()
+    suspend fun translate(text: String, options: TranslateOptions = TranslateOptions()): String
+    override fun close()
+}
+```
+
+Catalog types: `TinyTranslateCatalog(upstream, core, languages: List<TranslateLanguageInfo>, assets: Map<String, AssetDescriptor>)`,
+`TranslateLanguageInfo(code, aliases, bcp47, displayName, nativeName)`, `TranslatePair(source, target)`.
+Asset ids are namespaced (`core`, `tt_<code>`, `tt_<code>_in`, `tt_<code>_out`) so they never collide with ASR
+pack ids; `catalog.asset("fa")` also resolves aliases, `catalog.resolvePair(src, tgt)` returns null for
+unsupported/equal pairs, and `catalog.assetsFor(src, tgt)` returns the five required `AssetDescriptor`s.
+`loadTinyTranslateCatalog()` loads the embedded static catalog; `TranslateFiles` validation/missing paths
+produce `TinyAsrException.ModelMissing`, malformed packs `ModelIncompatible`, option/language errors
+`InvalidInput`/`UnsupportedLanguage`, closed engines `EngineClosed`, inference failures `Inference`.
+Blank input returns `""` without loading models. Default beam is **4** (TinyTranslate's best-quality batched
+beam); set `beamWidth = 1` for fastest greedy decoding.
+
 ## Results and catalog metadata
 
 - `TranscriptionResult(text, words, segments, language: LanguageInfo, durationSeconds, detectedLanguageConfidence?)`
 - `Language`: extensible `@JvmInline value class` with `AUTO`, `ENGLISH`, `PERSIAN`, … and `Language.of(code)`.
-- Catalog types (`TinyAsrCatalog`, `ModelPack`, `LanguageInfo`, `ComponentAsset`, `LidCatalogInfo`) describe the verified 38 packs / 94 language codes / 73 base languages. These are static metadata; downloading is documented in `docs/MODELS.md`.
+- Catalog types (`TinyAsrCatalog`, `ModelPack`, `LanguageInfo`, `ComponentAsset`, `LidCatalogInfo`) describe the verified 38 packs / 94 language codes / 73 base languages. `TinyTranslateCatalog` describes 82 translation languages / 247 assets (core + 3 per language) pinned to TinyTranslate `7a5531c`. These are static metadata; downloading is documented in `docs/MODELS.md`.
 
 ## Errors
 
@@ -107,5 +184,11 @@ Model download/storage errors live in the app (`ModelRepositoryException`: `Inva
 
 ## Sample app API wiring
 
-The sample implements `ModelSource` via `RepositoryModelSource(DefaultModelRepository)` and maps UI settings in `domain/RecognitionSettings`:
-`Fast → beam 1 + low CPU`, `Balanced → engine default 4`, `Accurate → beam 8`, explicit beam overrides; `paragraphing` → `TranscribeOptions`; `threads` → `TinyAsrConfig` (rebuilt lazily). See `docs/ARCHITECTURE.md`.
+The sample implements `ModelSource` and `TranslateModelSource` via `RepositoryModelSource(DefaultModelRepository)` and
+maps UI settings in `domain/RecognitionSettings`:
+`Fast → beam 1 + low CPU`, `Balanced → engine default 4`, `Accurate → beam 8`, explicit beam overrides; `paragraphing` → `TranscribeOptions`; `threads` → `TinyAsrConfig` (rebuilt lazily).
+Optional translation settings (`translationEnabled`, target language) are persisted; `MainController` translates
+finished file/live transcripts with beam 4 and retranslates when enabling/changing target. The keyboard has its own
+persisted translate toggle/target (Auto = opposite of the Effective source: fa↔en, otherwise English unless source
+is English), translates the completed utterance into the focused field via `InputConnection`, and falls back to the
+source transcript on error. See `docs/ARCHITECTURE.md`.

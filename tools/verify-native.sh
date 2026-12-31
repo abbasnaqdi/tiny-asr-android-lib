@@ -9,7 +9,7 @@ NDK_VERSION="${NDK_VERSION:-28.2.13676358}"
 READELF="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
 NM="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
 JNI_DIR="$ROOT/library/src/main/jniLibs"
-EXPECTED_SYMBOLS="$(grep -o 'Java_com_tinyasr_android_internal_JniNativeBridge_[A-Za-z0-9_]*' "$ROOT/native/src/jni_api.rs" | sort -u)"
+EXPECTED_SYMBOLS="$( { grep -o 'Java_com_tinyasr_android_internal_JniNativeBridge_[A-Za-z0-9_]*' "$ROOT/native/src/jni_api.rs"; grep -o 'Java_com_tinyasr_android_internal_JniTranslateBridge_[A-Za-z0-9_]*' "$ROOT/native/src/translate_jni.rs"; } | sort -u)"
 fail=0
 check_abi() {
   local abi="$1" machine_re="$2" file="$JNI_DIR/$1/libtinyasr.so"

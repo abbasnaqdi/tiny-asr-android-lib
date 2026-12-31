@@ -114,7 +114,7 @@ private fun MainApp(vm: MainViewModel) {
         onToggleTheme = vm::toggleTheme,
         onOpenFile = { filePicker.launch(arrayOf("audio/*")) },
         onRecord = onRecordClick,
-        onShare = { shareTranscript(context, state.transcript.display) },
+        onShare = { shareTranscript(context, state.translatedText.ifBlank { state.transcript.display }) },
         onAppLanguage = { lang: AppLanguage -> vm.setAppLanguage(lang) },
         onEnableKeyboard = { enableKeyboardSettings(context) },
         onPickKeyboard = { pickKeyboard(context) },

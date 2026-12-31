@@ -6,14 +6,21 @@ import com.tinyasr.android.ListeningOptions
 import com.tinyasr.android.ListeningSession
 import com.tinyasr.android.ModelSource
 import com.tinyasr.android.PrepareProgress
-import com.tinyasr.android.TinyAsrCatalog
 import com.tinyasr.android.RecognitionMode
+import com.tinyasr.android.TinyAsrCatalog
 import com.tinyasr.android.TinyAsrConfig
+import com.tinyasr.android.TinyAsrException
+import com.tinyasr.android.TinyTranslateCatalog
+import com.tinyasr.android.TranslateConfig
+import com.tinyasr.android.TranslateModelSource
+import com.tinyasr.android.TranslateOptions
+import com.tinyasr.android.Threading
 import com.tinyasr.sample.domain.AppPreferences
 import com.tinyasr.sample.domain.AsrEngine
 import com.tinyasr.sample.domain.ClipboardWriter
 import com.tinyasr.sample.domain.ModelRepository
 import com.tinyasr.sample.domain.Transcript
+import com.tinyasr.sample.domain.TranslatorEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -41,6 +48,7 @@ interface ImeStrings {
     fun statusIdle(): String
     fun statusListening(): String
     fun statusPreparing(): String
+    fun statusTranslating(): String
     fun statusDownloading(assetId: String, downloaded: Long, total: Long): String
     fun statusPermission(): String
     fun statusError(message: String): String
@@ -62,34 +70,71 @@ interface ImeStrings {
     fun searchLanguages(): String
     fun automaticTitle(): String
     fun shift(): String
+    fun capsLock(): String
     fun letters(): String
     fun symbols(): String
     fun switchLayout(): String
     fun languageButtonLabel(): String
     fun numbersKey(): String
+    fun translate(): String
+    fun translateSpeechDesc(): String
+    fun translateOnDesc(): String
+    fun translateOffDesc(): String
+    fun translateTargetTitle(): String
+    fun translateAutoTarget(): String
+    fun translateTargetButtonLabel(): String
+    fun options(): String
+    fun numberRow(): String
+    fun keyboardOptionsTitle(): String
+    fun layoutEnglish(): String
+    fun layoutPersian(): String
 }
 
 data class VoiceImeState(
     val listening: Boolean = false,
     val preparing: Boolean = false,
+    val translating: Boolean = false,
     val status: String = "",
+    val statusIsError: Boolean = false,
     val transcript: String = "",
     val copied: Boolean = false,
     val language: Language = Language.AUTO,
+    val detectedLanguage: Language? = null,
     val permissionNeeded: Boolean = false,
+    val translateEnabled: Boolean = false,
+    /** Explicit target language code persisted by the user, or null for automatic (opposite of source). */
+    val translateTarget: Language? = null,
+    /** Effective translation target for the current source language (null if unknown). */
+    val resolvedTarget: Language? = null,
+    val numberRow: Boolean = true,
+    val translationAvailable: Boolean = false,
 )
+
+/** Pure target resolution: explicit target wins; otherwise fa<->en, else English unless source is English. */
+internal fun resolveImeTranslateTarget(source: Language?, configured: Language?): Language? {
+    if (configured != null) return configured
+    if (source == null || source == Language.AUTO) return null
+    return when (source.code) {
+        Language.PERSIAN.code -> Language.ENGLISH
+        Language.ENGLISH.code -> Language.PERSIAN
+        else -> Language.ENGLISH
+    }
+}
 
 /**
  * Voice-typing keyboard controller (MVVM/UDF, pure Kotlin).
  *
- * Performance notes: no Compose, one reusable [AsrEngine] kept warm between sessions, Fast preset
- * (greedy beam 1 + low-CPU live decoding), paragraphing off, event-driven text updates only, and no
- * work on key presses beyond delegating to [ImeInput].
+ * One warm ASR engine (Fast preset) and one lazy warm translator engine are kept between sessions.
+ * Dictation composes text into the focused field; when translation is enabled, completed speech is
+ * translated (beam 4 default high accuracy) and replaces the composing span. Manual keys, space,
+ * enter and backspace cancel active dictation so editing always works.
  */
 class VoiceImeController(
     private val repository: ModelRepository,
     private val modelSource: ModelSource,
+    private val translateModelSource: TranslateModelSource,
     private val engineFactory: (TinyAsrConfig) -> AsrEngine,
+    private val translatorFactory: (TranslateConfig) -> TranslatorEngine,
     private val preferences: AppPreferences,
     private val clipboard: ClipboardWriter,
     private val strings: ImeStrings,
@@ -98,14 +143,29 @@ class VoiceImeController(
     private val hasMicPermission: () -> Boolean,
 ) {
     val catalog: TinyAsrCatalog get() = repository.catalog
+    val translateCatalog: TinyTranslateCatalog? get() = repository.translateCatalog
     private val initialLanguage: Language = preferences.keyboardLanguage()
         ?.let { code -> if (code == "auto") Language.AUTO else Language.of(code) }
         ?.takeIf { it == Language.AUTO || repository.catalog.findLanguage(it.code) != null }
         ?: Language.AUTO
-    private val _state = MutableStateFlow(VoiceImeState(status = strings.statusIdle(), language = initialLanguage))
+    private val initialTranslateTarget: Language? = preferences.keyboardTranslateTarget()
+        ?.takeIf { it.isNotBlank() }
+        ?.let { code -> translateCatalog?.language(code)?.let { Language.of(it.code) } }
+    private val _state = MutableStateFlow(
+        VoiceImeState(
+            status = strings.statusIdle(),
+            language = initialLanguage,
+            translateEnabled = preferences.keyboardTranslateEnabled(),
+            translateTarget = initialTranslateTarget,
+            resolvedTarget = resolveImeTranslateTarget(initialLanguage, initialTranslateTarget),
+            numberRow = preferences.keyboardNumberRow(),
+            translationAvailable = translateCatalog != null,
+        )
+    )
     val state: StateFlow<VoiceImeState> = _state.asStateFlow()
 
     private var engine: AsrEngine? = null
+    private var translator: TranslatorEngine? = null
     private var live: ListeningSession? = null
     private var liveJob: Job? = null
     private var startJob: Job? = null
@@ -117,12 +177,20 @@ class VoiceImeController(
     init {
         scope.launch {
             repository.progress.collect { p ->
-                if (p != null && (_state.value.preparing || _state.value.listening)) {
-                    _state.update { it.copy(status = strings.statusDownloading(p.assetId, p.bytesDownloaded, p.totalBytes)) }
+                if (p != null && (_state.value.preparing || _state.value.listening || _state.value.translating)) {
+                    _state.update { it.copy(status = strings.statusDownloading(p.assetId, p.bytesDownloaded, p.totalBytes), statusIsError = false) }
                 }
             }
         }
     }
+
+    private fun effectiveSource(s: VoiceImeState = _state.value): Language? {
+        val l = s.language
+        return if (l == Language.AUTO) s.detectedLanguage else l
+    }
+
+    private fun withResolvedTarget(s: VoiceImeState): VoiceImeState =
+        s.copy(resolvedTarget = resolveImeTranslateTarget(effectiveSource(s), s.translateTarget))
 
     private fun ensureEngine(language: Language): AsrEngine {
         var eng = engine
@@ -131,12 +199,11 @@ class VoiceImeController(
                 TinyAsrConfig(
                     language = language,
                     modelSource = modelSource,
-                    // Performance: greedy full-context beam + low-CPU live re-decoding, no paragraph model.
                     recognitionMode = RecognitionMode.Fast,
                     paragraphing = false,
                     beamWidth = 0,
                     lowCpuMode = false,
-                    threads = com.tinyasr.android.Threading.Auto,
+                    threads = Threading.Auto,
                 )
             )
             engine = eng
@@ -151,33 +218,37 @@ class VoiceImeController(
         if (!eng.isPrepared) {
             eng.prepare { p -> onPrepareProgress(p) }
         }
-        if (!eng.isPrepared) throw com.tinyasr.android.TinyAsrException.ModelMissing(language.code)
+        if (!eng.isPrepared) throw TinyAsrException.ModelMissing(language.code)
     }
 
     private fun onPrepareProgress(p: PrepareProgress) {
         when (p) {
-            is PrepareProgress.Loading -> _state.update { it.copy(preparing = true, status = strings.statusPreparing()) }
-            is PrepareProgress.Ready -> _state.update { it.copy(preparing = true, status = strings.statusPreparing()) }
+            is PrepareProgress.Loading -> _state.update { it.copy(preparing = true, status = strings.statusPreparing(), statusIsError = false) }
+            is PrepareProgress.Ready -> _state.update { it.copy(preparing = true, status = strings.statusPreparing(), statusIsError = false) }
         }
     }
 
     fun onMicClick() {
-        if (_state.value.listening) stop(commit = true)
-        else if (_state.value.preparing) {
-            startJob?.cancel()
-            startJob = null
-            _state.update { it.copy(preparing = false, status = strings.statusIdle()) }
-        } else start()
+        when {
+            _state.value.listening -> stop(commit = true)
+            _state.value.preparing -> {
+                startJob?.cancel()
+                startJob = null
+                _state.update { it.copy(preparing = false, status = strings.statusIdle(), statusIsError = false) }
+            }
+            _state.value.translating -> cancelTranslation()
+            else -> start()
+        }
     }
 
     private fun start() {
-        if (disposed || _state.value.listening || _state.value.preparing) return
+        if (disposed || _state.value.listening || _state.value.preparing || _state.value.translating) return
         if (!hasMicPermission()) {
-            _state.update { it.copy(permissionNeeded = true, status = strings.statusPermission()) }
+            _state.update { it.copy(permissionNeeded = true, status = strings.statusPermission(), statusIsError = false) }
             return
         }
         val language = _state.value.language
-        _state.update { it.copy(preparing = true, permissionNeeded = false, status = strings.statusPreparing(), copied = false) }
+        _state.update { it.copy(preparing = true, permissionNeeded = false, status = strings.statusPreparing(), copied = false, statusIsError = false, detectedLanguage = if (language == Language.AUTO) null else it.detectedLanguage) }
         startJob = scope.launch {
             try {
                 val eng = ensureEngine(language)
@@ -188,15 +259,37 @@ class VoiceImeController(
                 committed = ""
                 partial = ""
                 input.setComposing("")
-                _state.update { it.copy(preparing = false, listening = true, transcript = "", copied = false, status = strings.statusListening()) }
+                _state.update { withResolvedTarget(it.copy(preparing = false, listening = true, transcript = "", copied = false, status = strings.statusListening(), statusIsError = false)) }
                 liveJob?.cancel()
                 liveJob = scope.launch { collect(session) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                _state.update { it.copy(preparing = false, listening = false, status = strings.statusError(strings.error(e))) }
+                _state.update { it.copy(preparing = false, listening = false, translating = false, status = strings.statusError(strings.error(e)), statusIsError = true) }
             }
         }
+    }
+
+    private suspend fun translateText(text: String, source: Language, target: Language): String {
+        val tc = translateCatalog ?: throw TinyAsrException.ModelMissing("translation")
+        if (tc.resolvePair(source, target) == null) {
+            val bad = if (tc.resolve(source) == null) source.code else target.code
+            throw TinyAsrException.UnsupportedLanguage(bad)
+        }
+        var tr = translator
+        if (tr == null) {
+            tr = translatorFactory(
+                TranslateConfig(
+                    sourceLanguage = source,
+                    targetLanguage = target,
+                    modelSource = translateModelSource,
+                    threads = Threading.Auto,
+                )
+            )
+            translator = tr
+        }
+        tr.switchPair(source, target)
+        return tr.translate(text, TranslateOptions(beamWidth = 4))
     }
 
     private suspend fun collect(session: ListeningSession) {
@@ -221,30 +314,28 @@ class VoiceImeController(
                         input.setComposing(committed)
                         _state.update { it.copy(transcript = committed, copied = false) }
                     }
-                    is AsrEvent.LanguageDetected -> Unit
-                    is AsrEvent.LanguageChanged -> _state.update { it.copy(language = ev.language.language) }
+                    is AsrEvent.LanguageDetected -> {
+                        _state.update { withResolvedTarget(it.copy(detectedLanguage = ev.language.language)) }
+                    }
+                    is AsrEvent.LanguageChanged -> {
+                        _state.update { withResolvedTarget(it.copy(language = ev.language.language, detectedLanguage = ev.language.language)) }
+                    }
                     is AsrEvent.ModelPreparing -> {
                         when (ev.progress) {
-                            is PrepareProgress.Loading, null -> _state.update { it.copy(status = strings.statusPreparing()) }
-                            is PrepareProgress.Ready -> _state.update { it.copy(status = if (it.listening) strings.statusListening() else strings.statusPreparing()) }
+                            is PrepareProgress.Loading, null -> _state.update { it.copy(status = strings.statusPreparing(), statusIsError = false) }
+                            is PrepareProgress.Ready -> _state.update { it.copy(status = if (it.listening) strings.statusListening() else strings.statusPreparing(), statusIsError = false) }
                         }
                     }
                     is AsrEvent.EndOfTurn -> Unit
-                    is AsrEvent.Completed -> {
-                        committed = ev.result.text
-                        partial = ""
-                        input.setComposing(committed)
-                        input.finishComposing()
-                        _state.update {
-                            it.copy(transcript = committed, listening = false, preparing = false, copied = false, status = strings.statusIdle(),
-                                language = if (it.language == Language.AUTO) it.language else ev.result.language.language)
-                        }
-                    }
+                    is AsrEvent.Completed -> handleCompleted(ev)
                     is AsrEvent.Error -> {
                         input.setComposing(Transcript.join(committed, partial))
                         input.finishComposing()
                         _state.update {
-                            it.copy(listening = false, preparing = false, status = strings.statusError(strings.error(ev.error)))
+                            withResolvedTarget(it.copy(
+                                listening = false, preparing = false, translating = false,
+                                status = strings.statusError(strings.error(ev.error)), statusIsError = true,
+                            ))
                         }
                     }
                 }
@@ -252,16 +343,62 @@ class VoiceImeController(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            _state.update { it.copy(listening = false, preparing = false, status = strings.statusError(strings.error(e))) }
+            _state.update { it.copy(listening = false, preparing = false, translating = false, status = strings.statusError(strings.error(e)), statusIsError = true) }
         } finally {
-            if (live === session) live = null
-            _state.update {
-                it.copy(
-                    listening = false,
-                    preparing = false,
-                    status = if (it.status == strings.statusListening() || it.status == strings.statusPreparing()) strings.statusIdle() else it.status,
-                )
+            if (live === session) {
+                live = null
+                _state.update {
+                    val transient = it.status == strings.statusListening() || it.status == strings.statusPreparing() || it.status == strings.statusTranslating()
+                    it.copy(
+                        listening = false,
+                        preparing = false,
+                        translating = false,
+                        status = if (transient) strings.statusIdle() else it.status,
+                    )
+                }
             }
+        }
+    }
+
+    private suspend fun handleCompleted(ev: AsrEvent.Completed) {
+        val sourceText = ev.result.text
+        committed = sourceText
+        partial = ""
+        input.setComposing(sourceText)
+        val source = ev.result.language.language
+        val s0 = _state.value
+        val newLanguage = if (s0.language == Language.AUTO) s0.language else source
+        val detected = if (s0.language == Language.AUTO) source else s0.detectedLanguage
+        val base = withResolvedTarget(s0.copy(language = newLanguage, detectedLanguage = detected))
+        val target = base.resolvedTarget
+        val wantTranslate = base.translateEnabled && sourceText.isNotBlank()
+        if (!wantTranslate) {
+            input.finishComposing()
+            _state.update { base.copy(transcript = sourceText, listening = false, preparing = false, translating = false, copied = false, status = strings.statusIdle(), statusIsError = false) }
+            return
+        }
+        if (target == null || target.code == source.code || translateCatalog?.resolvePair(source, target) == null) {
+            input.finishComposing()
+            val err = if (target == null || target.code == source.code) TinyAsrException.InvalidInput("sourceLanguage and targetLanguage must differ")
+            else TinyAsrException.UnsupportedLanguage(source.code)
+            _state.update { base.copy(transcript = sourceText, listening = false, preparing = false, translating = false, copied = false, status = strings.statusError(strings.error(err)), statusIsError = true) }
+            return
+        }
+        _state.update { base.copy(transcript = sourceText, listening = false, preparing = false, translating = true, copied = false, status = strings.statusTranslating(), statusIsError = false) }
+        try {
+            val translated = translateText(sourceText, source, target)
+            if (disposed) return
+            committed = translated
+            input.setComposing(translated)
+            input.finishComposing()
+            _state.update { it.copy(transcript = translated, translating = false, listening = false, preparing = false, copied = false, status = strings.statusIdle(), statusIsError = false) }
+        } catch (e: CancellationException) {
+            input.finishComposing()
+            throw e
+        } catch (e: Throwable) {
+            input.finishComposing()
+            committed = sourceText
+            _state.update { it.copy(transcript = sourceText, translating = false, listening = false, preparing = false, copied = false, status = strings.statusError(strings.error(e)), statusIsError = true) }
         }
     }
 
@@ -270,10 +407,10 @@ class VoiceImeController(
         if (session == null) {
             startJob?.cancel()
             startJob = null
-            if (_state.value.preparing) _state.update { it.copy(preparing = false, status = strings.statusIdle()) }
+            if (_state.value.preparing) _state.update { it.copy(preparing = false, status = strings.statusIdle(), statusIsError = false) }
             return
         }
-        _state.update { it.copy(listening = false, status = strings.statusIdle()) }
+        _state.update { it.copy(listening = false, status = strings.statusIdle(), statusIsError = false) }
         scope.launch {
             try {
                 if (commit) {
@@ -286,7 +423,7 @@ class VoiceImeController(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                _state.update { it.copy(status = strings.statusError(strings.error(e))) }
+                _state.update { it.copy(status = strings.statusError(strings.error(e)), statusIsError = true) }
             }
         }
     }
@@ -294,11 +431,12 @@ class VoiceImeController(
     fun clear() {
         cancelLive()
         copyJob?.cancel()
+        copyJob = null
         input.setComposing("")
         input.finishComposing()
         committed = ""
         partial = ""
-        _state.update { it.copy(transcript = "", copied = false, listening = false, preparing = false, status = strings.statusIdle()) }
+        _state.update { it.copy(transcript = "", copied = false, listening = false, preparing = false, translating = false, status = strings.statusIdle(), statusIsError = false, detectedLanguage = null) }
     }
 
     fun copy() {
@@ -315,10 +453,16 @@ class VoiceImeController(
 
     /** Selects any catalog language (or AUTO) for voice recognition; persisted for the next session. */
     fun selectLanguage(language: Language) {
-        if (_state.value.listening || _state.value.preparing) return
+        if (_state.value.listening || _state.value.preparing || _state.value.translating) return
         if (language != Language.AUTO && repository.catalog.findLanguage(language.code) == null) return
         preferences.setKeyboardLanguage(if (language == Language.AUTO) "auto" else language.code)
-        _state.update { it.copy(language = language, status = strings.statusIdle()) }
+        _state.update {
+            withResolvedTarget(it.copy(
+                language = language,
+                detectedLanguage = if (language == Language.AUTO) null else language,
+                status = strings.statusIdle(), statusIsError = false,
+            ))
+        }
     }
 
     fun cycleLanguage() {
@@ -330,33 +474,122 @@ class VoiceImeController(
         selectLanguage(next)
     }
 
-    /** Manual letter/symbol typing: stops active dictation (keeping composed text) and commits the key. */
+    fun setTranslateEnabled(enabled: Boolean) {
+        if (disposed) return
+        if (enabled && translateCatalog == null) return
+        preferences.setKeyboardTranslateEnabled(enabled)
+        _state.update { withResolvedTarget(it.copy(translateEnabled = enabled)) }
+    }
+
+    fun toggleTranslate() = setTranslateEnabled(!_state.value.translateEnabled)
+
+    fun setTranslateTarget(code: String?) {
+        if (disposed) return
+        val target: Language? = if (code.isNullOrBlank() || code.equals("auto", true)) null else {
+            val info = translateCatalog?.language(code) ?: return
+            Language.of(info.code)
+        }
+        preferences.setKeyboardTranslateTarget(target?.code)
+        _state.update { withResolvedTarget(it.copy(translateTarget = target)) }
+    }
+
+    fun setNumberRow(enabled: Boolean) {
+        if (disposed) return
+        preferences.setKeyboardNumberRow(enabled)
+        _state.update { it.copy(numberRow = enabled) }
+    }
+
+    /** Manual letter/symbol typing: stops active dictation/translation, keeps composed text and commits the key. */
     fun type(text: String) {
         if (disposed) return
-        if (_state.value.listening || _state.value.preparing) {
+        if (_state.value.listening || _state.value.preparing || _state.value.translating) {
             cancelLive()
             input.finishComposing()
-            _state.update { it.copy(listening = false, preparing = false, status = strings.statusIdle()) }
+            _state.update { it.copy(listening = false, preparing = false, translating = false, status = strings.statusIdle(), statusIsError = false) }
         }
         input.commitText(text)
     }
 
+    /** Backspace always works: cancels live dictation/translation first, finishes composing, then deletes one char. */
+    fun backspace() {
+        if (disposed) return
+        if (_state.value.listening || _state.value.preparing || _state.value.translating) {
+            cancelLive()
+            input.finishComposing()
+            _state.update { it.copy(listening = false, preparing = false, translating = false, status = strings.statusIdle(), statusIsError = false) }
+        }
+        input.deleteBackward()
+        val cur = _state.value.transcript
+        if (cur.isNotEmpty()) {
+            val drop = if (cur.length >= 2 && Character.isLowSurrogate(cur.last()) && Character.isHighSurrogate(cur[cur.length - 2])) 2 else 1
+            _state.update { it.copy(transcript = cur.dropLast(drop), copied = false) }
+        }
+    }
+
+    fun space() {
+        if (disposed) return
+        if (_state.value.listening || _state.value.preparing || _state.value.translating) {
+            cancelLive()
+            input.finishComposing()
+            _state.update { it.copy(listening = false, preparing = false, translating = false, status = strings.statusIdle(), statusIsError = false) }
+        }
+        input.sendSpace()
+    }
+
+    fun enter() {
+        if (disposed) return
+        if (_state.value.listening || _state.value.preparing || _state.value.translating) {
+            cancelLive()
+            input.finishComposing()
+            _state.update { it.copy(listening = false, preparing = false, translating = false, status = strings.statusIdle(), statusIsError = false) }
+        }
+        input.sendEnter()
+    }
+
+    /** Reloads persisted keyboard preferences when the IME view is shown again (e.g. changed in app settings). */
+    fun refreshPreferences() {
+        if (disposed || _state.value.listening || _state.value.preparing || _state.value.translating) return
+        val storedLang = preferences.keyboardLanguage()
+            ?.let { code -> if (code == "auto") Language.AUTO else Language.of(code) }
+            ?.takeIf { it == Language.AUTO || repository.catalog.findLanguage(it.code) != null }
+            ?: _state.value.language
+        val storedTarget = preferences.keyboardTranslateTarget()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { code -> translateCatalog?.language(code)?.let { Language.of(it.code) } }
+        _state.update {
+            withResolvedTarget(it.copy(
+                language = storedLang,
+                detectedLanguage = if (storedLang == Language.AUTO) it.detectedLanguage else storedLang,
+                translateEnabled = preferences.keyboardTranslateEnabled(),
+                translateTarget = storedTarget,
+                numberRow = preferences.keyboardNumberRow(),
+                translationAvailable = translateCatalog != null,
+            ))
+        }
+    }
+
     fun languageLabel(language: Language = _state.value.language): String = strings.languageLabel(language)
 
-    fun backspace() = input.deleteBackward()
-    fun space() = input.sendSpace()
-    fun enter() = input.sendEnter()
     fun hide() {
         if (_state.value.listening) stop(commit = true)
         input.hideKeyboard()
     }
+
     fun openApp() {
         cancelLive()
+        input.finishComposing()
+        _state.update { it.copy(listening = false, preparing = false, translating = false, status = strings.statusIdle(), statusIsError = false) }
         input.openApp()
     }
 
     fun onInputViewHidden() {
         if (_state.value.listening) stop(commit = true)
+    }
+
+    private fun cancelTranslation() {
+        cancelLive()
+        input.finishComposing()
+        _state.update { it.copy(listening = false, preparing = false, translating = false, status = strings.statusIdle(), statusIsError = false) }
     }
 
     private fun cancelLive() {
@@ -379,5 +612,7 @@ class VoiceImeController(
         copyJob = null
         try { engine?.close() } catch (_: Throwable) { }
         engine = null
+        try { translator?.close() } catch (_: Throwable) { }
+        translator = null
     }
 }

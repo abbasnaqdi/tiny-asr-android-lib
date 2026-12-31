@@ -28,4 +28,7 @@ EXTRA=""
 if [ "$ABI" = "armeabi-v7a" ]; then EXTRA=" -C target-feature=+neon"; fi
 RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384$EXTRA" \
   "$CARGO" ndk -t "$ABI" -P 26 -o "$OUT" build --release --locked
+# cargo-ndk can copy a standalone TinyTranslate cdylib as well; the JNI wrapper links it into
+# libtinyasr.so, so the extra .so is redundant and must not be packaged.
+rm -f "$OUT/$ABI/libtinytranslate.so"
 ls -lh "$OUT/$ABI/libtinyasr.so"

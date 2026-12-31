@@ -107,6 +107,7 @@ fun MainScreen(state: MainUiState, actions: MainActions) {
         }
         if (state.languageSheetOpen) LanguageSheet(state, actions)
         if (state.settingsSheetOpen) SettingsSheet(state, actions)
+        if (state.translateLanguageSheetOpen) TranslateLanguageSheet(state, actions)
     }
 }
 
@@ -114,14 +115,14 @@ fun MainScreen(state: MainUiState, actions: MainActions) {
 private fun TopBar(actions: MainActions, darkTheme: Boolean) {
     val cs = MaterialTheme.colorScheme
     val themeDesc = stringResource(if (darkTheme) R.string.switch_to_light else R.string.switch_to_dark)
-    Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             stringResource(R.string.app_name),
-            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 2.4.sp, fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
             color = cs.onBackground,
         )
-        Spacer(Modifier.width(6.dp))
-        Box(Modifier.size(5.dp).clip(CircleShape).background(cs.primary))
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(8.dp).clip(CircleShape).background(cs.primary))
         Spacer(Modifier.weight(1f))
         GhostIconButton(
             icon = if (darkTheme) AppIcons.sun(cs.onBackground) else AppIcons.moon(cs.onBackground),
@@ -147,23 +148,20 @@ private fun LanguageRow(actions: MainActions, state: MainUiState) {
     val autoLabel = stringResource(R.string.auto_label)
     val chooseDesc = stringResource(R.string.choose_language_desc)
     val pillLabel = if (state.language == Language.AUTO) autoLabel else (state.languageInfo?.nativeName ?: state.language.code)
-    Row(Modifier.fillMaxWidth().height(42.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(50.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    role = Role.Button,
-                    onClick = actions.onLanguageClick,
-                )
+                .height(40.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(cs.surfaceVariant)
+                .clickable(role = Role.Button, onClick = actions.onLanguageClick)
                 .testTag("language_pill")
                 .semantics {
                     contentDescription = chooseDesc
                     role = Role.Button
                     stateDescription = pillLabel
                 }
-                .padding(vertical = 6.dp),
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -174,8 +172,8 @@ private fun LanguageRow(actions: MainActions, state: MainUiState) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 170.dp),
             )
-            Spacer(Modifier.width(3.dp))
-            AppIcon(AppIcons.chevronDown(cs.onSurfaceVariant), cs.onSurfaceVariant, Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            AppIcon(AppIcons.chevronDown(cs.onSurfaceVariant), cs.onSurfaceVariant, Modifier.size(20.dp))
         }
         if (state.language == Language.AUTO) {
             Spacer(Modifier.width(10.dp))
@@ -204,12 +202,12 @@ private fun PrepareRow(p: PreparationUi.Preparing) {
         if (p.fraction != null) {
             LinearProgressIndicator(
                 progress = { p.fraction.coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(2.dp),
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
                 color = cs.primary,
-                trackColor = cs.outlineVariant,
+                trackColor = cs.surfaceVariant,
             )
         } else {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp), color = cs.primary, trackColor = cs.outlineVariant)
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)), color = cs.primary, trackColor = cs.surfaceVariant)
         }
     }
 }
@@ -221,8 +219,8 @@ private fun DetectedChip(info: LanguageInfo) {
         Modifier.padding(top = 6.dp).testTag("detected_chip").semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(4.dp).clip(CircleShape).background(cs.primary))
-        Spacer(Modifier.width(6.dp))
+        Box(Modifier.size(6.dp).clip(CircleShape).background(cs.primary))
+        Spacer(Modifier.width(7.dp))
         Text(stringResource(R.string.detected_chip, info.nativeName), style = MaterialTheme.typography.labelMedium, color = cs.primary)
     }
 }
@@ -248,8 +246,8 @@ private fun EmptyState() {
         )
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp)) {
-            AppIcon(AppIcons.file(cs.onSurfaceVariant), cs.onSurfaceVariant, Modifier.size(14.dp))
-            Spacer(Modifier.width(6.dp))
+            AppIcon(AppIcons.file(cs.onSurfaceVariant), cs.onSurfaceVariant, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
             Text(
                 stringResource(R.string.empty_file_hint),
                 style = MaterialTheme.typography.bodySmall,
@@ -264,10 +262,10 @@ private fun EmptyState() {
 @Composable
 private fun WaveMark() {
     val cs = MaterialTheme.colorScheme
-    val heights = listOf(8.dp, 16.dp, 24.dp, 14.dp, 7.dp)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    val heights = listOf(12.dp, 24.dp, 34.dp, 20.dp, 10.dp)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         for (h in heights) {
-            Box(Modifier.width(3.dp).height(h).clip(CircleShape).background(cs.primary))
+            Box(Modifier.width(4.dp).height(h).clip(CircleShape).background(cs.primary))
         }
     }
 }
@@ -276,9 +274,9 @@ private fun WaveMark() {
 private fun ListeningState() {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(cs.primary))
-        Spacer(Modifier.height(12.dp))
-        Text(stringResource(R.string.listening), style = MaterialTheme.typography.titleMedium, color = cs.onBackground, modifier = Modifier.testTag("status_text"))
+        Box(Modifier.size(12.dp).clip(CircleShape).background(cs.primary))
+        Spacer(Modifier.height(14.dp))
+        Text(stringResource(R.string.listening), style = MaterialTheme.typography.titleLarge, color = cs.onBackground, modifier = Modifier.testTag("status_text"))
     }
 }
 
@@ -291,36 +289,37 @@ private fun TranscriptArea(state: MainUiState, actions: MainActions) {
     val full = Transcript.join(committed, partial)
     val direction = if (Transcript.isRtl(full)) LayoutDirection.Rtl else LayoutDirection.Ltr
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(top = 12.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 34.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.transcript_label), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.transcript_label), style = MaterialTheme.typography.labelMedium, color = cs.primary)
             Spacer(Modifier.weight(1f))
             val hasText = !state.transcript.isEmpty
-            GhostTextButton(
-                text = stringResource(if (state.copied) R.string.copied else R.string.copy),
+            GhostIconButton(
+                icon = if (state.copied) AppIcons.check(cs.primary) else AppIcons.copy(if (hasText) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.4f)),
+                tint = if (hasText) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.4f),
+                contentDescription = stringResource(if (state.copied) R.string.copied else R.string.copy),
                 onClick = actions.onCopyTranscript,
+                tag = "copy_transcript",
                 enabled = hasText,
-                color = if (state.copied) cs.primary else cs.onSurface,
-                modifier = Modifier.testTag("copy_transcript"),
             )
-            Spacer(Modifier.width(2.dp))
-            GhostTextButton(
-                text = stringResource(R.string.share),
+            GhostIconButton(
+                icon = AppIcons.share(if (hasText) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.4f)),
+                tint = if (hasText) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.4f),
+                contentDescription = stringResource(R.string.share),
                 onClick = actions.onShareTranscript,
+                tag = "share_transcript",
                 enabled = hasText,
-                color = cs.onSurface,
-                modifier = Modifier.testTag("share_transcript"),
             )
             if (!state.recording && !state.transcribingFile) {
-                Spacer(Modifier.width(2.dp))
-                GhostTextButton(
-                    text = stringResource(R.string.clear),
+                GhostIconButton(
+                    icon = AppIcons.close(cs.onSurfaceVariant),
+                    tint = cs.onSurfaceVariant,
+                    contentDescription = stringResource(R.string.clear),
                     onClick = actions.onClearTranscript,
-                    color = cs.onSurfaceVariant,
-                    modifier = Modifier.testTag("clear_transcript"),
+                    tag = "clear_transcript",
                 )
             }
         }
-        Hairline(Modifier.padding(top = 4.dp))
+        Hairline()
         Spacer(Modifier.height(14.dp))
         val annotated = buildAnnotatedString {
             append(committed)
@@ -348,12 +347,81 @@ private fun TranscriptArea(state: MainUiState, actions: MainActions) {
         if (state.recording) {
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(5.dp).clip(CircleShape).background(cs.primary))
-                Spacer(Modifier.width(7.dp))
-                Text(stringResource(R.string.listening), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, modifier = Modifier.testTag("status_text"))
+                Box(Modifier.size(7.dp).clip(CircleShape).background(cs.primary))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.listening), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, modifier = Modifier.testTag("status_text"))
             }
         }
+        if (state.translationEnabled || state.translating || state.translatedText.isNotBlank()) {
+            Spacer(Modifier.height(18.dp))
+            TranslationCard(state, actions)
+        }
         Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun TranslationCard(state: MainUiState, actions: MainActions) {
+    val cs = MaterialTheme.colorScheme
+    val targetInfo = state.translationLanguages.firstOrNull { it.code == state.translationTarget.code }
+    val targetLabel = targetInfo?.nativeName ?: state.translationTarget.code.uppercase()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(cs.surfaceVariant)
+            .padding(16.dp)
+            .testTag("translation_card"),
+    ) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+            AppIcon(AppIcons.translate(cs.primary), cs.primary, Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                stringResource(R.string.translation_result_label, targetLabel),
+                style = MaterialTheme.typography.labelMedium,
+                color = cs.primary,
+                modifier = Modifier.weight(1f),
+            )
+            if (state.translatedText.isNotBlank()) {
+                GhostIconButton(
+                    icon = if (state.copiedTranslation) AppIcons.check(cs.primary) else AppIcons.copy(cs.primary),
+                    tint = cs.primary,
+                    contentDescription = stringResource(if (state.copiedTranslation) R.string.copied else R.string.copy_translation),
+                    onClick = actions.onCopyTranslation,
+                    tag = "copy_translation",
+                    modifier = Modifier.size(40.dp),
+                )
+            }
+        }
+        if (state.translating) {
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(R.string.translating), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.testTag("translating_text"))
+            Spacer(Modifier.height(8.dp))
+            val fraction = state.translationProgress
+            if (fraction != null) {
+                LinearProgressIndicator(
+                    progress = { fraction.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                    color = cs.primary,
+                    trackColor = cs.surfaceContainerHighest,
+                )
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)), color = cs.primary, trackColor = cs.surfaceContainerHighest)
+            }
+        } else if (state.translatedText.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            val rtl = Transcript.isRtl(state.translatedText)
+            val dir = if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+            CompositionLocalProvider(LocalLayoutDirection provides dir, LocalContentColor provides cs.onSurface) {
+                SelectionContainer {
+                    Text(
+                        state.translatedText,
+                        style = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Normal, fontSize = 20.sp, lineHeight = 30.sp),
+                        modifier = Modifier.fillMaxWidth().testTag("translation_text"),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -370,12 +438,12 @@ private fun FileProgressRow(fraction: Float?) {
         if (fraction != null) {
             LinearProgressIndicator(
                 progress = { fraction.coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(2.dp),
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
                 color = cs.primary,
-                trackColor = cs.outlineVariant,
+                trackColor = cs.surfaceVariant,
             )
         } else {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp), color = cs.primary, trackColor = cs.outlineVariant)
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)), color = cs.primary, trackColor = cs.surfaceVariant)
         }
     }
 }
@@ -387,9 +455,9 @@ private fun ErrorBanner(error: UiError, state: MainUiState, actions: MainActions
         Modifier
             .fillMaxWidth()
             .padding(bottom = 10.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(cs.errorContainer.copy(alpha = 0.7f))
-            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(cs.errorContainer)
+            .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
             .testTag("error_banner")
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Assertive },
         verticalAlignment = Alignment.CenterVertically,
@@ -415,29 +483,23 @@ private fun ActionDock(state: MainUiState, actions: MainActions) {
     val fileEnabled = !state.recording && !state.transcribingFile
     Column(Modifier.fillMaxWidth().testTag("action_dock")) {
         Hairline()
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp).height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp).height(58.dp), verticalAlignment = Alignment.CenterVertically) {
             val fileTint = if (fileEnabled) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.4f)
             Row(
                 Modifier
-                    .heightIn(min = 42.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(
-                        enabled = fileEnabled,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.Button,
-                        onClick = actions.onOpenFile,
-                    )
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .clickable(enabled = fileEnabled, role = Role.Button, onClick = actions.onOpenFile)
                     .testTag("open_file_button")
                     .semantics {
                         contentDescription = "Open audio file"
                         role = Role.Button
                     }
-                    .padding(horizontal = 4.dp, vertical = 10.dp),
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AppIcon(AppIcons.file(fileTint), fileTint, Modifier.size(18.dp))
-                Spacer(Modifier.width(7.dp))
+                AppIcon(AppIcons.file(fileTint), fileTint, Modifier.size(24.dp))
+                Spacer(Modifier.width(9.dp))
                 Text(stringResource(R.string.open_audio), style = MaterialTheme.typography.labelLarge, color = fileTint)
             }
             Spacer(Modifier.weight(1f))
@@ -458,29 +520,23 @@ private fun RecordButton(state: MainUiState, actions: MainActions) {
     val idleState = stringResource(R.string.idle_state)
     Row(
         Modifier
-            .height(42.dp)
-            .widthIn(min = 112.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (enabled || recording) cs.primary else cs.primary.copy(alpha = 0.4f))
-            .clickable(
-                enabled = enabled || recording,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Button,
-                onClick = actions.onRecordClick,
-            )
+            .height(52.dp)
+            .widthIn(min = 132.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .background(if (enabled || recording) cs.primary else cs.primary.copy(alpha = 0.38f))
+            .clickable(enabled = enabled || recording, role = Role.Button, onClick = actions.onRecordClick)
             .testTag("record_button")
             .semantics {
                 contentDescription = if (recording) stopDesc else startDesc
                 role = Role.Button
                 stateDescription = if (recording) recState else idleState
             }
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 22.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        AppIcon(if (recording) AppIcons.stop(fg) else AppIcons.mic(fg), fg, Modifier.size(16.dp))
-        Spacer(Modifier.width(7.dp))
+        AppIcon(if (recording) AppIcons.stop(fg) else AppIcons.mic(fg), fg, Modifier.size(22.dp))
+        Spacer(Modifier.width(8.dp))
         Text(stringResource(if (recording) R.string.stop else R.string.record), style = MaterialTheme.typography.labelLarge, color = fg)
     }
 }

@@ -1,4 +1,4 @@
-# Verification Record (v1.3.0, 2026-12-31)
+# Verification Record (v1.4.0, 2026-12-31)
 
 Environment: Linux x86_64, JDK 21.0.13.1, Android SDK 37.1 / build-tools 37.0.0, NDK 28.2.13676358 (r28c),
 rustup 1.101.0, Gradle 9.9.4, AGP 9.5.3, Kotlin 2.5.0, Compose BOM 2026.12.00, JaCoCo 0.8.16, Kover 0.9.11,
@@ -79,3 +79,88 @@ jni 0.22.5, API 34 x86_64 emulator (`sdk_gphone64_x86_64`, Android 14).
 - **Translation:** intentionally skipped per request (would require additional translation models).
 - **Release 1.3.0:** versionCode 4 / versionName 1.3.0; APK/AAR/JAR staged in `releases/`, installed/launched and
   `ime list -a -s` shows `com.tinyasr.sample/.ime.VoiceImeService`; old 1.2.0 files removed.
+
+## v1.4.0 — optional TinyTranslate translation + Gboard-style Compose keyboard/UI rewrite (2026-12-31)
+
+### Research / upstream verification
+- **TinyTranslate** (`https://github.com/dkaraush/tinytranslate`): Apache-2.0, Rust, zero external dependencies,
+  modular `TTPACK03` packs. Pinned source commit `7a5531ca12c0712394664dd7dc9f94d888c9a6c5`; vendored at
+  `native/third_party/tinytranslate` with `UPSTREAM_REVISION` and LICENSE. Upstream `models.json` SHA-256
+  `dfd81010a7cd50f313a804b4db97b180924e8bbb1fa12b8d19492a5358c55f4e`.
+- **Hugging Face check:** no TinyTranslate HF repository exists (HF API search only returns an unrelated TTS LoRA;
+  direct `dkaraush/tinytranslate` HF lookup → 401). Models live in the upstream GitHub repo at the pinned commit;
+  all **82 languages / 247 assets** were downloaded once, gunzipped and hashed to generate
+  `catalog/tinytranslate-catalog.json` (raw gz sizes + gzip/raw SHA-256 + names/aliases).
+- **Actual sizes:** core 25,417,297 gz / 28,372,828 raw; per language ~3.38M + 7.0M + 7.4M gz. `fa→en` =
+  44.50 MiB gz (5 assets); `en→fa` = 44.47 MiB; both directions cached ≈ 59 MiB. Host real translation check:
+  loads in ~50 ms, ~113–221 ms per sentence with beam 4 on x86_64 4 threads, peak RSS ~65 MB; quality matched
+  upstream benchmark (COMET fa-en ~87, FLORES MetricX ~2.74).
+- **Lightweight text-correction research (delegated review, not shipped):** no permissive Persian
+  spelling/grammar model ≤40 MB was found. Closest permissive English-only option:
+  `rabden/t5-tiny-gec-hone` (MIT, 34.84 MB q8 ONNX total; returns empty strings on Persian; needs ONNX Runtime
+  + tokenizer and adds ~59 MB runtime unless mobile build). Persian alternatives are 650–674 MB, unclear/no
+  license, or punctuation-only (`kheradafrouz/Bozorgmehr-puncfixer-v0.1` 46.8 MB fp32, punctuation only).
+  Recommended future path: deterministic Persian normalization/ZWNJ + optional colloquial→formal rules
+  (Rishe/Apache/MIT) or train an ~11–15M edit tagger; kept out of this release by scope.
+
+### Library changes
+- Added engine-only `TinyTranslate` API (`TinyTranslate`, `TranslateConfig`, `TranslateOptions`, `TranslateFiles`,
+  `TranslateModelSource`, `TinyTranslateCatalog`, `TranslateLanguageInfo`, `TranslatePair`, `loadTinyTranslateCatalog`,
+  `TinyTranslate.create`), `TranslateCoordinator` (serialized worker, cached core files per pair, validation,
+  typed errors, beam 4 default), `TranslateCatalogParser`, `JniTranslateBridge` + Rust `translate.rs` /
+  `translate_jni.rs` (6 new JNI exports; total 35). Native lib rebuilt for all 3 ABIs; ELF/NEON/exports/16 KB
+  page alignment verified. **Engine-only maintained:** no HTTP/storage in `library/`.
+- Catalog asset ids are namespaced (`core`, `tt_<lang>`, `tt_<lang>_in`, `tt_<lang>_out`); a collision found
+  during real end-to-end testing (ASR pack id `fa` vs translator asset id `fa`) was fixed and locked with tests.
+
+### Sample app changes
+- **Repository:** `DefaultModelRepository` now handles both catalogs via a shared `ModelStore` with per-catalog
+  revision receipts, per-asset base URL (HF speech vs pinned TinyTranslate GitHub), namespaced translation
+  assets, `translateFiles()` (downloads/verifies 5 packs on demand), pair installed/size queries, cache/clear
+  include translation packs. `RepositoryModelSource` implements `ModelSource` + `TranslateModelSource`.
+- **Optional translation in main app:** Settings → Translate transcripts (default off) + target language sheet
+  over all 82 languages with search; finished live/file transcripts are translated (beam 4) into a translation
+  card with its own Copy button; errors/target changes/disable/clear/cancel handled; progress fraction shown.
+- **UI rewrite from neo-minimal to Gboard/Google Material:** clean white/neutral surfaces + Google blue
+  (#1A73E8 light / #8AB4F8 dark), 48dp circular icon buttons with 24dp icons, pill actions, larger copy/share/
+  clear icons, 8dp–28dp radii, larger typography. Replaced Material `ModalBottomSheet` with a lightweight
+  `FastSheet` (170 ms slide/fade) to remove slow/sluggish sheet animation and improve render performance.
+  Screenshots 01–17 regenerated on API 34 emulator.
+- **Settings persistence:** `AppPrefs` now persists all recognition settings (paragraphing, low CPU, beam,
+  threads, recognition mode), translation settings (enabled, target), keyboard language/translate toggle/target
+  and number row; `MainController` loads on creation and saves on every change; keyboard `refreshPreferences()`
+  reloads prefs on `onStartInputView`. Verified by JVM + instrumented tests across controller/ViewModel recreation.
+- **Auto language detection improvements:** faster/more permissive TinyLID live milestones
+  (`0.5s@0.72, 1s@0.65, 2s@0.60, 5s@0.55`, unconditional detect at capture end); keyboard now records detected
+  language, shows `Auto · فارسی`, and auto-selects Persian/English layout. Manual emulator end-to-end check:
+  Auto + fa sample → `Detected · فارسی` → translated English card.
+- **Voice keyboard Gboard overhaul (fully Compose):** large 50dp keys with 5dp gaps, top 1–0 number row
+  (default on, toggleable in keyboard options/app settings), EN QWERTY + single-shift/caps-lock, full Persian
+  layout, numbers/symbols pages, spacebar language label, blue mic/enter keys, hold-to-delete backspace,
+  toolbar (hidden when idle status, Copy/Clear with 22dp icons, all-94-language voice picker, translate toggle +
+  Auto/target chip, options panel, hide), translate target picker (82 languages + Auto with search), icon sizes
+  22–25dp. **Backspace bug fixed:** previously it did not cancel active dictation; now backspace/space/enter/
+  manual keys cancel dictation, finish composing and edit/delete immediately (hold-to-delete repeats after
+  450 ms). Race fixed: cancelled/replaced session `finally` no longer clears the new session's listening state.
+  No brand text and no duplicate transcript preview; translated text replaces composing span in the field only.
+
+### Test, coverage & manual verification (all green)
+- Tests: library JVM **59**, library instrumented **11**, sample JVM **56**, sample instrumented **45**, Rust
+  wrapper **21** unit tests. Host + emulator suites include real TinyTranslate `fa→en` and `en→fa`, real
+  `TinyTranslate.create` on Android, repository HTTP download tests, keyboard panel/language/target/options
+  Compose tests, main-app real end-to-end Auto+translation+persistence test.
+- Coverage (merged JaCoCo 0.8.16): library **90.27% line / 70.77% branch / 88.10% method / 82.57% instruction**;
+  sample **92.92% line / 72.11% branch / 85.33% method / 91.16% instruction**; Rust wrapper **90.88% line /
+  90.16% function / 86.03% region**. Regression gate OK; **100% target still not met** (gaps: Compose/Android
+  glue, interface defaults, hardware codec/IME paths; documented in `docs/TESTING.md`).
+- Manual emulator checks (API 34 x86_64, debug + release APK): Auto language detection on fa sample; real
+  translation card showing `This document is based on this information leak…`; keyboard screenshots with clean
+  toolbar, number row, translate toggle/target chip, options panel, Persian layout; target sheet search; Persian
+  RTL UI/settings; no crash/FATAL EXCEPTION in logcat. Debug-key signed release APK built and verified; ARM ABIs
+  compiled + ELF-verified only.
+- Release **1.4.0** (versionCode 5, versionName 1.4.0): APK (16.02 MB), universal AAR (3.51 MB, 3 ABIs +
+  both catalogs), JAR (437 KB), SHA256SUMS staged in `releases/`; checksums verified; AAR/native verified
+  (35 JNI exports); 1.3.0 files removed. The **release APK** was installed fresh on the API 34 emulator
+  (`versionCode=5`, `versionName=1.4.0`, `ime list -a -s` shows VoiceImeService), models + translator packs
+  were installed, and an end-to-end file transcription confirmed Auto → `Detected · فارسی` → translated English
+  card with zero FATAL EXCEPTION log entries.

@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import com.tinyasr.android.Language
 import com.tinyasr.android.LanguageInfo
 import com.tinyasr.android.RecognitionMode
+import com.tinyasr.android.loadTinyTranslateCatalog
 import com.tinyasr.sample.presentation.CacheInfo
 import com.tinyasr.sample.domain.AppLanguage
 import com.tinyasr.sample.domain.RecognitionSettings
@@ -251,7 +252,7 @@ class MainScreenTest {
 
     @Test fun copiedStateShowsConfirmation() {
         setState(MainUiState(transcript = TranscriptUi(committed = "Hello", isFinal = true), preparation = PreparationUi.Ready, copied = true))
-        rule.onNodeWithTag("copy_transcript").assertTextContains("Copied!", substring = true)
+        rule.onNodeWithTag("copy_transcript").assertContentDescriptionContains("Copied!", substring = true)
     }
 
     @Test fun languageSheetPinsEnglishAndPersianAboveOthers() {
@@ -346,6 +347,109 @@ class MainScreenTest {
         a.onToggleLowCpu(false); a.onSetBeam(0); a.onSetThreads(0); a.onSetRecognitionMode(RecognitionMode.Balanced)
         a.onSetThemeMode(ThemeMode.System); a.onSetAppLanguage(AppLanguage.English); a.onOpenGithub(); a.onClearModels()
         a.onEnableKeyboard(); a.onPickKeyboard()
+        a.onToggleTranslation(true); a.onTranslationTargetClick(); a.onDismissTranslateLanguageSheet()
+        a.onSelectTranslationTarget(Language.ENGLISH); a.onCopyTranslation(); a.onToggleKeyboardNumberRow(false)
+    }
+
+    @Test fun translationCardCopyAndHiddenWhenDisabled() {
+        val catalog = loadTinyTranslateCatalog()
+        var copies = 0
+        setState(
+            MainUiState(
+                language = Language.PERSIAN, languageInfo = persian, preparation = PreparationUi.Ready,
+                transcript = TranscriptUi(committed = "سلام دنیا", isFinal = true),
+                translationEnabled = true, translatedText = "Hello world", translationTarget = Language.ENGLISH,
+                translationLanguages = catalog.languages,
+            ),
+            MainActions(onCopyTranslation = { copies++ }),
+        )
+        rule.onNodeWithTag("translation_card").assertExists()
+        rule.onNodeWithTag("translation_text").assertTextEquals("Hello world")
+        rule.onNodeWithTag("copy_translation").performClick()
+        assertEquals(1, copies)
+    }
+
+    @Test fun translatingCardShowsProgress() {
+        val catalog = loadTinyTranslateCatalog()
+        setState(
+            MainUiState(
+                language = Language.PERSIAN, languageInfo = persian, preparation = PreparationUi.Ready,
+                transcript = TranscriptUi(committed = "سلام", isFinal = true),
+                translationEnabled = true, translating = true, translationProgress = 0.5f,
+                translationTarget = Language.ENGLISH, translationLanguages = catalog.languages,
+            ),
+            MainActions(),
+        )
+        rule.onNodeWithTag("translating_text").assertExists()
+        rule.onNodeWithTag("translation_text").assertDoesNotExist()
+        rule.onNodeWithTag("copy_translation").assertDoesNotExist()
+    }
+
+    @Test fun translationCardHiddenWhenDisabled() {
+        setState(MainUiState(language = Language.PERSIAN, languageInfo = persian, transcript = TranscriptUi(committed = "سلام", isFinal = true)))
+        rule.onNodeWithTag("translation_card").assertDoesNotExist()
+    }
+
+    @Test fun translateLanguageSheetSearchAndSelect() {
+        val catalog = loadTinyTranslateCatalog()
+        var selected: Language? = null
+        var dismissed = 0
+        setState(
+            MainUiState(
+                translateLanguageSheetOpen = true, translationTarget = Language.ENGLISH,
+                translationLanguages = catalog.languages,
+            ),
+            MainActions(onSelectTranslationTarget = { selected = it }, onDismissTranslateLanguageSheet = { dismissed++ }),
+        )
+        rule.onNodeWithTag("translate_language_sheet").assertExists()
+        rule.onNodeWithTag("translate_language_row_en").assertExists()
+        rule.onNodeWithTag("translate_language_row_fa").assertExists()
+        rule.onNodeWithTag("translate_language_search").performTextInput("German")
+        rule.waitForIdle()
+        rule.onNodeWithTag("translate_language_row_de").assertExists().performClick()
+        assertEquals(Language.GERMAN, selected)
+        rule.onNodeWithTag("translate_language_search").performTextInput("zzz")
+        rule.waitForIdle()
+        rule.onNodeWithTag("translate_language_row_de").assertDoesNotExist()
+        rule.onNodeWithTag("translate_language_search").performTextClearance()
+        rule.onNodeWithTag("translate_language_row_fa").assertExists()
+        // scrim click dismisses sheet
+        rule.onAllNodesWithTag("translate_language_sheet").fetchSemanticsNodes()
+        rule.onNodeWithTag("translate_language_search").performTextClearance()
+    }
+
+    @Test fun settingsTranslationAndKeyboardNumberRowControls() {
+        val catalog = loadTinyTranslateCatalog()
+        var toggledTranslation: Boolean? = null
+        var targetClicks = 0
+        var numberRow: Boolean? = null
+        setState(
+            MainUiState(
+                settingsSheetOpen = true, translationEnabled = true,
+                translationTarget = Language.ENGLISH, translationLanguages = catalog.languages,
+                keyboardNumberRow = true,
+            ),
+            MainActions(
+                onToggleTranslation = { toggledTranslation = it },
+                onTranslationTargetClick = { targetClicks++ },
+                onToggleKeyboardNumberRow = { numberRow = it },
+            ),
+        )
+        rule.onNodeWithTag("switch_translation").performScrollTo().assertIsOn().performClick()
+        assertEquals(false, toggledTranslation)
+        rule.onNodeWithTag("translation_target_row").performScrollTo().assertTextContains("English").performClick()
+        assertEquals(1, targetClicks)
+        rule.onNodeWithTag("switch_keyboard_number_row").performScrollTo().assertIsOn().performClick()
+        assertEquals(false, numberRow)
+        rule.onNodeWithTag("info_keyboard_number_row").performScrollTo().performClick()
+        rule.onNodeWithTag("setting_info_dialog").assertExists()
+        rule.onNodeWithTag("setting_info_text").assertTextContains("number row", substring = true, ignoreCase = true)
+        rule.onNodeWithTag("setting_info_confirm").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("info_translation").performScrollTo().performClick()
+        rule.onNodeWithTag("setting_info_text").assertTextContains("TinyTranslate", substring = true)
+        rule.onNodeWithTag("setting_info_confirm").performClick()
+        rule.waitForIdle()
     }
 
 }

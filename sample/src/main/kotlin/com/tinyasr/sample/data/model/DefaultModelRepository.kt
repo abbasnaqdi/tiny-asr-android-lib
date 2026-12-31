@@ -6,6 +6,8 @@ import com.tinyasr.android.ModelFiles
 import com.tinyasr.android.ModelSource
 import com.tinyasr.sample.domain.*
 import com.tinyasr.android.TinyAsrCatalog
+import com.tinyasr.android.TinyTranslateCatalog
+import com.tinyasr.android.TranslateFiles
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -31,8 +33,13 @@ class DefaultModelRepository(
     private val assetOpener: ((String) -> InputStream)?,
     private val spaceProvider: (File) -> Long,
     private val ioDispatcher: CoroutineDispatcher,
+    override val translateCatalog: TinyTranslateCatalog? = null,
 ) : ModelRepository {
-    private val store = ModelStore(modelDirectory, catalog)
+    private val store = ModelStore(
+        modelDirectory, catalog,
+        translateCatalog?.assets ?: emptyMap(),
+        translateCatalog?.upstream?.revision,
+    )
     private val installer = ModelInstaller(store)
     private val locks = ConcurrentHashMap<String, Mutex>()
     private val callbacks = HashMap<String, MutableList<(DownloadProgress) -> Unit>>()
@@ -42,6 +49,7 @@ class DefaultModelRepository(
 
     init {
         validateBaseUrl(baseUrl)
+        translateCatalog?.upstream?.downloadBase?.let { validateBaseUrl(it) }
     }
 
     private fun validateBaseUrl(url: String) {
@@ -51,8 +59,11 @@ class DefaultModelRepository(
         throw ModelRepositoryException.InvalidInput("Insecure download base URL: $url")
     }
 
+    private fun findAsset(assetId: String): AssetDescriptor? =
+        catalog.asset(assetId) ?: translateCatalog?.asset(assetId)
+
     private fun requireAsset(assetId: String): AssetDescriptor =
-        catalog.asset(assetId) ?: throw ModelRepositoryException.InvalidInput("Unknown asset: $assetId")
+        findAsset(assetId) ?: throw ModelRepositoryException.InvalidInput("Unknown asset: $assetId")
 
     private fun register(assetId: String, cb: (DownloadProgress) -> Unit) {
         synchronized(callbacksLock) { callbacks.getOrPut(assetId) { ArrayList() }.add(cb) }
@@ -139,7 +150,7 @@ class DefaultModelRepository(
         }
     }
 
-    private suspend fun ensureAsset(assetId: String, onProgress: (DownloadProgress) -> Unit): InstalledModel {
+    private suspend fun ensureAsset(assetId: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledModel {
         val asset = requireAsset(assetId)
         register(assetId, onProgress)
         try {
@@ -182,7 +193,7 @@ class DefaultModelRepository(
                     val part = store.partFile(asset)
                     emit(progress(asset, if (part.isFile) part.length() else 0L, DownloadPhase.CONNECTING))
                     try {
-                        downloader.download(asset, baseUrl, part,
+                        downloader.download(asset, asset.downloadBase ?: baseUrl, part,
                             onProgress = { got, _ -> emit(DownloadProgress(asset.id, got, asset.gzipBytes, if (asset.gzipBytes > 0) (got.toDouble() / asset.gzipBytes).toFloat().coerceIn(0f, 1f) else 0f, DownloadPhase.DOWNLOADING)) },
                             checkCancelled = check)
                     } catch (e: DownloadException) {
@@ -375,18 +386,18 @@ class DefaultModelRepository(
     }
 
     internal fun deepVerify(assetId: String): Boolean {
-        val asset = catalog.asset(assetId) ?: return false
+        val asset = findAsset(assetId) ?: return false
         return store.verifyDeep(asset)
     }
 
-    override fun installed(assetId: String): InstalledModel? = catalog.asset(assetId)?.let { store.installed(it) }
+    override fun installed(assetId: String): InstalledModel? = findAsset(assetId)?.let { store.installed(it) }
 
     override fun installedPacks(): List<String> = catalog.packs.filter { store.isInstalled(requireAsset(it.id)) }.map { it.id }
 
     override fun cacheSizeBytes(): Long = store.cacheSizeBytes()
 
     override fun delete(assetId: String): Boolean {
-        val asset = catalog.asset(assetId) ?: return false
+        val asset = findAsset(assetId) ?: return false
         return store.delete(asset)
     }
 
@@ -396,6 +407,44 @@ class DefaultModelRepository(
     }
 
     override fun clearAll(): Boolean = store.clearAll()
+
+    /** Ensures one translator asset (core / language / encoder / decoder) is installed and verified. */
+    suspend fun ensureTranslateAsset(assetId: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledModel {
+        val asset = translateCatalog?.asset(assetId)
+            ?: throw ModelRepositoryException.InvalidInput("Unknown translation asset: $assetId")
+        return ensureAsset(asset.id, onProgress)
+    }
+
+    private fun translatePair(source: Language, target: Language): com.tinyasr.android.TranslatePair {
+        val c = translateCatalog ?: throw ModelRepositoryException.InvalidInput("Translation catalog is not configured")
+        val s = c.resolve(source) ?: throw ModelRepositoryException.InvalidInput("Unsupported translation language: ${source.code}")
+        val t = c.resolve(target) ?: throw ModelRepositoryException.InvalidInput("Unsupported translation language: ${target.code}")
+        if (s.code == t.code) throw ModelRepositoryException.InvalidInput("Source and target translation languages must differ")
+        return com.tinyasr.android.TranslatePair(s, t)
+    }
+
+    override fun translatePairInstalled(source: Language, target: Language): Boolean {
+        val c = translateCatalog ?: return false
+        val pair = try { translatePair(source, target) } catch (_: ModelRepositoryException.InvalidInput) { return false }
+        return c.assetsFor(pair.source, pair.target).all { store.isInstalled(it) }
+    }
+
+    override fun translatePairBytes(source: Language, target: Language): Long {
+        val c = translateCatalog ?: return 0L
+        val pair = try { translatePair(source, target) } catch (_: ModelRepositoryException.InvalidInput) { return 0L }
+        return c.assetsFor(pair.source, pair.target).sumOf { it.gzipBytes }
+    }
+
+    override suspend fun translateFiles(source: Language, target: Language): TranslateFiles? {
+        val c = translateCatalog ?: return null
+        val pair = translatePair(source, target)
+        val installed = c.assetsFor(pair.source, pair.target).map { ensureAsset(it.id) }
+        return TranslateFiles(
+            core = File(installed[0].path), source = File(installed[1].path), sourceInput = File(installed[2].path),
+            target = File(installed[3].path), targetOutput = File(installed[4].path),
+        )
+    }
+
     /** Resolves/downloads/bundled-installs local files for the library [ModelSource] contract. */
     suspend fun modelFiles(language: Language): ModelFiles? {
         if (language == Language.AUTO) {
@@ -421,7 +470,8 @@ class DefaultModelRepository(
     }
 }
 
-/** Adapter exposing the app repository to the library's [ModelSource] interface. */
-class RepositoryModelSource(private val repository: DefaultModelRepository) : ModelSource {
+/** Adapter exposing the app repository to the library [ModelSource]/[TranslateModelSource] contracts. */
+class RepositoryModelSource(private val repository: DefaultModelRepository) : ModelSource, com.tinyasr.android.TranslateModelSource {
     override suspend fun resolve(language: Language): ModelFiles? = repository.modelFiles(language)
+    override suspend fun resolve(source: Language, target: Language): TranslateFiles? = repository.translateFiles(source, target)
 }

@@ -23,6 +23,14 @@ import com.tinyasr.sample.domain.ModelRepository
 import com.tinyasr.sample.domain.ModelResolution
 import com.tinyasr.sample.domain.ThemeMode
 import com.tinyasr.sample.domain.Transcript
+import com.tinyasr.sample.domain.TranslatorEngine
+import com.tinyasr.android.TranslateConfig
+import com.tinyasr.android.TranslateFiles
+import com.tinyasr.android.TranslateModelSource
+import com.tinyasr.android.TranslateOptions
+import com.tinyasr.android.TranslatePair
+import com.tinyasr.android.TinyTranslateCatalog
+import com.tinyasr.android.loadTinyTranslateCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
@@ -49,6 +57,7 @@ class VoiceImeControllerTest {
 
     private class FakeRepository(cat: TinyAsrCatalog) : ModelRepository {
         override val catalog: TinyAsrCatalog = cat
+        override val translateCatalog: TinyTranslateCatalog? = loadTinyTranslateCatalog()
         override val modelDirectory: File = File("/tmp/ime-models")
         override val progress = MutableStateFlow<DownloadProgress?>(null)
         override fun resolve(language: Language, packId: String?): ModelResolution = ModelResolution.Unsupported(language.code)
@@ -88,6 +97,7 @@ class VoiceImeControllerTest {
         override fun statusIdle() = "idle"
         override fun statusListening() = "listening"
         override fun statusPreparing() = "preparing"
+        override fun statusTranslating() = "translating"
         override fun statusDownloading(assetId: String, downloaded: Long, total: Long) = "downloading:$assetId:$downloaded/$total"
         override fun statusPermission() = "permission"
         override fun statusError(message: String) = "error:$message"
@@ -111,22 +121,44 @@ class VoiceImeControllerTest {
         override fun searchLanguages() = "Search"
         override fun automaticTitle() = "Automatic"
         override fun shift() = "Shift"
+        override fun capsLock() = "Caps lock"
         override fun letters() = "Letters"
         override fun symbols() = "Symbols"
         override fun switchLayout() = "Switch layout"
         override fun languageButtonLabel() = "Voice language"
         override fun numbersKey() = "Numbers"
+        override fun translate() = "Translate"
+        override fun translateSpeechDesc() = "Translate speech"
+        override fun translateOnDesc() = "Translate on"
+        override fun translateOffDesc() = "Translate off"
+        override fun translateTargetTitle() = "Translate to"
+        override fun translateAutoTarget() = "Auto target"
+        override fun translateTargetButtonLabel() = "Target"
+        override fun options() = "Options"
+        override fun numberRow() = "Number row"
+        override fun keyboardOptionsTitle() = "Keyboard options"
+        override fun layoutEnglish() = "English"
+        override fun layoutPersian() = "Persian"
     }
 
     private class FakePrefs(var keyboardLang: String? = null) : AppPreferences {
         var theme = ThemeMode.System
         var appLang = AppLanguage.English
+        var kbTranslate = false
+        var kbTranslateTarget: String? = null
+        var kbNumberRow = true
         override fun themeMode(): ThemeMode = theme
         override fun setThemeMode(mode: ThemeMode) { theme = mode }
         override fun appLanguage(): AppLanguage = appLang
         override fun setAppLanguage(language: AppLanguage) { appLang = language }
         override fun keyboardLanguage(): String? = keyboardLang
         override fun setKeyboardLanguage(code: String) { keyboardLang = code }
+        override fun keyboardTranslateEnabled(): Boolean = kbTranslate
+        override fun setKeyboardTranslateEnabled(enabled: Boolean) { kbTranslate = enabled }
+        override fun keyboardTranslateTarget(): String? = kbTranslateTarget
+        override fun setKeyboardTranslateTarget(code: String?) { kbTranslateTarget = code }
+        override fun keyboardNumberRow(): Boolean = kbNumberRow
+        override fun setKeyboardNumberRow(enabled: Boolean) { kbNumberRow = enabled }
     }
 
     private class FakeSession : ListeningSession {
@@ -180,6 +212,37 @@ class VoiceImeControllerTest {
         override fun close() { closed = true }
     }
 
+    private class FakeTranslator(override val catalog: TinyTranslateCatalog) : TranslatorEngine {
+        val pairs = mutableListOf<String>()
+        val calls = mutableListOf<String>()
+        var out = "translated"
+        var translateError: Throwable? = null
+        var switchError: Throwable? = null
+        var translateBlock: (suspend (String) -> String)? = null
+        var closed = false
+        override var isPrepared = false
+        override var preparedPair: TranslatePair? = null
+        override suspend fun prepare() { isPrepared = true }
+        override suspend fun switchPair(source: Language, target: Language) {
+            switchError?.let { throw it }
+            pairs.add("${source.code}->${target.code}")
+            preparedPair = catalog.resolvePair(source, target)
+            isPrepared = true
+        }
+        override suspend fun translate(text: String, options: TranslateOptions): String {
+            calls.add("$text|${options.beamWidth}")
+            translateBlock?.let { return it(text) }
+            translateError?.let { throw it }
+            return out
+        }
+        override suspend fun unload() { isPrepared = false; preparedPair = null }
+        override fun close() { closed = true }
+    }
+
+    private val nullTranslateSource = object : TranslateModelSource {
+        override suspend fun resolve(source: Language, target: Language): TranslateFiles? = null
+    }
+
     private class Harness(scope: CoroutineScope, val repo: ModelRepository, val catalog: TinyAsrCatalog) {
         val input = FakeInput()
         val clipboard = FakeClipboard()
@@ -187,14 +250,21 @@ class VoiceImeControllerTest {
         val prefs = FakePrefs()
         var permission = true
         var engine: FakeEngine? = null
+        var translator: FakeTranslator? = null
         var factoryCalls = 0
+        var translatorFactoryCalls = 0
         val configs = mutableListOf<TinyAsrConfig>()
+        val translateConfigs = mutableListOf<TranslateConfig>()
         var controller = VoiceImeController(
             repository = repo,
             modelSource = object : com.tinyasr.android.ModelSource {
                 override suspend fun resolve(language: Language): ModelFiles? = null
             },
+            translateModelSource = object : TranslateModelSource {
+                override suspend fun resolve(source: Language, target: Language): TranslateFiles? = null
+            },
             engineFactory = { cfg -> factoryCalls++; configs.add(cfg); FakeEngine(cfg).also { engine = it } },
+            translatorFactory = { cfg -> translatorFactoryCalls++; translateConfigs.add(cfg); FakeTranslator(loadTinyTranslateCatalog()).also { translator = it } },
             preferences = prefs,
             clipboard = clipboard,
             strings = strings,
@@ -209,7 +279,9 @@ class VoiceImeControllerTest {
         controller = VoiceImeController(
             repository = repo,
             modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = object : TranslateModelSource { override suspend fun resolve(source: Language, target: Language): TranslateFiles? = null },
             engineFactory = { cfg -> factoryCalls++; configs.add(cfg); FakeEngine(cfg).also { engine = it } },
+            translatorFactory = { cfg -> translatorFactoryCalls++; translateConfigs.add(cfg); FakeTranslator(loadTinyTranslateCatalog()).also { translator = it } },
             preferences = prefs,
             clipboard = clipboard,
             strings = strings,
@@ -515,7 +587,7 @@ class VoiceImeControllerTest {
         val strings = FakeStrings()
         val c3 = VoiceImeController(repo, object : com.tinyasr.android.ModelSource {
             override suspend fun resolve(language: Language): ModelFiles? = null
-        }, { throw RuntimeException("factory") }, FakePrefs(), FakeClipboard(), strings, input, scope, { true })
+        }, nullTranslateSource, { throw RuntimeException("factory") }, { error("unused") }, FakePrefs(), FakeClipboard(), strings, input, scope, { true })
         c3.onMicClick(); advanceUntilIdle()
         assertTrue(c3.state.value.status.startsWith("error:factory"))
     }
@@ -527,7 +599,9 @@ class VoiceImeControllerTest {
         val controller = VoiceImeController(
             repository = repo,
             modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = nullTranslateSource,
             engineFactory = { cfg -> FakeEngine(cfg) },
+            translatorFactory = { FakeTranslator(loadTinyTranslateCatalog()) },
             preferences = pref,
             clipboard = FakeClipboard(),
             strings = FakeStrings(),
@@ -558,8 +632,303 @@ class VoiceImeControllerTest {
         // stored unknown falls back to AUTO
         val bad = VoiceImeController(repo, object : com.tinyasr.android.ModelSource {
             override suspend fun resolve(language: Language): ModelFiles? = null
-        }, { cfg -> FakeEngine(cfg) }, FakePrefs(keyboardLang = "nope"), FakeClipboard(), FakeStrings(), FakeInput(), newScope(), { true })
+        }, nullTranslateSource, { cfg -> FakeEngine(cfg) }, { FakeTranslator(loadTinyTranslateCatalog()) }, FakePrefs(keyboardLang = "nope"), FakeClipboard(), FakeStrings(), FakeInput(), newScope(), { true })
         assertEquals(Language.AUTO, bad.state.value.language)
+    }
+
+    @Test fun backspaceAlwaysCancelsDictationAndDeletes() = runTest {
+        val h = Harness(newScope(), FakeRepository(catalog), catalog)
+        h.controller.onMicClick(); advanceUntilIdle()
+        val session = h.engine!!.session
+        session.emit(AsrEvent.Partial(emptyList(), emptyList(), "", "", "سلام"))
+        advanceUntilIdle()
+        h.controller.backspace(); advanceUntilIdle()
+        assertTrue(session.cancelled)
+        assertFalse(h.controller.state.value.listening)
+        assertEquals("idle", h.controller.state.value.status)
+        assertEquals("سلا", h.controller.state.value.transcript)
+        assertTrue(h.input.calls.contains("back"))
+        assertTrue(h.input.calls.contains("finish"))
+        // backspace while not listening still delegates
+        val before = h.input.calls.size
+        h.controller.backspace()
+        assertEquals("back", h.input.calls.last())
+        assertEquals(before + 1, h.input.calls.size)
+        // surrogate pair removal
+        h.controller.onMicClick(); advanceUntilIdle()
+        h.engine!!.session.emit(AsrEvent.Partial(emptyList(), emptyList(), "", "", "😀"))
+        advanceUntilIdle()
+        h.controller.backspace(); advanceUntilIdle()
+        assertEquals("", h.controller.state.value.transcript)
+        // space/enter during listening cancel dictation as well
+        h.controller.onMicClick(); advanceUntilIdle()
+        val s2 = h.engine!!.session
+        h.controller.space()
+        assertTrue(s2.cancelled)
+        assertFalse(h.controller.state.value.listening)
+        h.controller.onMicClick(); advanceUntilIdle()
+        val s3 = h.engine!!.session
+        h.controller.enter()
+        assertTrue(s3.cancelled)
+        h.controller.clear()
+    }
+
+    @Test fun translationFlowPersistsBackspaceAndErrors() = runTest {
+        val pref = FakePrefs(keyboardLang = "fa")
+        val scope = newScope()
+        val repo = FakeRepository(catalog)
+        val input = FakeInput()
+        val strings = FakeStrings()
+        val engines = mutableListOf<FakeEngine>()
+        val translators = mutableListOf<FakeTranslator>()
+        val translateConfigs = mutableListOf<TranslateConfig>()
+        val controller = VoiceImeController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = object : TranslateModelSource {
+                override suspend fun resolve(source: Language, target: Language): TranslateFiles? = null
+            },
+            engineFactory = { cfg -> FakeEngine(cfg).also { engines.add(it) } },
+            translatorFactory = { cfg -> translateConfigs.add(cfg); FakeTranslator(loadTinyTranslateCatalog()).also { translators.add(it) } },
+            preferences = pref,
+            clipboard = FakeClipboard(),
+            strings = strings,
+            input = input,
+            scope = scope,
+            hasMicPermission = { true },
+        )
+        controller.setTranslateEnabled(true)
+        assertTrue(pref.kbTranslate)
+        // fa -> en
+        controller.onMicClick(); advanceUntilIdle()
+        val s1 = engines[0].session
+        s1.emit(AsrEvent.Completed(TranscriptionResult("سلام دنیا", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        val tr = translators[0]
+        assertEquals(listOf("fa->en"), tr.pairs)
+        assertEquals(listOf("سلام دنیا|4"), tr.calls)
+        assertEquals("translated", controller.state.value.transcript)
+        assertEquals("translated", input.lastComposing)
+        assertTrue(input.calls.contains("finish"))
+        // en -> fa automatic opposite
+        controller.selectLanguage(Language.ENGLISH)
+        assertEquals(Language.PERSIAN, controller.state.value.resolvedTarget)
+        val enInfo = catalog.findLanguage("en")!!
+        tr.out = "سلام"
+        controller.onMicClick(); advanceUntilIdle()
+        engines[0].session.emit(AsrEvent.Completed(TranscriptionResult("Hello", emptyList(), emptyList(), enInfo, 1f, null)))
+        advanceUntilIdle()
+        assertEquals(listOf("fa->en", "en->fa"), tr.pairs)
+        assertEquals("سلام", controller.state.value.transcript)
+        // translation error falls back to source
+        tr.translateError = RuntimeException("boom")
+        controller.onMicClick(); advanceUntilIdle()
+        engines[0].session.emit(AsrEvent.Completed(TranscriptionResult("Hi", emptyList(), emptyList(), enInfo, 1f, null)))
+        advanceUntilIdle()
+        assertEquals("Hi", controller.state.value.transcript)
+        assertTrue(controller.state.value.status.startsWith("error:"))
+        assertTrue(controller.state.value.statusIsError)
+        assertFalse(controller.state.value.translating)
+        tr.translateError = null
+        // explicit target persists and resolves; invalid ignored; auto clears
+        controller.setTranslateTarget("de")
+        assertEquals("de", pref.kbTranslateTarget)
+        assertEquals(Language.GERMAN, controller.state.value.resolvedTarget)
+        controller.setTranslateTarget("nope")
+        assertEquals(Language.GERMAN, controller.state.value.resolvedTarget)
+        controller.setTranslateTarget(null)
+        assertNull(pref.kbTranslateTarget)
+        assertEquals(Language.PERSIAN, controller.state.value.resolvedTarget)
+        // same source/target error status, source committed
+        controller.selectLanguage(Language.PERSIAN)
+        controller.setTranslateTarget("fa")
+        controller.onMicClick(); advanceUntilIdle()
+        engines[0].session.emit(AsrEvent.Completed(TranscriptionResult("متن", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertEquals("متن", controller.state.value.transcript)
+        assertTrue(controller.state.value.statusIsError)
+        controller.setTranslateTarget(null)
+        // translation disabled leaves source, no translator factory call
+        controller.setTranslateEnabled(false)
+        assertFalse(pref.kbTranslate)
+        val callsBefore = tr.calls.size
+        controller.onMicClick(); advanceUntilIdle()
+        engines[0].session.emit(AsrEvent.Completed(TranscriptionResult("خاموش", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertEquals("خاموش", controller.state.value.transcript)
+        assertEquals(callsBefore, tr.calls.size)
+        // language AUTO detects Persian -> auto target English and translate
+        controller.setTranslateEnabled(true)
+        controller.selectLanguage(Language.AUTO)
+        controller.onMicClick(); advanceUntilIdle()
+        engines[0].session.emit(AsrEvent.LanguageDetected(faInfo, 0.9f))
+        advanceUntilIdle()
+        assertEquals(Language.PERSIAN, controller.state.value.detectedLanguage)
+        assertEquals(Language.ENGLISH, controller.state.value.resolvedTarget)
+        tr.out = "Auto result"
+        engines[0].session.emit(AsrEvent.Completed(TranscriptionResult("خودکار", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertEquals(Language.AUTO, controller.state.value.language)
+        assertEquals("Auto result", controller.state.value.transcript)
+        // number row persists
+        controller.setNumberRow(false)
+        assertFalse(pref.kbNumberRow)
+        assertEquals(false, controller.state.value.numberRow)
+        // translating cancellation via mic click
+        tr.translateBlock = { kotlinx.coroutines.awaitCancellation() }
+        controller.onMicClick(); advanceUntilIdle()
+        engines[0].session.emit(AsrEvent.Completed(TranscriptionResult("لغو", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertTrue(controller.state.value.translating)
+        assertEquals("translating", controller.state.value.status)
+        controller.onMicClick(); advanceUntilIdle()
+        assertFalse(controller.state.value.translating)
+        assertEquals("idle", controller.state.value.status)
+        // repository download progress while translating updates status
+        tr.translateBlock = null; tr.out = "ok"
+        controller.onMicClick(); advanceUntilIdle()
+        engines[0].session.emit(AsrEvent.Completed(TranscriptionResult("دانلود", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertEquals("ok", controller.state.value.transcript)
+        controller.dispose()
+        assertTrue(tr.closed)
+    }
+
+    @Test fun persistedTranslationAndNumberRowLoadOnNewController() = runTest {
+        val pref = FakePrefs(keyboardLang = "en").apply {
+            kbTranslate = true
+            kbTranslateTarget = "fa-IR"
+            kbNumberRow = false
+        }
+        val controller = VoiceImeController(
+            repository = FakeRepository(catalog),
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = nullTranslateSource,
+            engineFactory = { FakeEngine(it) },
+            translatorFactory = { FakeTranslator(loadTinyTranslateCatalog()) },
+            preferences = pref,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            input = FakeInput(),
+            scope = newScope(),
+            hasMicPermission = { true },
+        )
+        assertTrue(controller.state.value.translateEnabled)
+        assertEquals(Language.PERSIAN, controller.state.value.translateTarget)
+        assertEquals(Language.PERSIAN, controller.state.value.resolvedTarget)
+        assertFalse(controller.state.value.numberRow)
+        controller.selectLanguage(Language.AUTO)
+        assertEquals(Language.PERSIAN, controller.state.value.resolvedTarget)
+        // invalid persisted target falls back to auto
+        val bad = VoiceImeController(
+            repository = FakeRepository(catalog),
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = nullTranslateSource,
+            engineFactory = { FakeEngine(it) },
+            translatorFactory = { FakeTranslator(loadTinyTranslateCatalog()) },
+            preferences = FakePrefs(keyboardLang = "fa").apply { kbTranslateTarget = "zz" },
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            input = FakeInput(),
+            scope = newScope(),
+            hasMicPermission = { true },
+        )
+        assertNull(bad.state.value.translateTarget)
+        assertEquals(Language.ENGLISH, bad.state.value.resolvedTarget)
+    }
+
+    @Test fun refreshPreferencesTranslationErrorsAndProgress() = runTest {
+        val pref = FakePrefs(keyboardLang = "fa").apply { kbTranslate = true; kbTranslateTarget = "en"; kbNumberRow = true }
+        val scope = newScope()
+        val repo = FakeRepository(catalog)
+        val input = FakeInput()
+        val clipboard = FakeClipboard()
+        val strings = FakeStrings()
+        val engines = mutableListOf<FakeEngine>()
+        val translators = mutableListOf<FakeTranslator>()
+        val controller = VoiceImeController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = nullTranslateSource,
+            engineFactory = { cfg -> FakeEngine(cfg).also { engines.add(it) } },
+            translatorFactory = { FakeTranslator(loadTinyTranslateCatalog()).also { translators.add(it) } },
+            preferences = pref,
+            clipboard = clipboard,
+            strings = strings,
+            input = input,
+            scope = scope,
+            hasMicPermission = { true },
+        )
+        // copy ignored while blank
+        controller.copy()
+        assertFalse(controller.state.value.copied)
+        // same source/target error leaves source text committed
+        pref.kbTranslateTarget = "fa"
+        controller.refreshPreferences()
+        assertEquals(Language.PERSIAN, controller.state.value.translateTarget)
+        assertEquals(Language.PERSIAN, controller.state.value.resolvedTarget)
+        controller.onMicClick(); advanceUntilIdle()
+        engines[0].session.emit(AsrEvent.Completed(TranscriptionResult("متن", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertTrue(controller.state.value.statusIsError)
+        assertEquals("متن", controller.state.value.transcript)
+        assertTrue(translators.isEmpty())
+        // target en -> translate; progress status during download; copy translated + backspace works
+        pref.kbTranslateTarget = "en"
+        pref.kbNumberRow = false
+        controller.refreshPreferences()
+        assertFalse(controller.state.value.numberRow)
+        val tr = FakeTranslator(loadTinyTranslateCatalog())
+        // new controller with a controllable translator
+        val c = VoiceImeController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = nullTranslateSource,
+            engineFactory = { cfg -> FakeEngine(cfg).also { engines.add(it) } },
+            translatorFactory = { tr },
+            preferences = pref,
+            clipboard = clipboard,
+            strings = strings,
+            input = input,
+            scope = scope,
+            hasMicPermission = { true },
+        )
+        tr.out = "مرحبا"
+        val gate = kotlinx.coroutines.CompletableDeferred<String>()
+        tr.translateBlock = { gate.await() }
+        c.onMicClick(); advanceUntilIdle()
+        engines.last().session.emit(AsrEvent.Completed(TranscriptionResult("سلام", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertTrue(c.state.value.translating)
+        repo.progress.value = DownloadProgress("tt_fa", 10, 100, 0.1f, com.tinyasr.sample.domain.DownloadPhase.DOWNLOADING)
+        advanceUntilIdle()
+        assertEquals("downloading:tt_fa:10/100", c.state.value.status)
+        repo.progress.value = null
+        gate.complete("مرحبا")
+        advanceUntilIdle()
+        assertEquals("مرحبا", c.state.value.transcript)
+        c.copy(); assertEquals("Transcript" to "مرحبا", clipboard.copies.last())
+        c.backspace(); assertEquals("مرحب", c.state.value.transcript)
+        // translator switch error -> error status
+        tr.translateBlock = null
+        tr.switchError = RuntimeException("switch boom")
+        c.onMicClick(); advanceUntilIdle()
+        engines.last().session.emit(AsrEvent.Completed(TranscriptionResult("دوباره", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertTrue(c.state.value.status.startsWith("error:switch boom"))
+        assertEquals("دوباره", c.state.value.transcript)
+        tr.switchError = null
+        // refresh ignored while listening
+        c.onMicClick(); advanceUntilIdle()
+        assertTrue("expected listening, state=${c.state.value}", c.state.value.listening)
+        val langBefore = c.state.value.language
+        pref.keyboardLang = "de"; pref.kbNumberRow = true
+        c.refreshPreferences()
+        assertEquals(langBefore, c.state.value.language)
+        assertFalse(c.state.value.numberRow)
+        c.clear()
+        controller.dispose()
+        c.dispose()
     }
 
 }

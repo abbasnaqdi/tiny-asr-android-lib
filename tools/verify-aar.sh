@@ -18,7 +18,10 @@ done
 if [ ! -f "$WORK/classes.jar" ]; then echo "MISSING classes.jar"; fail=1; fi
 if ! jar tf "$WORK/classes.jar" | grep -q "com/tinyasr/android/TinyAsr.class"; then echo "MISSING TinyAsr class"; fail=1; fi
 if ! jar tf "$WORK/classes.jar" | grep -q "com/tinyasr/android/internal/NativeBridge" && ! jar tf "$WORK/classes.jar" | grep -q "com/tinyasr/android/internal/JniNativeBridge.class"; then echo "MISSING JniNativeBridge"; fail=1; fi
-if ! jar tf "$WORK/classes.jar" | grep -q "com/tinyasr/android/tinyasr-catalog.json"; then echo "MISSING catalog resource"; fail=1; fi
+for res in tinyasr-catalog.json tinytranslate-catalog.json; do
+  if ! jar tf "$WORK/classes.jar" | grep -q "com/tinyasr/android/$res"; then echo "MISSING catalog resource $res"; fail=1; fi
+done
+if ! jar tf "$WORK/classes.jar" | grep -q "com/tinyasr/android/TinyTranslate.class"; then echo "MISSING TinyTranslate API classes"; fail=1; fi
 if unzip -l "$AAR" | grep -q "assets/"; then echo "note: unexpected assets in AAR"; fi
 if [ "$fail" -ne 0 ]; then echo "AAR VERIFICATION FAILED"; exit 1; fi
 echo "AAR VERIFICATION OK"

@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tinyasr.android.Language
 import com.tinyasr.android.loadTinyAsrCatalog
+import com.tinyasr.android.loadTinyTranslateCatalog
 import com.tinyasr.sample.data.prefs.AppPrefs
 import com.tinyasr.sample.ui.TinyAsrTheme
 import org.junit.Assert.*
@@ -52,7 +53,7 @@ class VoiceImePanelTest {
         rule.onNodeWithText("Q").performClick()
         rule.onNodeWithText("w").performClick()
         rule.onNodeWithTag("ime_backspace_key").performClick()
-        rule.onNodeWithText(" ").performClick()
+        rule.onNodeWithTag("ime_space_key").performClick()
         rule.onNodeWithTag("ime_enter_key").performClick()
         rule.onNodeWithTag("ime_mic_button").performClick()
         assertEquals(listOf("COPY", "CLEAR", "OPEN", "HIDE", "q", "Q", "w", "BACK", "SPACE", "ENTER", "MIC"), keys)
@@ -126,7 +127,153 @@ class VoiceImePanelTest {
         val defaults = ImePanelActions()
         defaults.onKey("a"); defaults.onBackspace(); defaults.onSpace(); defaults.onEnter()
         defaults.onMic(); defaults.onCopy(); defaults.onClear(); defaults.onHide(); defaults.onOpenApp()
-        defaults.onSelectLanguage(Language.AUTO)
+        defaults.onSelectLanguage(Language.AUTO); defaults.onTranslateToggle()
+        defaults.onSelectTranslateTarget("en"); defaults.onToggleNumberRow(true)
+    }
+
+    @Test fun gboardNumberRowTranslationTargetPickerOptionsAndCapsLock() {
+        val keys = mutableListOf<String>()
+        val targets = mutableListOf<String?>()
+        val rowToggles = mutableListOf<Boolean>()
+        var translateToggles = 0
+        val s = strings()
+        var state by mutableStateOf(
+            VoiceImeState(
+                status = "Ready", language = Language.PERSIAN, translationAvailable = true,
+                translateEnabled = true, resolvedTarget = Language.ENGLISH, numberRow = true,
+            )
+        )
+        val actions = ImePanelActions(
+            onKey = { keys.add(it) },
+            onTranslateToggle = { translateToggles++ },
+            onSelectTranslateTarget = { targets.add(it) },
+            onToggleNumberRow = { rowToggles.add(it) },
+        ).copy(onSelectLanguage = {})
+        val translateLanguages = loadTinyTranslateCatalog().languages
+        rule.setContent {
+            TinyAsrTheme { VoiceImePanel(state, languages, s, actions, translateLanguages) }
+        }
+        rule.waitForIdle()
+        // Gboard number row present and types digits
+        rule.onNodeWithTag("ime_number_1").assertExists().performClick()
+        rule.onNodeWithTag("ime_number_0").assertExists().performClick()
+        assertEquals(listOf("1", "0"), keys)
+        // Persian layout auto-selected; translation target chip visible and opens all-language target picker
+        rule.onNodeWithText("ض").assertExists()
+        rule.onNodeWithTag("ime_translate_toggle").assertExists()
+        rule.onNodeWithTag("ime_translate_target_button").assertExists().performClick()
+        rule.onNodeWithTag("ime_translate_target_picker").assertExists()
+        rule.onNodeWithTag("ime_translate_target_auto").assertExists()
+        rule.onNodeWithTag("ime_translate_target_en").assertExists()
+        rule.onNodeWithTag("ime_translate_target_fa").assertExists()
+        rule.onNodeWithTag("ime_translate_target_search").performTextInput("German")
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_translate_target_de").assertExists().performClick()
+        assertEquals(listOf<String?>("de"), targets)
+        rule.onNodeWithTag("ime_translate_target_picker").assertDoesNotExist()
+        // reopen and pick automatic; search with no results then clear
+        rule.onNodeWithTag("ime_translate_target_button").performClick()
+        rule.onNodeWithTag("ime_translate_target_search").performTextInput("zzzz")
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_translate_target_fa").assertDoesNotExist()
+        rule.onNodeWithTag("ime_translate_target_search").performTextClearance()
+        rule.onNodeWithTag("ime_translate_target_auto").performClick()
+        assertEquals(listOf("de", null), targets)
+        // options panel: number-row toggle, translate switch, language/target links
+        rule.onNodeWithTag("ime_options_button").performClick()
+        rule.onNodeWithTag("ime_options_panel").assertExists()
+        rule.onNodeWithTag("ime_number_row_toggle").performClick()
+        assertEquals(listOf(false), rowToggles)
+        rule.onNodeWithTag("ime_translate_switch").performClick()
+        assertEquals(1, translateToggles)
+        rule.onNodeWithTag("ime_options_translate_target").performClick()
+        rule.onNodeWithTag("ime_translate_target_picker").assertExists()
+        rule.onNodeWithTag("ime_language_button").performClick()
+        rule.onNodeWithTag("ime_language_picker").assertExists().assertExists()
+        rule.onNodeWithTag("ime_options_button").performClick()
+        rule.onNodeWithTag("ime_options_language").performClick()
+        rule.onNodeWithTag("ime_language_picker").assertExists()
+        rule.onNodeWithTag("ime_language_button").performClick()
+        // direct toolbar translate toggle
+        rule.onNodeWithTag("ime_translate_toggle").performClick()
+        assertEquals(2, translateToggles)
+        // number row hidden when disabled; translate target chip hidden when translation disabled
+        state = state.copy(numberRow = false, translateEnabled = false, translateTarget = Language.ENGLISH, resolvedTarget = Language.ENGLISH)
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_number_1").assertDoesNotExist()
+        rule.onNodeWithTag("ime_translate_target_button").assertDoesNotExist()
+        // translation unavailable hides toggle
+        state = state.copy(translationAvailable = false)
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_translate_toggle").assertDoesNotExist()
+        // switch to English layout for caps lock (shift cycle: Single -> Caps -> Off)
+        state = state.copy(language = Language.ENGLISH, numberRow = true)
+        rule.waitForIdle()
+        rule.onNodeWithText("q").assertExists()
+        rule.onNodeWithTag("ime_shift_key").performClick()
+        rule.onNodeWithText("Q").performClick() // Single consumed -> Off
+        rule.onNodeWithTag("ime_shift_key").performClick() // Single
+        rule.onNodeWithTag("ime_shift_key").performClick() // Caps
+        rule.onNodeWithTag("ime_shift_key").assertContentDescriptionEquals(s.capsLock())
+        rule.onNodeWithText("Q").performClick() // still caps
+        rule.onNodeWithText("W").performClick()
+        rule.onNodeWithTag("ime_shift_key").performClick() // Off
+        rule.onNodeWithText("e").assertExists()
+        assertTrue(keys.containsAll(listOf("Q", "W")))
+    }
+
+    @Test fun idleStatusHiddenTargetFallbackAndOverlayToggleEdges() {
+        val s = strings()
+        val targets = mutableListOf<String?>()
+        var toggles = 0
+        var state by mutableStateOf(
+            VoiceImeState(
+                status = s.statusIdle(), language = Language.AUTO, translationAvailable = true,
+                translateEnabled = true, resolvedTarget = null, numberRow = true,
+            )
+        )
+        val actions = ImePanelActions(
+            onTranslateToggle = { toggles++ },
+            onSelectTranslateTarget = { targets.add(it) },
+        )
+        rule.setContent {
+            TinyAsrTheme { VoiceImePanel(state, languages, s, actions, loadTinyTranslateCatalog().languages) }
+        }
+        rule.waitForIdle()
+        // idle status text is hidden to keep the Gboard toolbar clean
+        rule.onNodeWithTag("ime_status").assertDoesNotExist()
+        // no resolved target yet -> Auto target chip; opens picker, auto row selected
+        rule.onNodeWithTag("ime_translate_target_button").assertTextEquals("Auto").performClick()
+        rule.onNodeWithTag("ime_translate_target_auto").assertExists().performClick()
+        assertEquals(listOf<String?>(null), targets)
+        // opening options panel and clicking options again closes it
+        rule.onNodeWithTag("ime_options_button").performClick()
+        rule.onNodeWithTag("ime_options_panel").assertExists()
+        rule.onNodeWithTag("ime_options_button").performClick()
+        rule.onNodeWithTag("ime_options_panel").assertDoesNotExist()
+        // translation disabled: options panel hides translation rows, language link works
+        state = state.copy(translateEnabled = false)
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_translate_target_button").assertDoesNotExist()
+        rule.onNodeWithTag("ime_options_button").performClick()
+        rule.onNodeWithTag("ime_number_row_toggle").assertExists()
+        rule.onNodeWithTag("ime_translate_switch").assertExists()
+        rule.onNodeWithTag("ime_options_translate_target").assertDoesNotExist()
+        rule.onNodeWithTag("ime_options_language").performClick()
+        rule.onNodeWithTag("ime_language_picker").assertExists()
+        // toolbar language button toggles the same overlay closed
+        rule.onNodeWithTag("ime_language_button").performClick()
+        rule.onNodeWithTag("ime_language_picker").assertDoesNotExist()
+        // translation unavailable + permission needed + error status
+        state = state.copy(translationAvailable = false, permissionNeeded = true, statusIsError = true, status = s.statusError("x"), translateEnabled = true)
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_status").assertTextEquals(s.statusError("x"))
+        rule.onNodeWithTag("ime_open_app_button").assertExists()
+        rule.onNodeWithTag("ime_translate_toggle").assertDoesNotExist()
+        // clicking mic when not listening and translation unavailable keeps toggle hidden
+        rule.onNodeWithTag("ime_options_button").performClick()
+        rule.onNodeWithTag("ime_options_panel").assertExists()
+        rule.onNodeWithTag("ime_translate_switch").assertDoesNotExist()
     }
 
 }

@@ -13,8 +13,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Single thread that owns every native call of one engine. Serializes access to native handles,
  * keeps CPU affinity stable and avoids thread oversubscription.
  */
-internal class NativeWorker : Closeable {
-    private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "tinyasr-native").apply { isDaemon = true } }
+internal class NativeWorker(private val threadName: String = "tinyasr-native") : Closeable {
+    private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, threadName).apply { isDaemon = true } }
     private val dispatcher = executor.asCoroutineDispatcher()
     private val closed = AtomicBoolean(false)
 

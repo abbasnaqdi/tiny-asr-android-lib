@@ -97,8 +97,8 @@
 
     <string name="section_keyboard">VOICE KEYBOARD</string>
     <string name="keyboard_title">Voice typing keyboard</string>
-    <string name="keyboard_summary">Type with your voice in any app: enable TinyASR keyboard, then pick it from the keyboard switcher while typing.</string>
-    <string name="keyboard_info">TinyASR Voice is a lightweight system keyboard (InputMethodService) that shows a microphone key. Tap it, speak, and the live transcript is typed into the focused field; Copy copies the current text even while listening. Enable it in Android keyboard settings, then choose it with the keyboard button at the bottom of the screen. Microphone permission is required once from the TinyASR app; models are downloaded once and shared with the main app.</string>
+    <string name="keyboard_summary">Full Gboard-style keyboard: type in English or Persian, use the number row and symbols, or tap the mic for offline voice typing and optional translation.</string>
+    <string name="keyboard_info">TinyASR Voice is a full Jetpack Compose InputMethodService keyboard with Gboard-style ergonomics: large keys, English QWERTY + Persian layouts, optional top number row, shift/caps, hold-to-delete backspace (also cancels active dictation), numbers/symbols pages, all-language voice picker and an optional Translate toggle (TinyTranslate, beam 4 high accuracy). No brand text or transcript preview is drawn in the keyboard: dictated or translated text goes only into the focused field. Microphone permission is required once from the TinyASR app; models are shared from the app storage.</string>
     <string name="enable_keyboard">Enable keyboard</string>
     <string name="pick_keyboard">Choose keyboard</string>
     <string name="ime_shift">Shift</string>
@@ -133,7 +133,7 @@
     <string name="ime_empty">Speak to type…</string>
     <string name="section_model_storage">MODEL STORAGE</string>
     <string name="clear_models">Clear downloaded models</string>
-    <string name="about_text">TinyASR · on-device speech recognition · engine v10</string>
+    <string name="about_text">TinyASR · on-device speech recognition &amp; translation · engine v10 + TinyTranslate</string>
     <string name="about_author">Sample app by Abbas Naqdi</string>
     <string name="about_github">github.com/abbasnaqdi</string>
     <plurals name="packs_count">
@@ -158,4 +158,31 @@
     <string name="error_inference">Recognition failed: %1$s</string>
     <string name="error_closed">The engine is closed.</string>
     <string name="error_busy">Another transcription is still running.</string>
+    <string name="ime_translating">Translating…</string>
+    <string name="ime_translate">Translate</string>
+    <string name="ime_translate_speech_desc">Translate speech</string>
+    <string name="ime_translate_on_desc">Speech translation on</string>
+    <string name="ime_translate_off_desc">Speech translation off</string>
+    <string name="ime_translate_target_title">Translate to</string>
+    <string name="ime_translate_auto_target">Automatic (opposite language)</string>
+    <string name="ime_translate_target_button">Translation target</string>
+    <string name="ime_options">Keyboard options</string>
+    <string name="ime_number_row">Number row</string>
+    <string name="ime_keyboard_options_title">Keyboard options</string>
+    <string name="ime_caps_lock">Caps lock</string>
+    <string name="ime_layout_english">English</string>
+    <string name="ime_layout_persian">فارسی</string>
+    <string name="ime_asset_translation">translation model</string>
+    <string name="section_translation">TRANSLATION</string>
+    <string name="translation_enable_title">Translate transcripts</string>
+    <string name="translation_enable_summary">Optionally translate finished speech on this device with TinyTranslate (Persian ↔ English and 82 languages). Models are downloaded once.</string>
+    <string name="translation_target_title">Target language</string>
+    <string name="translation_target_summary">Language for translated transcripts</string>
+    <string name="translation_result_label">TRANSLATION · %1$s</string>
+    <string name="translating">Translating…</string>
+    <string name="copy_translation">Copy translation</string>
+    <string name="translation_info">Optional on-device translation powered by TinyTranslate (Apache-2.0, modular packs ~45 MB per pair, downloaded only when needed). High-accuracy beam search (beam 4) is used by default. The keyboard has its own translate toggle and target picker.</string>
+    <string name="keyboard_number_row_title">Number row</string>
+    <string name="keyboard_number_row_summary">Show a Gboard-style 1–0 row above the keyboard letters.</string>
+    <string name="keyboard_number_row_info">Show or hide the number row at the top of the letter keyboard. You can also toggle it from the keyboard options panel.</string>
 </resources>

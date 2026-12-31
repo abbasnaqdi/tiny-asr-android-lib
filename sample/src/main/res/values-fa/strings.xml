@@ -97,8 +97,8 @@
 
     <string name="section_keyboard">کیبورد صوتی</string>
     <string name="keyboard_title">کیبورد تایپ صوتی</string>
-    <string name="keyboard_summary">در هر برنامه‌ای با صدا تایپ کنید: کیبورد TinyASR را فعال کنید و هنگام تایپ از کلید تعویض کیبورد انتخابش کنید.</string>
-    <string name="keyboard_info">TinyASR Voice یک کیبورد سبک سیستمی (InputMethodService) با کلید میکروفون است. کلید را بزنید، صحبت کنید و متن زنده در فیلد فعال تایپ می‌شود؛ دکمهٔ کپی حتی در حین شنیدن هم متن فعلی را کپی می‌کند. در تنظیمات کیبورد اندروید فعالش کنید و با دکمهٔ کیبورد پایین صفحه انتخابش کنید. مجوز میکروفون یک‌بار از برنامهٔ TinyASR لازم است؛ مدل‌ها یک‌بار دانلود و با برنامهٔ اصلی مشترک می‌شوند.</string>
+    <string name="keyboard_summary">کیبورد کامل شبیه Gboard: انگلیسی یا فارسی تایپ کنید، از ردیف اعداد و نمادها استفاده کنید یا با میکروفون تایپ صوتی آفلاین و ترجمهٔ اختیاری را شروع کنید.</string>
+    <string name="keyboard_info">TinyASR Voice یک کیبورد کامل InputMethodService با Jetpack Compose و ارگونومی شبیه Gboard است: کلیدهای بزرگ، چیدمان انگلیسی QWERTY و فارسی، ردیف اعداد اختیاری، Shift/Caps، حذف با نگه‌داشتن (که ضبط فعال را هم لغو می‌کند)، صفحات اعداد و نمادها، انتخابگر زبان تشخیص گفتار برای همهٔ زبان‌ها و کلید ترجمهٔ اختیاری (TinyTranslate با beam 4 و دقت بالا). هیچ متن برند یا پیش‌نمایش تکراری در کیبورد نیست؛ متن دیکته یا ترجمه فقط در فیلد فعال درج می‌شود. مجوز میکروفون یک‌بار از برنامه گرفته می‌شود و مدل‌ها در حافظهٔ برنامه مشترک‌اند.</string>
     <string name="enable_keyboard">فعال‌سازی کیبورد</string>
     <string name="pick_keyboard">انتخاب کیبورد</string>
     <string name="ime_shift">شیفت</string>
@@ -133,7 +133,7 @@
     <string name="ime_empty">برای تایپ صحبت کنید…</string>
     <string name="section_model_storage">حافظهٔ مدل‌ها</string>
     <string name="clear_models">پاک کردن مدل‌های دانلودشده</string>
-    <string name="about_text">TinyASR · تشخیص گفتار روی دستگاه · موتور نسخهٔ ۱۰</string>
+    <string name="about_text">TinyASR · تشخیص گفتار و ترجمه روی دستگاه · موتور نسخهٔ ۱۰ + TinyTranslate</string>
     <string name="about_author">برنامهٔ نمونه از عباس نقدی</string>
     <string name="about_github">github.com/abbasnaqdi</string>
     <plurals name="packs_count">
@@ -158,4 +158,31 @@
     <string name="error_inference">تشخیص ناموفق بود: %1$s</string>
     <string name="error_closed">موتور بسته شده است.</string>
     <string name="error_busy">یک رونویسی دیگر هنوز در حال اجراست.</string>
+    <string name="ime_translating">در حال ترجمه…</string>
+    <string name="ime_translate">ترجمه</string>
+    <string name="ime_translate_speech_desc">ترجمهٔ گفتار</string>
+    <string name="ime_translate_on_desc">ترجمهٔ گفتار روشن</string>
+    <string name="ime_translate_off_desc">ترجمهٔ گفتار خاموش</string>
+    <string name="ime_translate_target_title">ترجمه به</string>
+    <string name="ime_translate_auto_target">خودکار (زبان مقابل)</string>
+    <string name="ime_translate_target_button">زبان مقصد ترجمه</string>
+    <string name="ime_options">تنظیمات کیبورد</string>
+    <string name="ime_number_row">ردیف اعداد</string>
+    <string name="ime_keyboard_options_title">تنظیمات کیبورد</string>
+    <string name="ime_caps_lock">قفل حروف بزرگ</string>
+    <string name="ime_layout_english">English</string>
+    <string name="ime_layout_persian">فارسی</string>
+    <string name="ime_asset_translation">مدل ترجمه</string>
+    <string name="section_translation">ترجمه</string>
+    <string name="translation_enable_title">ترجمهٔ متن‌ها</string>
+    <string name="translation_enable_summary">ترجمهٔ اختیاری گفتار تمام‌شده روی دستگاه با TinyTranslate (فارسی ↔ انگلیسی و ۸۲ زبان). مدل‌ها یک‌بار دانلود می‌شوند.</string>
+    <string name="translation_target_title">زبان مقصد</string>
+    <string name="translation_target_summary">زبان متن ترجمه‌شده</string>
+    <string name="translation_result_label">ترجمه · %1$s</string>
+    <string name="translating">در حال ترجمه…</string>
+    <string name="copy_translation">کپی ترجمه</string>
+    <string name="translation_info">ترجمهٔ اختیاری روی دستگاه با TinyTranslate (مجوز Apache-2.0، بسته‌های ماژولار حدود ۴۵ مگابایت برای هر جفت زبان که فقط هنگام نیاز دانلود می‌شوند). به‌طور پیش‌فرض از جستجوی پرتوی با دقت بالا (beam 4) استفاده می‌شود. کیبورد دکمه و انتخابگر مقصد ترجمهٔ جداگانه دارد.</string>
+    <string name="keyboard_number_row_title">ردیف اعداد</string>
+    <string name="keyboard_number_row_summary">نمایش ردیف ۱ تا ۰ شبیه Gboard در بالای حروف کیبورد.</string>
+    <string name="keyboard_number_row_info">نمایش یا پنهان‌کردن ردیف اعداد در بالای کیبورد حروف. از پنل تنظیمات کیبورد هم قابل تغییر است.</string>
 </resources>

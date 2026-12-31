@@ -26,7 +26,7 @@ cp "$LIB" "$BACKUP"
 cp "$TC/release/libtinyasr.so" "$LIB"
 cd "$ROOT"
 LLVM_PROFILE_FILE="$PROF/jvm-%p-%m.profraw" ./gradlew :library:testDebugUnitTest -x buildHostNative --rerun-tasks \
-  --tests "com.tinyasr.android.NativeBridgeTest" --tests "com.tinyasr.android.EngineFileTest" --console=plain >/tmp/tinyasr-rust-jvm.log 2>&1 || {
+  --tests "com.tinyasr.android.NativeBridgeTest" --tests "com.tinyasr.android.EngineFileTest" --tests "com.tinyasr.android.TranslateIntegrationTest" --console=plain >/tmp/tinyasr-rust-jvm.log 2>&1 || {
     echo "JVM JNI tests under instrumented library failed; see /tmp/tinyasr-rust-jvm.log" >&2; restore; exit 1; }
 restore
 "$BIN/llvm-profdata" merge -sparse "$PROF"/*.profraw -o "$PROF/merged.profdata"
@@ -35,9 +35,9 @@ OBJS="$OBJS $TC/release/libtinyasr.so"
 OUT="$ROOT/build/reports/coverage"
 mkdir -p "$OUT"
 "$BIN/llvm-cov" export $OBJS -instr-profile="$PROF/merged.profdata" \
-  --ignore-filename-regex='third_party/tinyasr|\.cargo|rustc|/tests/' > "$OUT/rust-coverage.json" 2>/tmp/tinyasr-llvmcov.err || true
+  --ignore-filename-regex='third_party/|\.cargo|rustc|/tests/' > "$OUT/rust-coverage.json" 2>/tmp/tinyasr-llvmcov.err || true
 "$BIN/llvm-cov" report $OBJS -instr-profile="$PROF/merged.profdata" \
-  --ignore-filename-regex='third_party/tinyasr|\.cargo|rustc|/tests/' > "$OUT/rust-coverage.txt"
+  --ignore-filename-regex='third_party/|\.cargo|rustc|/tests/' > "$OUT/rust-coverage.txt"
 python3 - "$OUT/rust-coverage.json" "$OUT/rust-summary.json" <<'PY'
 import json,sys
 data=json.load(open(sys.argv[1]))

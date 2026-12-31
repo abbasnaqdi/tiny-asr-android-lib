@@ -67,3 +67,45 @@ Examples: Persian `fa.tzf.gz` = https://huggingface.co/TelegramMessenger/TinyASR
 - Requests are resumed with HTTP `Range`, deduplicated per asset, and checked for free space (8 MiB slack).
 - Bundled AAR variants ship the official `.gz` files in `assets/models/`; the sample repository installs them offline with the same SHA-256 checks before trying the network.
 - The library module contains **no downloader, no storage manager and no network permission**; see `docs/ARCHITECTURE.md`.
+
+
+## TinyTranslate translation packs (optional, Apache-2.0)
+
+TinyTranslate (`https://github.com/dkaraush/tinytranslate`) is pinned to commit
+`7a5531ca12c0712394664dd7dc9f94d888c9a6c5` (`models.json` SHA-256
+`dfd81010a7cd50f313a804b4db97b180924e8bbb1fa12b8d19492a5358c55f4e`). No Hugging Face repository exists for
+these models (checked via the HF API; a direct HF lookup returns 401); the packs live in the upstream GitHub repo
+at that commit. Base URL:
+`https://raw.githubusercontent.com/dkaraush/tinytranslate/7a5531ca12c0712394664dd7dc9f94d888c9a6c5/models/`
+
+- 82 languages, 247 assets (1 shared core + 82 × 3 packs).
+- A directed pair uses 5 assets: `core`, `<src>`, `<src>_in`, `<tgt>`, `<tgt>_out`.
+- File pattern: `core.ttpack.gz`, `<lang>.ttpack.gz` (vocab + Q4 embeddings), `<lang>_in.ttpack.gz` (encoder),
+  `<lang>_out.ttpack.gz` (decoder). The app downloads the `.gz`, verifies gzip SHA-256 + decompressed raw
+  SHA-256/size, installs raw `.ttpack` files and writes `.meta` receipts with the TinyTranslate revision.
+- Persian→English (`fa→en`) uses `core`, `tt_fa`, `tt_fa_in`, `tt_en`, `tt_en_out` = **44.50 MiB** gzip /
+  53.05 MB raw. English→Persian (`en→fa`) uses `core`, `tt_en`, `tt_en_in`, `tt_fa`, `tt_fa_out` = **44.47 MiB**
+  gzip. Having both directions cached needs `core + fa + fa_in + fa_out + en + en_in + en_out` ≈ **59.0 MiB** gzip.
+
+| Asset id | Upstream file | Example URL | gz bytes | raw bytes |
+| --- | --- | --- | --- | --- |
+| `core` | `core.ttpack.gz` | [core.ttpack.gz](https://raw.githubusercontent.com/dkaraush/tinytranslate/7a5531ca12c0712394664dd7dc9f94d888c9a6c5/models/core.ttpack.gz) | 25,417,297 | 28,372,828 |
+| `tt_fa` | `fa.ttpack.gz` | [fa.ttpack.gz](https://raw.githubusercontent.com/dkaraush/tinytranslate/7a5531ca12c0712394664dd7dc9f94d888c9a6c5/models/fa.ttpack.gz) | 3,387,800 | 4,077,261 |
+| `tt_fa_in` | `fa_in.ttpack.gz` | [fa_in.ttpack.gz](https://raw.githubusercontent.com/dkaraush/tinytranslate/7a5531ca12c0712394664dd7dc9f94d888c9a6c5/models/fa_in.ttpack.gz) | 6,999,241 | 8,017,375 |
+| `tt_fa_out` | `fa_out.ttpack.gz` | [fa_out.ttpack.gz](https://raw.githubusercontent.com/dkaraush/tinytranslate/7a5531ca12c0712394664dd7dc9f94d888c9a6c5/models/fa_out.ttpack.gz) | 7,398,815 | 8,545,108 |
+| `tt_en` | `en.ttpack.gz` | [en.ttpack.gz](https://raw.githubusercontent.com/dkaraush/tinytranslate/7a5531ca12c0712394664dd7dc9f94d888c9a6c5/models/en.ttpack.gz) | 3,379,341 | 4,025,060 |
+| `tt_en_in` | `en_in.ttpack.gz` | [en_in.ttpack.gz](https://raw.githubusercontent.com/dkaraush/tinytranslate/7a5531ca12c0712394664dd7dc9f94d888c9a6c5/models/en_in.ttpack.gz) | 7,045,355 | 8,017,375 |
+| `tt_en_out` | `en_out.ttpack.gz` | [en_out.ttpack.gz](https://raw.githubusercontent.com/dkaraush/tinytranslate/7a5531ca12c0712394664dd7dc9f94d888c9a6c5/models/en_out.ttpack.gz) | 7,479,962 | 8,545,108 |
+
+All 82 languages (`en, ru, zh, uk, uz, es, ar, fa, tr, de, fr, vi, id, ko, pt, it, pl, he, ja, sr, my, ro, nl,
+cs, th, el, sk, bg, be, hu, bn, km, ms, hi, kk, hr, az, tg, am, no, sv, fi, da, ky, hy, ca, bs, lt, ur, mt, ka,
+sl, mn, lv, mk, af, et, sq, ku, mr, ta, te, ml, si, tk, kn, pa, gu, or, as, lo, is, tt, ba, yue, tl, gl, so,
+cy, jv, ps, ne`) with aliases, BCP-47 codes, names, sizes and SHA-256 are in
+[`catalog/tinytranslate-catalog.json`](../catalog/tinytranslate-catalog.json). The sample app downloads packs on
+first use (main app translation or keyboard translation toggle); the library only reads local files.
+
+Fetch translator fixtures for tests:
+
+```bash
+python3 tools/fetch_test_assets.py translate fa en
+```
