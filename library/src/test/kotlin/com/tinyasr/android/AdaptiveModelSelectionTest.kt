@@ -195,6 +195,17 @@ class AdaptiveModelSelectionTest {
         try {
             h.install(listOf("fa", "en-ru-uk", "vad", "tinylid", "tinypar"))
             val engine: EngineCoordinator = h.engine(TinyAsrConfig(language = Language.PERSIAN, powerMode = PowerMode.LowPower))
+            // recognition presets feed effective config: LowPower -> greedy + low CPU + 1 thread
+            assertEquals(1, engine.effectiveConfig().beamWidth)
+            assertTrue(engine.effectiveConfig().lowCpuMode)
+            assertEquals(Threading.Fixed(1), engine.effectiveConfig().threads)
+            val fast = h.engine(TinyAsrConfig(language = Language.PERSIAN, recognitionMode = RecognitionMode.Fast, paragraphing = false, networkAllowed = false))
+            assertEquals(1, fast.effectiveConfig().beamWidth); assertTrue(fast.effectiveConfig().lowCpuMode)
+            val acc = h.engine(TinyAsrConfig(language = Language.PERSIAN, recognitionMode = RecognitionMode.Accurate, paragraphing = false, networkAllowed = false))
+            assertEquals(8, acc.effectiveConfig().beamWidth); assertFalse(acc.effectiveConfig().lowCpuMode)
+            val explicit = h.engine(TinyAsrConfig(language = Language.PERSIAN, recognitionMode = RecognitionMode.Accurate, beamWidth = 3, networkAllowed = false))
+            assertEquals(3, explicit.effectiveConfig().beamWidth)
+            fast.close(); acc.close(); explicit.close()
             assertEquals(Language.PERSIAN, engine.currentLanguage)
             engine.prepare()
             assertTrue(engine.transcribe(TestAssets.sample("fa").wav).text.contains("سند"))
@@ -270,12 +281,12 @@ class AdaptiveModelSelectionTest {
 
     @Test fun powerModeDslAndConfigValidation() {
         val b = TinyAsrConfigBuilder().apply {
-            power { mode = PowerMode.LowPower }
-            models { ambiguityPolicy = AmbiguityPolicy.PreferDefault }
+            powerMode = PowerMode.LowPower
+            ambiguityPolicy = AmbiguityPolicy.PreferDefault
         }.build()
         assertEquals(PowerMode.LowPower, b.powerMode)
         assertEquals(AmbiguityPolicy.PreferDefault, b.ambiguityPolicy)
-        val b2 = TinyAsrConfigBuilder().apply { live { powerMode = PowerMode.LowPower; lowCpu = true; threads = Threading.Fixed(2) } }.build()
+        val b2 = TinyAsrConfigBuilder().apply { powerMode = PowerMode.LowPower; lowCpuMode = true; threads = Threading.Fixed(2) }.build()
         assertEquals(PowerMode.LowPower, b2.powerMode)
         assertTrue(b2.lowCpuMode)
         assertEquals(Threading.Fixed(2), b2.threads)

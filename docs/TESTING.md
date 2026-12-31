@@ -164,15 +164,15 @@ merged numbers.
 
 | Module | Instruction | Line | Branch | Method | Function |
 | --- | --- | --- | --- | --- | --- |
-| Kotlin library (`com.tinyasr.android.*`) | 82.63% (19468/23560) | **90.21% (2331/2584)** | **72.55% (1160/1599)** | 82.91% (757/913) | — |
-| Sample app (`com.tinyasr.sample.*`) | 86.78% (11302/13024) | **86.30% (970/1124)** | **61.38% (329/536)** | 86.30% (233/270) | — |
+| Kotlin library (`com.tinyasr.android.*`) | 82.83% (19260/23252) | **90.43% (2287/2529)** | **73.05% (1168/1599)** | 84.13% (726/863) | — |
+| Sample app (`com.tinyasr.sample.*`) | 86.78% (11303/13025) | **86.30% (970/1124)** | **61.38% (329/536)** | 86.30% (233/270) | — |
 | Rust wrapper (`native/src`) | — | **90.70% (751/828)** | — | — | **91.34% (116/127)**; regions 88.08% (1271/1443) |
 
-Per-package line/branch (library merged): `internal/audio` 86.3%/69.9% (316/366,
-197/282), `internal/pipeline` 79.7%/54.2% (141/177, 65/120), `com.tinyasr.android`
-(public API) 94.5%/80.8% (394/417, 59/73), `internal/platform` 88.9%/50.0%
-(32/36, 12/24), `internal` 89.9%/73.7% (1017/1131, 615/835), `internal/model`
-94.3%/80.4% (431/457, 213/265). Rust files: `resample.rs` 98.1%, `engine.rs`
+Per-package line/branch (library merged): `internal/audio` 86.1%/69.9% (316/367,
+197/282), `internal/pipeline` 79.8%/54.2% (142/178, 65/120), `com.tinyasr.android`
+(public API) 91.5%/79.4% (355/388, 50/63), `internal/platform` 88.9%/50.0%
+(32/36, 12/24), `internal` 90.6%/74.7% (1056/1165, 631/845), `internal/model`
+94.4%/80.4% (435/461, 213/265). Rust files: `resample.rs` 98.1%, `engine.rs`
 93.9%, `jni_api.rs` 91.6%, `affinity.rs` 91.7%, `event.rs` 75.5%.
 
 Reports: `build/reports/coverage/summary.{md,json}`, `library/build/reports/jacoco/merged/`,

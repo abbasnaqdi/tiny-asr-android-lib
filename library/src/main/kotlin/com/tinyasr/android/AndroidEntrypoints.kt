@@ -7,7 +7,7 @@ import com.tinyasr.android.internal.platform.AndroidEngine
 fun TinyAsr.Companion.create(context: Context, config: TinyAsrConfig = TinyAsrConfig()): TinyAsr =
     AndroidEngine.create(context.applicationContext ?: context, config)
 
-/** Idiomatic DSL: `TinyAsr.create(context) { language = Language.PERSIAN; models { … } }`. */
+/** Flat builder: `TinyAsr.create(context) { language = Language.PERSIAN; offline = true; model("fa", file) }`. */
 fun TinyAsr.Companion.create(context: Context, configure: TinyAsrConfigBuilder.() -> Unit): TinyAsr {
     val builder = TinyAsrConfigBuilder()
     builder.configure()

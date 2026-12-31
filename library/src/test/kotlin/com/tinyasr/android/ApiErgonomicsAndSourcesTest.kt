@@ -25,10 +25,18 @@ class ApiErgonomicsAndSourcesTest {
         val modelFile = File("/tmp/fa.tzf")
         val b = TinyAsrConfigBuilder().apply {
             language = Language.PERSIAN
-            recognition { beam = 2; paragraphing = false }
-            models { directory = dir; offline = true; model("fa", modelFile) }
-            hints { title = "Chat"; caption = "Video"; description = "Bio"; phrase("TinyASR"); phrases("سلام", "دنیا"); boost = 1.5f }
-            live { lowCpu = true; threads = Threading.Fixed(2); audio { sampleRate = 8000; chunkMillis = 40; source = AudioSource.MIC } }
+            beamWidth = 2
+            paragraphing = false
+            modelDirectory = dir
+            offline = true
+            model("fa", modelFile)
+            contextHints = ContextHints(title = "Chat", caption = "Video", description = "Bio", phrases = listOf("TinyASR", "سلام", "دنیا"), boost = 1.5f)
+            lowCpuMode = true
+            threads = Threading.Fixed(2)
+            audioConfig = AudioConfig(sampleRate = 8000, chunkMillis = 40, audioSource = AudioSource.MIC)
+            recognitionMode = RecognitionMode.Accurate
+            powerMode = PowerMode.Balanced
+            ambiguityPolicy = AmbiguityPolicy.PreferDefault
         }
         val c = b.build()
         assertEquals(Language.PERSIAN, c.language)
@@ -45,16 +53,20 @@ class ApiErgonomicsAndSourcesTest {
         assertEquals(8000, c.audioConfig.sampleRate)
         assertEquals(40, c.audioConfig.chunkMillis)
         assertEquals(AudioSource.MIC, c.audioConfig.audioSource)
-        // online toggle reflects networkAllowed
-        val online = TinyAsrConfigBuilder().apply { models { online = true; baseUrl = "https://x/" } }.build()
-        assertTrue(online.networkAllowed); assertEquals("https://x/", online.downloadBaseUrl)
-        // hints merge with existing config hints
-        val merged = TinyAsrConfigBuilder().apply {
-            contextHints = ContextHints(title = "base", phrases = listOf("a"))
-            hints { phrase("b") }
-        }.build()
-        assertEquals("base", merged.contextHints.title)
-        assertEquals(listOf("a", "b"), merged.contextHints.phrases)
+        assertEquals(RecognitionMode.Accurate, c.recognitionMode)
+        assertEquals(PowerMode.Balanced, c.powerMode)
+        assertEquals(AmbiguityPolicy.PreferDefault, c.ambiguityPolicy)
+        // defaults: paragraphing on, balanced mode, ambiguity error
+        val defaults = TinyAsrConfigBuilder().build()
+        assertTrue(defaults.paragraphing)
+        assertEquals(RecognitionMode.Balanced, defaults.recognitionMode)
+        assertEquals(PowerMode.Automatic, defaults.powerMode)
+        assertEquals(AmbiguityPolicy.Error, defaults.ambiguityPolicy)
+        assertTrue(defaults.networkAllowed)
+        // inline online/offline toggles
+        val online = TinyAsrConfigBuilder().apply { offline = true; downloadBaseUrl = "https://x/" }.build()
+        assertFalse(online.networkAllowed); assertEquals("https://x/", online.downloadBaseUrl)
+        TinyAsrConfigBuilder().apply { offline = false }.build().let { assertTrue(it.networkAllowed) }
     }
 
     @Test fun modelFileInfersAssetIdsAndRejectsUnknown() {

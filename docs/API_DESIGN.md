@@ -30,6 +30,7 @@ val asr = TinyAsr.create(context) {          // Application or Activity context 
     beamWidth = 4                            // 0 = upstream default (4), 1 = greedy
     lowCpuMode = false                       // upstream low_cpu live option
     paragraphing = true                      // use tinypar when available (auto-downloaded)
+    recognitionMode = RecognitionMode.Balanced // Fast (beam 1 + low CPU) / Balanced (beam 4) / Accurate (beam 8)
     threads = Threading.AUTO                 // AUTO = big cores, or Fixed(n)
     modelDirectory = null                    // default: context.filesDir/models
     downloadBaseUrl = null                   // tests/mirrors; default catalog HF pinned URL
@@ -360,3 +361,13 @@ session.events.collect { event ->
 val code = Language.catalog().first { it.baseCode == "uz" && it.script == "Cyrl" }.code
 val asr = TinyAsr.create(context) { language = Language.of(code) }
 ```
+
+
+## Final API shape (post-implementation adjustment)
+
+The public creation API keeps the immutable `TinyAsrConfig` as the canonical model and exposes a
+**flat** `TinyAsrConfigBuilder` (`beamWidth`, `offline`, `model(assetId, file)`, `contextHints = …`,
+`recognitionMode = …`, `powerMode = …`, `ambiguityPolicy = …`). Nested scopes (`recognition { }`,
+`models { }`, `hints { }`, `live { }`) from early drafts were removed because they added indirection
+without making the common case shorter. `RecognitionMode` maps to full-context beam width and
+low-CPU live decoding (upstream ships one weight set per pack, not separate fast/accurate models).

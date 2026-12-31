@@ -13,6 +13,7 @@ import com.tinyasr.android.ModelManager
 import com.tinyasr.android.AmbiguityPolicy
 import com.tinyasr.android.LanguageInfo
 import com.tinyasr.android.PowerMode
+import com.tinyasr.android.RecognitionMode
 import com.tinyasr.android.PrepareProgress
 import com.tinyasr.android.ResolvedLanguage
 import com.tinyasr.android.Threading
@@ -111,14 +112,22 @@ internal class EngineCoordinator(
         } else TinyAsrException.Inference(d)
     }
 
-    private fun effectiveConfig(): TinyAsrConfig {
+    internal fun effectiveConfig(): TinyAsrConfig {
         val low = config.powerMode == PowerMode.LowPower
+        val fast = config.recognitionMode == RecognitionMode.Fast
+        val accurate = config.recognitionMode == RecognitionMode.Accurate
+        val beam = when {
+            config.beamWidth != 0 -> config.beamWidth
+            low || fast -> 1
+            accurate -> 8
+            else -> 0
+        }
         return config.copy(
             language = activeLanguage,
             packId = activePackId,
-            lowCpuMode = low || config.lowCpuMode,
+            lowCpuMode = low || fast || config.lowCpuMode,
             threads = if (low) Threading.Fixed(1) else config.threads,
-            beamWidth = if (low && config.beamWidth == 0) 1 else config.beamWidth,
+            beamWidth = beam,
         )
     }
 

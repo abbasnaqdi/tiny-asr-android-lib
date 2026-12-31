@@ -200,6 +200,17 @@ The script:
    so its permission-denied test starts from a clean state;
 4. runs the Gradle connected task(s).
 
+### Release APK (installable sample)
+
+```bash
+./gradlew :sample:assembleRelease
+# sample/build/outputs/apk/release/sample-release.apk (13 MB, debug-key signed so it installs directly)
+adb install -r sample/build/outputs/apk/release/sample-release.apk
+```
+
+The `Release` GitHub workflow (`.github/workflows/release.yml`) builds this APK on a tag and attaches
+it to the GitHub Release (requires the repository to be public for anonymous downloads).
+
 ## 9. Build and run the sample app
 
 ```bash

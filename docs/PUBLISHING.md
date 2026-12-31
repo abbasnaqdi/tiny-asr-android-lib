@@ -76,7 +76,7 @@ at a tag. Requirements and configuration:
   the external consumer project are verified; JitPack cannot be built until the
   public repository exists.
 
-## 4. GitHub Actions CI (`.github/workflows/ci.yml`)
+## 4. GitHub Actions CI (`.github/workflows/ci.yml`) and Release (`.github/workflows/release.yml`)
 
 Jobs configured:
 
@@ -94,6 +94,27 @@ Jobs configured:
    target), runs consumer connected tests; uploads coverage reports.
 5. **rust-coverage** — `tools/rust-coverage.sh` (llvm-cov over `native/src`
    with unit + real-model + host JNI tests).
+
+- `release.yml` (tags `v*`/`1.*` or manual dispatch) builds the debug-signed,
+  directly-installable sample APK (`:sample:assembleRelease`) and library AAR,
+  and creates/updates a GitHub Release attaching `tinyasr-sample-<tag>.apk`,
+  `tinyasr-android-<tag>.aar` and `SHA256SUMS` using the runner's automatic
+  `GITHUB_TOKEN` (`permissions: contents: write`). No repository secrets are
+  required.
+- `ci.yml` keeps the push/PR job lean (catalog check, Rust tests, host-native
+  JVM tests, release AAR/APK build, AAR verification, local-Maven consumer
+  build). The emulator coverage job is manual (`workflow_dispatch`) to avoid
+  burning GitHub Free minutes or red builds from emulator flakiness.
+- **GitHub Free account notes** (verified against GitHub docs, 2026): GitHub
+  Releases (including uploaded release assets, 2 GiB per file) are available on
+  both public and private repositories on the Free plan. Actions on public
+  repositories use standard hosted runners without a minute cap; private
+  repositories get 2,000 free minutes/month. Creating a release with
+  `GITHUB_TOKEN` inside a workflow works on Free. **Private-repo release assets
+  require a logged-in collaborator to download**, so the repo must be public
+  for a direct public APK download. No release has been created remotely yet
+  because this repository is private and no valid GitHub API token is available
+  locally (see §7); pushing a tag once the repo is public triggers the workflow.
 
 These workflow files were written and YAML-checked locally but have not been
 executed by GitHub Actions in this environment (no remote runner). Their first
@@ -127,7 +148,7 @@ remote run should be treated as verification, not assumed.
 - [ ] JitPack remote build + consumer resolution — **blocked** (public GitHub
       repository could not be created; see §7).
 
-## 7. Publication verification log (2026-12-30)
+## 7. Publication verification log (updated 2026-12-31)
 
 - **Local Maven — verified.** `./gradlew :library:publishToMavenLocal -PVERSION_NAME=1.0.0`
   wrote `~/.m2/repository/com/github/abbasnaqdi/tiny-asr-android-lib/1.0.0/{aar,pom,module,-sources.jar}`;
@@ -137,7 +158,8 @@ remote run should be treated as verification, not assumed.
 - **GitHub repository — pushed.** The account created `git@github.com:abbasnaqdi/tiny-asr-android-lib.git`
   using Git's **SHA-256 object format**. The local SHA-1 history was converted with
   `git fast-export | git fast-import` into a SHA-256 repository (same commits/trees/messages; hashes
-  differ) and pushed: `main` and tag `1.0.0` at commit `4d21751…` (SHA-256). Note: an earlier attempt to
+  differ) and pushed: `main` and tags `1.0.0`/`v1.0.0` (SHA-256); the history was later updated with
+  documentation/API commits (see `git log`). Note: an earlier attempt to
   create `abbasnaqdi/tiny-asr-android-lib` failed because `GITHUB_TOKEN` returns HTTP 401 Bad credentials and
   SSH cannot create repositories; that is no longer relevant for pushing.
 - **JitPack — blocked (repository is private).** Unauthenticated GitHub API
@@ -152,8 +174,16 @@ remote run should be treated as verification, not assumed.
   # from mavenLocal() to maven("https://jitpack.io"), then:
   (cd consumer-test && ./gradlew :app:assembleDebug :app:connectedDebugAndroidTest)
   ```
-- **GitHub Actions — not remotely executed** (no remote repo/runner); workflow YAML is committed
-  and its steps mirror the locally verified commands.
+- **GitHub Actions — not remotely executed** (no remote runner / repository is private and
+  `GITHUB_TOKEN` returns 401); workflow YAML is committed and mirrors the locally verified commands.
+- **GitHub Release (sample APK) — prepared, blocked on visibility/token.** Locally
+  `./gradlew :sample:assembleRelease` produces a 13 MB debug-signed `sample-release.apk` that
+  installs and launches on the API 34 x86_64 emulator (verified via `adb install` + UI dump).
+  `.github/workflows/release.yml` attaches it to a GitHub Release on tag push. The repository is
+  still private (unauthenticated GitHub API 404, JitPack 401) and no valid `GITHUB_TOKEN` is
+  available locally, so the release object/assets cannot be created from this environment yet.
+  Once the repo is public, pushing a tag (e.g. `v1.0.0`) triggers the release workflow and the APK
+  is directly downloadable from the Releases page.
 
 ## 8. Troubleshooting JitPack
 

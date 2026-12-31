@@ -22,10 +22,19 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    signingConfigs {
+        getByName("debug")
+    }
     buildTypes {
         getByName("debug") {
             enableAndroidTestCoverage = true
             enableUnitTestCoverage = true
+        }
+        getByName("release") {
+            // Sample release is signed with the debug key so the downloadable APK is directly installable.
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
     buildFeatures { compose = true }

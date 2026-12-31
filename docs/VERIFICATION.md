@@ -168,3 +168,22 @@ Full table in `docs/ARTIFACT_SIZES.md`. Summary:
 - AARs (final build after adaptive-switching additions): universal model-free 2.38 MB; per-ABI
   1.07 / 0.98 / 1.21 MB; bundled `-fa` 40.85 MB, `-en` 38.43 MB, `-auto-en-fa` 78.13 MB;
   `SHA256SUMS` in `dist/1.0.0/`.
+
+
+## Release APK and GitHub Release workflow (2026-12-31)
+
+- `./gradlew :sample:assembleRelease` builds `sample/build/outputs/apk/release/sample-release.apk`
+  (13 MB, debug-key signed via the sample module's `signingConfig = debug`; `isMinifyEnabled = false`).
+- Verified on the API 34 x86_64 emulator:
+  - `adb install -r sample-release.apk` → `Success`;
+  - `adb shell am start -n com.tinyasr.sample/.MainActivity` → PID alive, UI dump contains
+    `TinyASR`, `Auto`, `Detects the spoken language`, `Speak.`, `Open file`, `Record`;
+  - no `FATAL EXCEPTION` in logcat.
+- `.github/workflows/release.yml` triggers on tags `v*`/`1.*` (and manual dispatch), builds the
+  sample release APK + library AAR, and creates a GitHub Release with both assets + `SHA256SUMS`
+  using `GITHUB_TOKEN` (`permissions: contents: write`). It was pushed with tag `v1.0.0`.
+- GitHub Free check (docs, 2026): Releases and release assets (up to 2 GiB/file) work on public and
+  private repos; Actions hosted runners are unlimited for public repos and 2,000 minutes/month for
+  private repos. **Private-repo release downloads require a logged-in collaborator**, so the
+  repository must be made public for anonymous APK download. Locally `GITHUB_TOKEN` is invalid (401)
+  and the repo is private, so the remote release could not be verified from this environment.
