@@ -152,6 +152,6 @@ V = verified in source/docs, T = tested, I = inferred, U = unknown.
 
 - **Decision**: vendor upstream source by pinned revision in `native/third_party/tinyasr` and
   lock our Cargo dependencies; commit `Cargo.lock`; commit ABI `.so` built by
-  `tools/build-all-abis.sh` with pinned NDK r28c and `--locked`; add CI workflow verifying
+  `tools/build-all-abis.sh` with pinned NDK r28c and `--locked`; verify locally via `./build.sh`
   catalog, Rust tests/coverage, Kotlin unit tests/coverage, AAR contents/ELF, and instrumented
   tests (when an emulator is available); JitPack builds the Gradle project only.

@@ -208,8 +208,14 @@ The script:
 adb install -r sample/build/outputs/apk/release/sample-release.apk
 ```
 
-The `Release` GitHub workflow (`.github/workflows/release.yml`) builds this APK on a tag and attaches
-it to the GitHub Release (requires the repository to be public for anonymous downloads).
+The GitHub Release workflow was removed (account billing lock; no Actions/payment used). Stage
+release files for direct download with:
+```bash
+tools/stage_release_assets.sh 1.0.0      # copies APK/AARs into releases/, extracts JAR, writes SHA256SUMS
+GH_TOKEN=... tools/publish_github_release.sh 1.0.0 v1.0.0   # optional GitHub Release attachment
+```
+Without a token, create the GitHub Release manually in the web UI and drag & drop the files from
+`releases/` (free, no Actions).
 
 ## 9. Build and run the sample app
 

@@ -43,7 +43,7 @@ tinyasr-android/
 ├── catalog/tinyasr-catalog.json   generated registry (single source of truth)
 ├── tools/                         build scripts, catalog builder/checker, sample fetcher, coverage
 ├── docs/                          design + final technical docs
-├── .github/workflows/             CI: validation, coverage, release
+├── releases/                      Direct-download APK/AAR/JAR + SHA256SUMS (no Actions)
 ├── LICENSE, NOTICE, README.md
 ```
 
@@ -164,28 +164,15 @@ Verify POM dependencies (coroutines only), AAR contents (3 `.so`, classes, catal
 - If JitPack build fails due to environment, record exact log and fall back to documenting
   local Maven verification; never claim verified JitPack resolution without a successful fetch.
 
-## 6. CI (`.github/workflows/ci.yml`)
+## 6. Release without GitHub Actions (2026-12-31)
 
-Jobs (Ubuntu, JDK 21, Android SDK preinstalled runner + NDK r28c, Rust stable + targets):
-
-1. **catalog**: `python3 tools/build_catalog.py --check` (needs upstream models? In CI, no
-   upstream models checkout! Solution: `--check-upstream` compares committed catalog with HF; a
-   full regeneration check runs only where models exist. CI runs `--check-upstream` + a
-   consistency test that the Kotlin parser accepts catalog and all invariants (38/100/73)).
-2. **rust**: `cargo test --locked` in `native/` (host), `cargo build --release --locked`; native
-   ELF verification of committed `.so`; optional rebuild for ABI reproducibility comparison
-   (size/stripped) — rebuild requires NDK in CI (runner has NDK? Install via sdkmanager).
-3. **android**: `./gradlew :library:testDebugUnitTest :library:lint :library:assembleRelease`
-   (host native built via Gradle task) + coverage report + AAR inspection test.
-4. **instrumented** (optional emulator job using reactivecircus/android-emulator-runner):
-   push sample model fixtures (fetched by `tools/fetch_test_assets.py` from HF/FLEURS) and run
-   `:library:connectedDebugAndroidTest :sample:connectedDebugAndroidTest`.
-5. **coverage-gate**: parse Kover XML/HTML + cargo coverage; fail if below 100% thresholds
-   configured per module (see COVERAGE_STRATEGY); publish reports as artifacts.
-6. **sample-apk**: assemble debug APK artifact.
-
-Release workflow: on tag, verify catalog, tests, build AAR, create GitHub release with AAR and
-checksums.
+GitHub Actions were removed: the account is billing-locked ("The job was not started because your
+account is locked due to a billing issue.") and no financial info is available. The equivalent
+local flow is `./build.sh --version 1.0.0` (catalog check, native build + verify, tests, AAR/dist
+variants), `./gradlew :sample:assembleRelease` (sample APK), `tools/stage_release_assets.sh`
+(copies APK/AARs into `releases/`, extracts the classes/catalog JAR, writes `SHA256SUMS`), and
+optionally `tools/publish_github_release.sh` with a free fine-grained token (or manual GitHub web
+UI upload) to create a GitHub Release. `docs/PUBLISHING.md` §4/§9 documents the full process.
 
 ## 7. Reproducibility checklist
 

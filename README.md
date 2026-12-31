@@ -45,21 +45,40 @@ listening and `INTERNET` if models are downloaded at runtime. Request
 `RECORD_AUDIO` from the app when the user starts recording;
 `startListening()` throws `TinyAsrException.PermissionRequired` otherwise.
 
-> **Publication status:** code is public at
-> `github.com/abbasnaqdi/tiny-asr-android-lib` (`main` + tags `1.0.0`/`v1.0.0`;
-> Git SHA-256 object format, commits authored as `naqdi.ab@gmail.com`). The
-> sample APK can be downloaded directly from the repository:
-> [`releases/tinyasr-sample-1.0.0.apk`](releases/tinyasr-sample-1.0.0.apk)
-> (`releases/SHA256SUMS` alongside it). GitHub Actions and tag-created GitHub
-> Releases are temporarily blocked because the GitHub account is billing-locked
-> (“The job was not started because your account is locked due to a billing
-> issue”); workflows are manual-only to stop failure-email noise and
-> `.github/workflows/release.yml` will publish the APK as a Release asset once
-> billing is restored. JitPack still returns 401; local Maven publication and the
-> independent `consumer-test` project are verified. See `docs/PUBLISHING.md` §7
-> and §9. With AGP 9.5's built-in Kotlin, put `org.jetbrains.kotlin.android` 2.5.0
-> (or newer) on the consumer build classpath to read the library's Kotlin 2.5
-> metadata.
+> **Publication status:** the repository
+> `github.com/abbasnaqdi/tiny-asr-android-lib` is public (`main` + tags
+> `1.0.0`/`v1.0.0`; Git SHA-256 object format, commits authored as
+> `naqdi.ab@gmail.com`). **GitHub Actions were removed** (the account is
+> billing-locked and has no financial info); no Actions or billing are needed.
+> Prebuilt files are committed under [`releases/`](releases/README.md) for direct
+> download: APK, universal + per-ABI AARs, JAR and `SHA256SUMS`. A GitHub Release
+> object can be created manually via the GitHub web UI or with
+> `tools/publish_github_release.sh` using a free fine-grained token. JitPack
+> still returns 401; local Maven publication and the independent `consumer-test`
+> project are verified. See `docs/PUBLISHING.md` §4/§7. With AGP 9.5's built-in
+> Kotlin, put `org.jetbrains.kotlin.android` 2.5.0 (or newer) on the consumer
+> build classpath to read the library's Kotlin 2.5 metadata.
+
+## Direct downloads (no GitHub Actions needed)
+
+All files are committed under `releases/`; raw base URL:
+`https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/`
+
+| File | Size | Description |
+| --- | --- | --- |
+| [`tinyasr-sample-1.0.0.apk`](releases/tinyasr-sample-1.0.0.apk) | 13.8 MB | Installable Compose sample APK (debug-key signed; downloads models on first use) |
+| [`tinyasr-android-1.0.0.aar`](releases/tinyasr-android-1.0.0.aar) | 2.53 MB | Universal library AAR (all 3 ABIs) |
+| [`tinyasr-android-1.0.0-arm64-v8a.aar`](releases/tinyasr-android-1.0.0-arm64-v8a.aar) | 1.12 MB | `arm64-v8a` AAR |
+| [`tinyasr-android-1.0.0-armeabi-v7a.aar`](releases/tinyasr-android-1.0.0-armeabi-v7a.aar) | 1.01 MB | `armeabi-v7a` AAR |
+| [`tinyasr-android-1.0.0-x86_64.aar`](releases/tinyasr-android-1.0.0-x86_64.aar) | 1.26 MB | `x86_64` AAR |
+| [`tinyasr-android-1.0.0.jar`](releases/tinyasr-android-1.0.0.jar) | 446 KB | Classes + catalog resource JAR (`classes.jar` from the AAR) |
+| [`SHA256SUMS`](releases/SHA256SUMS) | — | SHA-256 checksums |
+
+Verify with `cd releases && sha256sum -c SHA256SUMS`. To attach these files to a
+proper GitHub Release later (still without Actions): drag & drop them at
+`https://github.com/abbasnaqdi/tiny-asr-android-lib/releases/new?tag=v1.0.0`, or
+run `GH_TOKEN=... tools/publish_github_release.sh 1.0.0 v1.0.0` with a free
+fine-grained token (Contents: Read and write).
 
 ## Quick start
 
@@ -231,12 +250,11 @@ Toolchain pinned to the latest stable releases verified on 2026-12-31: Gradle
 activity-compose 1.13.1, lifecycle 2.11.1, coroutines 1.11.0, Kover 0.9.11,
 JaCoCo 0.8.16, Rust 1.101.0, `jni` 0.22.5, NDK r28c (API 37.1).
 
-Sample APK: direct download
-[`releases/tinyasr-sample-1.0.0.apk`](releases/tinyasr-sample-1.0.0.apk)
-(13.8 MB, debug-key signed). `.github/workflows/release.yml` builds and attaches
-it to a GitHub Release when run manually after the account billing lock is
-resolved; locally `./gradlew :sample:assembleRelease` produces
-`sample/build/outputs/apk/release/sample-release.apk`.
+Sample APK and library files: direct downloads in [`releases/`](releases/README.md)
+(APK, universal + per-ABI AARs, JAR, `SHA256SUMS`). Rebuild/stage locally with
+`./build.sh --version 1.0.0 && ./gradlew :sample:assembleRelease && tools/stage_release_assets.sh 1.0.0`;
+`tools/publish_github_release.sh` optionally creates a GitHub Release with those
+assets using a free fine-grained token (no GitHub Actions).
 
 ## Tests and coverage
 
@@ -286,6 +304,7 @@ Vazirmatn (sample font) is OFL-1.1. See `NOTICE` and
 - `arm64-v8a` and `armeabi-v7a` are compiled and ELF-verified but not
   runtime-tested on physical devices in this environment (x86_64 emulator and
   host are runtime-verified).
-- GitHub Actions cannot start while the account is billing-locked; JitPack
-  resolution still returns 401. Direct APK download is available from the repo;
-  see `docs/PUBLISHING.md` §7/§9.
+- GitHub Actions were removed (account billing lock; not needed). JitPack
+  resolution still returns 401; direct downloads are available in `releases/`.
+  A GitHub Release object requires one manual/token action; see
+  `docs/PUBLISHING.md` §4/§7.

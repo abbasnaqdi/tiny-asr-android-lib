@@ -215,9 +215,17 @@ Full table in `docs/ARTIFACT_SIZES.md`. Summary:
   on the API 34 x86_64 emulator (`TinyASR`, `Auto`, `Open file`, `Record` visible; no crash).
 - **Git author email:** all commits rewritten to `Abbas Naqdi <naqdi.ab@gmail.com>` (Gmail)
   and force-pushed with tags `1.0.0`/`v1.0.0` (SHA-256 object format preserved; same trees).
-- **GitHub Actions failure emails:** workflows updated to latest action majors
-  (`checkout@v7`, `setup-java@v6`, `setup-gradle@v6`, `setup-android@v4` packages,
-  `setup-python@v7`, `upload-artifact@v7`, `softprops/action-gh-release@v3`,
-  `android-emulator-runner@v2.38.0`), actionlint-clean, and CI commands replayed from a clean
-  clone locally. Remote run logs are inaccessible from here (private repo, invalid local token);
-  if failures persist, inspect the failing run in the Actions tab / account Actions billing.
+- **GitHub Actions failure emails:** root cause confirmed from the now-public Actions pages:
+  “The job was not started because your account is locked due to a billing issue.” It was not a
+  workflow/code bug. Because the account has no financial info, `.github/workflows/` was removed
+  entirely, so no automatic runs/failure emails can occur. Release no longer needs Actions:
+  `releases/` now contains APK + universal/ABI AARs + JAR + `SHA256SUMS` for direct download,
+  `tools/stage_release_assets.sh` stages local builds, and `tools/publish_github_release.sh`
+  (or manual GitHub web UI) creates a GitHub Release with a free token/no payment if desired.
+- **Latest-version recheck (end of 2026-12-31):** AGP 9.5.3, Kotlin 2.5.0, coroutines 1.11.0,
+  Compose BOM 2026.12.00, core-ktx 1.20.0, activity-compose 1.13.1, lifecycle 2.11.1,
+  androidx test 1.3.0/espresso 3.7.0/uiautomator 2.4.1, JUnit 4.13.2, Kover 0.9.11,
+  JaCoCo 0.8.16, Gradle 9.9.4, jni 0.22.5, Rust 1.101.0 are the latest stable releases;
+  upstream TinyASR commit `c2e03f2` is latest. Direct files verified: `sha256sum -c` passes,
+  raw APK URL HTTP 200 (13,792,547 bytes), JAR contains `TinyAsr.class`, `JniNativeBridge.class`
+  and `tinyasr-catalog.json`.
