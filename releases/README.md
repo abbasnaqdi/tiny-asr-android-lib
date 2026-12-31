@@ -1,19 +1,16 @@
 # TinyASR Android 1.0.0 — direct downloads
 
-These files are committed to the public repository so they can be downloaded directly **without
-GitHub Actions, billing, tokens or a GitHub Release object**. Raw base URL:
+These four files are committed to the public repository so they can be downloaded directly
+**without GitHub Actions, billing, tokens or a GitHub Release object**. Raw base URL:
 
 `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/`
 
 | File | Size | What it is |
 | --- | --- | --- |
-| [`tinyasr-sample-1.0.0.apk`](tinyasr-sample-1.0.0.apk) | 13.8 MB | Installable Compose sample app (debug-key signed; `adb install -r`). Model-free: downloads models from the pinned Hugging Face revision on first use. |
-| [`tinyasr-android-1.0.0.aar`](tinyasr-android-1.0.0.aar) | 2.53 MB | Universal library AAR with prebuilt `.so` for `arm64-v8a`, `armeabi-v7a`, `x86_64`, manifest, consumer rules and catalog resource. |
-| [`tinyasr-android-1.0.0-arm64-v8a.aar`](tinyasr-android-1.0.0-arm64-v8a.aar) | 1.12 MB | ABI-specific AAR (`arm64-v8a`). |
-| [`tinyasr-android-1.0.0-armeabi-v7a.aar`](tinyasr-android-1.0.0-armeabi-v7a.aar) | 1.01 MB | ABI-specific AAR (`armeabi-v7a`). |
-| [`tinyasr-android-1.0.0-x86_64.aar`](tinyasr-android-1.0.0-x86_64.aar) | 1.26 MB | ABI-specific AAR (`x86_64`). |
-| [`tinyasr-android-1.0.0.jar`](tinyasr-android-1.0.0.jar) | 446 KB | Classes + catalog resource extracted from the AAR (`classes.jar`). For compilation/tooling; it has no `.so`, manifest or Android resources — use the AAR on Android. |
-| [`SHA256SUMS`](SHA256SUMS) | — | SHA-256 checksums of all files above. |
+| [`tinyasr-sample-1.0.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.0.0.apk) | 13.8 MB | Installable Compose sample app (debug-key signed; `adb install -r`). Model-free: downloads models from the pinned Hugging Face revision on first use. |
+| [`tinyasr-android-1.0.0.aar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.0.0.aar) | 2.53 MB | Universal library AAR with prebuilt `.so` for `arm64-v8a`, `armeabi-v7a`, `x86_64`, manifest, consumer rules and catalog resource. |
+| [`tinyasr-android-1.0.0.jar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.0.0.jar) | 446 KB | Classes + catalog resource extracted from the AAR (`classes.jar`). For compilation/tooling; it has no `.so`, manifest or Android resources — use the AAR on Android. |
+| [`SHA256SUMS`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/SHA256SUMS) | — | SHA-256 checksums of the three files above. |
 
 ```bash
 cd releases && sha256sum -c SHA256SUMS
@@ -26,20 +23,22 @@ cd releases && sha256sum -c SHA256SUMS
   `implementation(files("libs/tinyasr-android-1.0.0.aar"))` (plus `kotlinx-coroutines-core`
   1.11.0 via the AAR's POM; on AGP 9.5's built-in Kotlin add `org.jetbrains.kotlin.android`
   2.5.0 or newer to the build classpath). See `docs/API.md` and `README.md`.
-- Bundled-model AARs (`-fa`, `-en`, `-auto-en-fa`) can be built locally with `./build.sh`
-  (outputs in `dist/1.0.0/`); they were not committed here because of their size.
+- Other build outputs (per-ABI AARs, bundled-model `-fa`/`-en`/`-auto-en-fa` AARs) are created
+  locally by `./build.sh` in `dist/1.0.0/` but are intentionally not committed here; models are
+  downloaded from Hugging Face at runtime.
+
+## Scripts
+
+- `tools/stage_release_assets.sh 1.0.0` — copies these four files from `dist/` + the built sample
+  APK into `releases/`, extracts the JAR and writes `SHA256SUMS`. **It does not build anything.**
+- `tools/publish_github_release.sh 1.0.0 v1.0.0` — uploads these staged files to a GitHub Release
+  using a free fine-grained token (`GH_TOKEN=...`, Contents: Read and write); without a token it
+  prints manual drag-and-drop steps. **It does not build anything and needs no GitHub Actions.**
 
 ## Creating a GitHub Release later (optional, still no Actions)
 
-GitHub Actions are intentionally removed (the account is billing-locked and no financial info is
-available). Creating a Release object needs authentication once:
-
 - **Manual (free, no token/payment)**: open
   `https://github.com/abbasnaqdi/tiny-asr-android-lib/releases/new?tag=v1.0.0`, title
-  `TinyASR Android 1.0.0`, drag & drop the files above + `SHA256SUMS`, publish.
-- **Token script (free fine-grained PAT, Contents: Read and write on this repo)**:
-  `GH_TOKEN=github_pat_xxx tools/publish_github_release.sh 1.0.0 v1.0.0`
-  (interactive dry-run without token prints the manual steps).
-
-Rebuild/stage future versions locally with:
-`./build.sh --version 1.0.1 && ./gradlew :sample:assembleRelease && tools/stage_release_assets.sh 1.0.1`.
+  `TinyASR Android 1.0.0`, drag & drop `tinyasr-sample-1.0.0.apk`, `tinyasr-android-1.0.0.aar`,
+  `tinyasr-android-1.0.0.jar` and `SHA256SUMS`, publish.
+- **Token script (free fine-grained PAT)**: `GH_TOKEN=github_pat_xxx tools/publish_github_release.sh 1.0.0 v1.0.0`.

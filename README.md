@@ -24,6 +24,10 @@ leaves the device.
 | --- | --- | --- | --- |
 | ![empty](docs/screenshots/01_empty_light.png) | ![fa](docs/screenshots/06_persian_result_light.png) | ![lang](docs/screenshots/02_language_sheet_light.png) | ![settings](docs/screenshots/04_settings_light.png) |
 
+**Download the sample APK:** [`tinyasr-sample-1.0.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.0.0.apk) (13.8 MB;
+installable on Android 8.0+). See [Direct downloads](#direct-downloads-no-github-actions-needed)
+for the library AAR, JAR and checksums.
+
 ## Add it to your app
 
 ```kotlin
@@ -51,7 +55,7 @@ listening and `INTERNET` if models are downloaded at runtime. Request
 > `naqdi.ab@gmail.com`). **GitHub Actions were removed** (the account is
 > billing-locked and has no financial info); no Actions or billing are needed.
 > Prebuilt files are committed under [`releases/`](releases/README.md) for direct
-> download: APK, universal + per-ABI AARs, JAR and `SHA256SUMS`. A GitHub Release
+> download: sample APK, universal AAR, JAR and `SHA256SUMS` (only these four). A GitHub Release
 > object can be created manually via the GitHub web UI or with
 > `tools/publish_github_release.sh` using a free fine-grained token. JitPack
 > still returns 401; local Maven publication and the independent `consumer-test`
@@ -61,24 +65,20 @@ listening and `INTERNET` if models are downloaded at runtime. Request
 
 ## Direct downloads (no GitHub Actions needed)
 
-All files are committed under `releases/`; raw base URL:
-`https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/`
+Only these four files are committed under `releases/`:
 
-| File | Size | Description |
+| Download | Size | Description |
 | --- | --- | --- |
-| [`tinyasr-sample-1.0.0.apk`](releases/tinyasr-sample-1.0.0.apk) | 13.8 MB | Installable Compose sample APK (debug-key signed; downloads models on first use) |
-| [`tinyasr-android-1.0.0.aar`](releases/tinyasr-android-1.0.0.aar) | 2.53 MB | Universal library AAR (all 3 ABIs) |
-| [`tinyasr-android-1.0.0-arm64-v8a.aar`](releases/tinyasr-android-1.0.0-arm64-v8a.aar) | 1.12 MB | `arm64-v8a` AAR |
-| [`tinyasr-android-1.0.0-armeabi-v7a.aar`](releases/tinyasr-android-1.0.0-armeabi-v7a.aar) | 1.01 MB | `armeabi-v7a` AAR |
-| [`tinyasr-android-1.0.0-x86_64.aar`](releases/tinyasr-android-1.0.0-x86_64.aar) | 1.26 MB | `x86_64` AAR |
-| [`tinyasr-android-1.0.0.jar`](releases/tinyasr-android-1.0.0.jar) | 446 KB | Classes + catalog resource JAR (`classes.jar` from the AAR) |
-| [`SHA256SUMS`](releases/SHA256SUMS) | — | SHA-256 checksums |
+| [`tinyasr-sample-1.0.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.0.0.apk) | 13.8 MB | Installable Compose sample APK (debug-key signed; downloads models on first use) |
+| [`tinyasr-android-1.0.0.aar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.0.0.aar) | 2.53 MB | Universal library AAR (all 3 ABIs) |
+| [`tinyasr-android-1.0.0.jar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.0.0.jar) | 446 KB | Classes + catalog resource JAR (`classes.jar` from the AAR) |
+| [`SHA256SUMS`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/SHA256SUMS) | — | SHA-256 checksums |
 
-Verify with `cd releases && sha256sum -c SHA256SUMS`. To attach these files to a
-proper GitHub Release later (still without Actions): drag & drop them at
-`https://github.com/abbasnaqdi/tiny-asr-android-lib/releases/new?tag=v1.0.0`, or
-run `GH_TOKEN=... tools/publish_github_release.sh 1.0.0 v1.0.0` with a free
-fine-grained token (Contents: Read and write).
+Verify with `cd releases && sha256sum -c SHA256SUMS`. To attach these files to a proper GitHub
+Release later (still without Actions): drag & drop them at
+`https://github.com/abbasnaqdi/tiny-asr-android-lib/releases/new?tag=v1.0.0`, or run
+`GH_TOKEN=... tools/publish_github_release.sh 1.0.0 v1.0.0` with a free fine-grained token
+(Contents: Read and write).
 
 ## Quick start
 
@@ -144,6 +144,9 @@ Helpers: `session.awaitResult { partial -> }` collects a session and returns the
 final `TranscriptionResult` (throws typed errors).
 
 ## Models, languages and resolution
+
+**Sample app download:** [`tinyasr-sample-1.0.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.0.0.apk) — models are downloaded automatically from the pinned Hugging Face revision on first use.
+
 
 - **Smart resolution**: installed/bundled/local models are used first even if
   that is not the catalog-default pack. If several installed packs match the
@@ -251,10 +254,11 @@ activity-compose 1.13.1, lifecycle 2.11.1, coroutines 1.11.0, Kover 0.9.11,
 JaCoCo 0.8.16, Rust 1.101.0, `jni` 0.22.5, NDK r28c (API 37.1).
 
 Sample APK and library files: direct downloads in [`releases/`](releases/README.md)
-(APK, universal + per-ABI AARs, JAR, `SHA256SUMS`). Rebuild/stage locally with
-`./build.sh --version 1.0.0 && ./gradlew :sample:assembleRelease && tools/stage_release_assets.sh 1.0.0`;
-`tools/publish_github_release.sh` optionally creates a GitHub Release with those
-assets using a free fine-grained token (no GitHub Actions).
+(only APK, universal AAR, JAR, `SHA256SUMS`). `./build.sh` builds native libs, tests, the release
+AAR and `dist/` variants (per-ABI and bundled `-fa`/`-en`/`-auto-en-fa` stay local); the sample
+APK is built with `./gradlew :sample:assembleRelease`. `tools/stage_release_assets.sh 1.0.0` only
+copies/stages those four files (it does not compile); `tools/publish_github_release.sh` only
+uploads them (free token or manual web UI, no GitHub Actions).
 
 ## Tests and coverage
 

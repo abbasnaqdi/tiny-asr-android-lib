@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Stage locally-built release files into releases/ for direct download from the public repo
-# (no GitHub Actions / billing required). Usage: tools/stage_release_assets.sh [version]
+# Stage the 4 release files into releases/ for direct download from the public repo (no GitHub
+# Actions / billing required): sample APK, universal AAR, classes/catalog JAR, SHA256SUMS.
+# This script does NOT compile anything; build first with ./build.sh and
+# ./gradlew :sample:assembleRelease. Usage: tools/stage_release_assets.sh [version]
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="${1:-1.0.0}"
@@ -12,9 +14,6 @@ OUT="$ROOT/releases"
 mkdir -p "$OUT"
 rm -f "$OUT"/tinyasr-*.apk "$OUT"/tinyasr-*.aar "$OUT"/tinyasr-*.jar "$OUT/SHA256SUMS"
 cp "$APK" "$OUT/tinyasr-sample-$VERSION.apk"
-for abi in arm64-v8a armeabi-v7a x86_64; do
-  cp "$DIST/tinyasr-android-$VERSION-$abi.aar" "$OUT/"
-done
 cp "$DIST/tinyasr-android-$VERSION.aar" "$OUT/"
 # Classes (and catalog resource) JAR extracted from the universal AAR; native .so stay in the AAR.
 unzip -p "$DIST/tinyasr-android-$VERSION.aar" classes.jar > "$OUT/tinyasr-android-$VERSION.jar"

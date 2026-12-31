@@ -170,7 +170,7 @@ GitHub Actions were removed: the account is billing-locked ("The job was not sta
 account is locked due to a billing issue.") and no financial info is available. The equivalent
 local flow is `./build.sh --version 1.0.0` (catalog check, native build + verify, tests, AAR/dist
 variants), `./gradlew :sample:assembleRelease` (sample APK), `tools/stage_release_assets.sh`
-(copies APK/AARs into `releases/`, extracts the classes/catalog JAR, writes `SHA256SUMS`), and
+(copies APK + universal AAR into `releases/`, extracts the classes/catalog JAR, writes `SHA256SUMS`; no build), and
 optionally `tools/publish_github_release.sh` with a free fine-grained token (or manual GitHub web
 UI upload) to create a GitHub Release. `docs/PUBLISHING.md` §4/§9 documents the full process.
 

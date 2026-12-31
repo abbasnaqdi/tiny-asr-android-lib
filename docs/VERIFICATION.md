@@ -219,7 +219,7 @@ Full table in `docs/ARTIFACT_SIZES.md`. Summary:
   “The job was not started because your account is locked due to a billing issue.” It was not a
   workflow/code bug. Because the account has no financial info, `.github/workflows/` was removed
   entirely, so no automatic runs/failure emails can occur. Release no longer needs Actions:
-  `releases/` now contains APK + universal/ABI AARs + JAR + `SHA256SUMS` for direct download,
+  `releases/` now contains APK + universal AAR + JAR + `SHA256SUMS` (only these four) for direct download,
   `tools/stage_release_assets.sh` stages local builds, and `tools/publish_github_release.sh`
   (or manual GitHub web UI) creates a GitHub Release with a free token/no payment if desired.
 - **Latest-version recheck (end of 2026-12-31):** AGP 9.5.3, Kotlin 2.5.0, coroutines 1.11.0,

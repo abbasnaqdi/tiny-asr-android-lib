@@ -62,15 +62,20 @@ issue.`). Nothing in the build or release path needs Actions.
 
 ### 4.1 Direct downloads committed in the repo (available now)
 
-`releases/` holds the built universal/per-ABI AARs, the classes/catalog JAR, the installable
-sample APK and `SHA256SUMS`. Raw base URL:
+`releases/` holds only the four release files: the universal AAR, the classes/catalog JAR, the
+installable sample APK and `SHA256SUMS`. Raw base URL:
 `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/`
 
 - `tinyasr-sample-1.0.0.apk` (13.8 MB; debug-signed, directly installable, model-free)
-- `tinyasr-android-1.0.0.aar` (2.53 MB universal) and per-ABI `-arm64-v8a`, `-armeabi-v7a`,
-  `-x86_64` AARs
+- `tinyasr-android-1.0.0.aar` (2.53 MB universal)
 - `tinyasr-android-1.0.0.jar` (classes + catalog resource, 446 KB)
 - `SHA256SUMS`; see `releases/README.md` for details.
+
+`tools/stage_release_assets.sh` does not compile anything — it copies these four files from
+already-built outputs (`dist/1.0.0/` + the sample APK), extracts the JAR and writes checksums.
+`tools/publish_github_release.sh` also only uploads staged files. Building is separate:
+`./build.sh` builds native/tests/AAR + `dist/` variants (per-ABI and bundled model AARs remain
+local), and `./gradlew :sample:assembleRelease` builds the sample APK.
 
 Rebuild and re-stage locally (no CI):
 
@@ -122,7 +127,7 @@ once — GitHub Actions are not involved:
 - [x] Catalog matches pinned HF revision.
 - [x] LICENSE / NOTICE / attribution / dependency licenses.
 - [x] README, BUILDING, HOW_IT_WORKS, API, LANGUAGES, MODELS, TESTING.
-- [x] Direct release files staged in `releases/` (APK, AARs, JAR, SHA256SUMS) and verified.
+- [x] Direct release files staged in `releases/` (APK, universal AAR, JAR, SHA256SUMS) and verified.
 - [x] GitHub Actions removed (no billing/no Actions dependency).
 - [ ] 100% first-party coverage target (measured gaps documented in TESTING.md).
 - [ ] ARM hardware runtime verification (no ARM device available).
@@ -143,7 +148,7 @@ once — GitHub Actions are not involved:
   are `Abbas Naqdi <naqdi.ab@gmail.com>` (Gmail; previously `a.naghdi@mahsan.co`), and
   force-pushed with tags `1.0.0`/`v1.0.0`.
 - **Release files — available directly.** `releases/` contains the 13.8 MB sample APK, universal
-  AAR, three per-ABI AARs, classes/catalog JAR and `SHA256SUMS`; `sha256sum -c SHA256SUMS` passes
+  AAR, classes/catalog JAR and `SHA256SUMS`; `sha256sum -c SHA256SUMS` passes
   and the raw APK URL returns HTTP 200 (`content-length: 13792547`).
 - **GitHub Actions — removed.** Root cause of the failure emails was confirmed from the public
   Actions page (`CI` run 8 / `Release` run 4): *“The job was not started because your account is
