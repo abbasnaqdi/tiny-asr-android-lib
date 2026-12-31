@@ -98,16 +98,17 @@ Actions used (latest tags verified via GitHub API): `actions/checkout@v7`,
 All workflows pass `actionlint` and the commands were replayed from a clean clone
 locally.
 
-- `release.yml` (tags `v*`/`1.*` or manual dispatch) builds the debug-signed,
-  directly-installable sample APK (`:sample:assembleRelease`) and library AAR,
-  and creates/updates a GitHub Release attaching `tinyasr-sample-<tag>.apk`,
-  `tinyasr-android-<tag>.aar` and `SHA256SUMS` using the runner's automatic
-  `GITHUB_TOKEN` (`permissions: contents: write`). No repository secrets are
-  required.
-- `ci.yml` keeps the push/PR job lean (catalog check, Rust tests, host-native
-  JVM tests, release AAR/APK build, AAR verification, local-Maven consumer
-  build). The emulator coverage job is manual (`workflow_dispatch`) to avoid
-  burning GitHub Free minutes or red builds from emulator flakiness.
+- `release.yml` (`workflow_dispatch` only while billing-locked; originally tag
+  `v*`/`1.*`) builds the debug-signed, directly-installable sample APK
+  (`:sample:assembleRelease`) and library AAR, and creates/updates a GitHub
+  Release attaching `tinyasr-sample-<tag>.apk`, `tinyasr-android-<tag>.aar` and
+  `SHA256SUMS` using the runner's automatic `GITHUB_TOKEN`
+  (`permissions: contents: write`). No repository secrets are required.
+- `ci.yml` is also `workflow_dispatch` only right now (push/PR triggers removed
+  to stop automatic failure emails caused by the GitHub account billing lock —
+  see §9). The `verify` job covers catalog check, Rust tests, host-native JVM
+  tests, release AAR/APK build, AAR verification and local-Maven consumer build.
+  The `instrumented` job is manual-only.
 - **GitHub Free account notes** (verified against GitHub docs, 2026): GitHub
   Releases (including uploaded release assets, 2 GiB per file) are available on
   both public and private repositories on the Free plan. Actions on public
@@ -210,3 +211,41 @@ remote run should be treated as verification, not assumed.
 | Wrong published version on future tags | pass `-PVERSION_NAME="${VERSION:-1.0.0}"` (JitPack sets `VERSION` from the tag) |
 | Old build cached after re-tag | use JitPack "Rebuild" / bump the tag |
 
+
+
+## 9. GitHub Actions failure emails — root cause and fix (2026-12-31)
+
+The GitHub Actions page for the latest runs (`CI` run 8 / `Release` run 4, commit
+`43069fb`, repository now public) shows the exact annotation:
+
+> `The job was not started because your account is locked due to a billing issue.`
+
+So the failure emails were **not workflow/code failures** — GitHub refuses to
+start any job on the account until the billing issue is resolved. Fix steps for
+the account owner:
+
+1. Open GitHub → Settings → Billing and plans, clear the failed payment /
+   spending limit / locked state (a private-repo Actions minute limit or failed
+   card can lock the account).
+2. Once unlocked, run the workflows manually from the Actions tab
+   (`workflow_dispatch`) — both workflows are manual-only right now so pushes do
+   not produce failure-email spam.
+3. Optionally re-add automatic triggers in `.github/workflows/ci.yml`
+   (`push: branches: [main]`, `pull_request`) and
+   `.github/workflows/release.yml` (`push: tags: ['v*', '1.*']`).
+
+Because Actions cannot run and no valid `GITHUB_TOKEN` is available locally, a
+GitHub Release object could not be created from this environment. The built,
+installable sample APK is therefore committed directly for immediate download:
+`releases/tinyasr-sample-1.0.0.apk` (13.8 MB) with `releases/SHA256SUMS`; raw URL
+`https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.0.0.apk`.
+Once billing is fixed, running the Release workflow (or pushing a tag after
+re-enabling triggers) creates the proper GitHub Release with the same APK + AAR +
+checksums.
+
+JitPack status after the repository became public: the GitHub web page and
+anonymous HTTPS `git ls-remote` return 200, but
+`https://jitpack.io/com/github/abbasnaqdi/tiny-asr-android-lib/1.0.0/build.log`
+still returns **HTTP 401 "Repo not found or no token provided"** (cache-busted).
+No JitPack build/claim is made; this may require a JitPack sign-in/lookup or
+depend on JitPack's handling of SHA-256 repositories.

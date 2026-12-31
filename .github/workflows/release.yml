@@ -1,8 +1,8 @@
 name: Release
 
+# Manual-only until the GitHub account billing lock is resolved (automatic tag triggers fail at
+# startup). Re-add `push: tags: ['v*', '1.*']` after fixing billing.
 on:
-  push:
-    tags: [ 'v*', '1.*' ]
   workflow_dispatch:
     inputs:
       version:

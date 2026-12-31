@@ -1,9 +1,9 @@
 name: CI
 
+# Manual-only while the GitHub account is billing-locked (Actions fails at startup on any
+# automatic trigger and emails failure notifications). Re-add push/pull_request triggers after
+# resolving billing in GitHub Settings → Billing and plans.
 on:
-  push:
-    branches: [ main ]
-  pull_request:
   workflow_dispatch:
 
 permissions:
