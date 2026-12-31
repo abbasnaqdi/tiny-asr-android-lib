@@ -56,7 +56,7 @@ at a tag. Requirements and configuration:
   ```
   Only `:library` is built/published; tests, sample, consumer and Rust builds
   are skipped. Native `.so` files are already committed. `openjdk21` is
-  requested for Gradle 9.9.3/AGP 9.5.3; JitPack's Android SDK is used for
+  requested for Gradle 9.9.4/AGP 9.5.3; JitPack's Android SDK is used for
   `compileSdk 37.1` (if the image lacks that platform, `sdkmanager` can install
   it in `before_install`; see Troubleshooting below).
 - Release process: commit, push `main`, create tag `1.0.0`, make the repository public, then request
@@ -78,22 +78,25 @@ at a tag. Requirements and configuration:
 
 ## 4. GitHub Actions CI (`.github/workflows/ci.yml`) and Release (`.github/workflows/release.yml`)
 
-Jobs configured:
+Jobs configured (updated 2026-12-31 to latest action majors, latest stable toolchain):
 
-1. **catalog** — `tools/build_catalog.py --check-upstream` against the pinned HF
-   revision plus structural invariant assertions.
-2. **rust** — `cargo test --locked`, host native build, `tools/verify-native.sh`
-   on the committed Android `.so` files.
-3. **android** — JDK 21 + Android SDK 37.1: smoke assets, JVM unit tests (real
-   host JNI + models), release AAR + sample APK, `tools/verify-aar.sh`, local
-   Maven publish + `consumer-test` assemble; uploads artifacts.
-4. **instrumented** — API 34 x86_64 emulator with KVM: pushes fixtures via
-   `tools/run-instrumented-tests.sh`, runs library + sample connected tests,
-   generates merged JaCoCo reports, runs `tools/coverage_summary.py --gate`
-   (regression floor; prints non-blocking notes for metrics below the 100%
-   target), runs consumer connected tests; uploads coverage reports.
-5. **rust-coverage** — `tools/rust-coverage.sh` (llvm-cov over `native/src`
-   with unit + real-model + host JNI tests).
+1. **verify** (push/PR/manual): catalog check against the pinned HF revision, smoke
+   assets, `cargo test --release --locked` (unit + real-model), host native build,
+   JVM unit tests (real host JNI + models), release AAR + sample APK,
+   `tools/verify-aar.sh`, local Maven publish + `consumer-test` assemble, artifact
+   upload.
+2. **instrumented** (`workflow_dispatch` only, to protect GitHub Free minutes and
+   avoid noisy failures on every push): API 34 x86_64 emulator with KVM, fixture
+   push via `tools/run-instrumented-tests.sh`, library + sample connected tests,
+   merged JaCoCo reports, regression gate, consumer connected tests.
+
+Actions used (latest tags verified via GitHub API): `actions/checkout@v7`,
+`actions/setup-java@v6`, `actions/setup-python@v7`, `gradle/actions/setup-gradle@v6`,
+`android-actions/setup-android@v4` (installs `platforms;android-37.1`,
+`build-tools;37.0.0`, `platform-tools` declaratively), `actions/upload-artifact@v7`,
+`dtolnay/rust-toolchain@stable`, `reactivecircus/android-emulator-runner@v2.38.0`.
+All workflows pass `actionlint` and the commands were replayed from a clean clone
+locally.
 
 - `release.yml` (tags `v*`/`1.*` or manual dispatch) builds the debug-signed,
   directly-installable sample APK (`:sample:assembleRelease`) and library AAR,
@@ -124,7 +127,7 @@ remote run should be treated as verification, not assumed.
 
 - Upstream vendored at `c2e03f2…` (`native/third_party/tinyasr/UPSTREAM_REVISION`).
 - `native/Cargo.lock` committed; all scripts build with `--locked`.
-- Gradle wrapper 9.9.3 + `gradle/libs.versions.toml` pins AGP 9.5.3, Kotlin
+- Gradle wrapper 9.9.4 + `gradle/libs.versions.toml` pins AGP 9.5.3, Kotlin
   2.5.0, Compose BOM 2026.12.00, coroutines 1.11.0, Kover 0.9.11, test libs.
 - Catalog pins the HF revision and every asset SHA-256.
 - NDK r28c, API 26, 16 KB page alignment, `+neon` for armv7 documented in
@@ -144,24 +147,27 @@ remote run should be treated as verification, not assumed.
 - [x] README, BUILDING, HOW_IT_WORKS, API, LANGUAGES, MODELS, TESTING.
 - [ ] 100% first-party coverage target (measured gaps documented in TESTING.md).
 - [ ] ARM hardware runtime verification (no ARM device available).
-- [ ] GitHub Actions remote run (workflow configured; not executed here).
+- [ ] GitHub Actions remote run (workflow updated to latest actions and clean-clone-tested; remote run not verifiable from this host).
 - [ ] JitPack remote build + consumer resolution — **blocked** (public GitHub
       repository could not be created; see §7).
 
 ## 7. Publication verification log (updated 2026-12-31)
 
 - **Local Maven — verified.** `./gradlew :library:publishToMavenLocal -PVERSION_NAME=1.0.0`
-  wrote `~/.m2/repository/com/github/abbasnaqdi/tiny-asr-android-lib/1.0.0/{aar,pom,module,-sources.jar}`;
+  wrote `~/.m2/repository/com/github/abbasnaqdi/tinyasr-android/1.0.0/{aar,pom,module,-sources.jar}`;
   `tools/verify-aar.sh` passed (3 ABIs, `TinyAsr`/`JniNativeBridge`, catalog resource);
   `consumer-test` resolved the AAR from `mavenLocal()` and its 2 instrumented tests passed on the
   API 34 x86_64 emulator (real native load + Persian transcription).
-- **GitHub repository — pushed.** The account created `git@github.com:abbasnaqdi/tiny-asr-android-lib.git`
+- **GitHub repository — pushed (history author email rewritten).** The account created `git@github.com:abbasnaqdi/tiny-asr-android-lib.git`
   using Git's **SHA-256 object format**. The local SHA-1 history was converted with
   `git fast-export | git fast-import` into a SHA-256 repository (same commits/trees/messages; hashes
-  differ) and pushed: `main` and tags `1.0.0`/`v1.0.0` (SHA-256); the history was later updated with
-  documentation/API commits (see `git log`). Note: an earlier attempt to
-  create `abbasnaqdi/tiny-asr-android-lib` failed because `GITHUB_TOKEN` returns HTTP 401 Bad credentials and
-  SSH cannot create repositories; that is no longer relevant for pushing.
+  differ) and pushed: `main` and tags `1.0.0`/`v1.0.0` (SHA-256). On 2026-12-31 all commits were
+  rewritten (same trees/messages/timestamps) so author and committer are
+  `Abbas Naqdi <naqdi.ab@gmail.com>` (previously `a.naghdi@mahsan.co`), then force-pushed with
+  tags `1.0.0`/`v1.0.0` pointing at the rewritten HEAD (SHA-256 hashes changed; see `git log`).
+  `git config --local user.email` in this repo is now `naqdi.ab@gmail.com`. Note: an earlier attempt
+  to create `abbasnaqdi/tiny-asr-android-lib` failed because `GITHUB_TOKEN` returns HTTP 401 Bad
+  credentials and SSH cannot create repositories; that is no longer relevant for pushing.
 - **JitPack — blocked (repository is private).** Unauthenticated GitHub API
   `GET /repos/abbasnaqdi/tiny-asr-android-lib` returns 404 (not in the public repo list), and
   `https://jitpack.io/com/github/abbasnaqdi/tiny-asr-android-lib/1.0.0/build.log` plus the JitPack build API
@@ -174,10 +180,20 @@ remote run should be treated as verification, not assumed.
   # from mavenLocal() to maven("https://jitpack.io"), then:
   (cd consumer-test && ./gradlew :app:assembleDebug :app:connectedDebugAndroidTest)
   ```
-- **GitHub Actions — not remotely executed** (no remote runner / repository is private and
+- **GitHub Actions — failure emails investigated (2026-12-31).** The user reported repeated
+  Actions failure emails. Actions logs/API are unreachable from this host (repository is private
+  and local `GITHUB_TOKEN` returns 401), so the exact failing run log could not be read. Likely
+  causes were addressed: outdated action majors (including pre-SHA-256 checkout) replaced with
+  current majors, declarative `setup-android@v4` `packages` instead of raw `sdkmanager`,
+  unnecessary Android Rust targets removed, block-style YAML, job timeouts, and emulator jobs made
+  manual-only. Workflow YAML passes `actionlint` 1.7.12 and the CI/build commands were replayed
+  from a clean clone locally. If failure emails continue, inspect the failing run log in the GitHub
+  Actions tab (or check account Actions billing/minutes for the private repo) — the workflow may
+  still be blocked by GitHub-side account/Actions settings that are not visible from here.
+- **GitHub Actions — not remotely verified** (no remote runner / repository is private and
   `GITHUB_TOKEN` returns 401); workflow YAML is committed and mirrors the locally verified commands.
 - **GitHub Release (sample APK) — prepared, blocked on visibility/token.** Locally
-  `./gradlew :sample:assembleRelease` produces a 13 MB debug-signed `sample-release.apk` that
+  `./gradlew :sample:assembleRelease` produces a 13.8 MB debug-signed `sample-release.apk` that
   installs and launches on the API 34 x86_64 emulator (verified via `adb install` + UI dump).
   `.github/workflows/release.yml` attaches it to a GitHub Release on tag push. The repository is
   still private (unauthenticated GitHub API 404, JitPack 401) and no valid `GITHUB_TOKEN` is

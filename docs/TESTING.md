@@ -153,7 +153,7 @@ sentence. Qwen/hi punctuation final mark came from the model.)
 
 ## 4. Coverage (measured)
 
-Tools: JaCoCo 0.8.14 merged reports (`:library:jacocoMergedReport`,
+Tools: JaCoCo 0.8.16 merged reports (`:library:jacocoMergedReport`,
 `:sample:jacocoMergedReport`) combining AGP unit-test coverage and connected
 instrumentation `.ec` data over original Kotlin class output; Rust via
 `llvm-cov`/`llvm-profdata` (`tools/rust-coverage.sh`) over `native/src` with
@@ -164,16 +164,16 @@ merged numbers.
 
 | Module | Instruction | Line | Branch | Method | Function |
 | --- | --- | --- | --- | --- | --- |
-| Kotlin library (`com.tinyasr.android.*`) | 82.83% (19260/23252) | **90.43% (2287/2529)** | **73.05% (1168/1599)** | 84.13% (726/863) | — |
+| Kotlin library (`com.tinyasr.android.*`) | 82.87% (19030/22964) | **90.48% (2253/2490)** | **73.00% (1157/1585)** | 85.58% (706/825) | — |
 | Sample app (`com.tinyasr.sample.*`) | 86.78% (11303/13025) | **86.30% (970/1124)** | **61.38% (329/536)** | 86.30% (233/270) | — |
-| Rust wrapper (`native/src`) | — | **90.70% (751/828)** | — | — | **91.34% (116/127)**; regions 88.08% (1271/1443) |
+| Rust wrapper (`native/src`) | — | **91.64% (811/885)** | — | — | **91.78% (134/146)**; regions 86.82% (935/1077) |
 
 Per-package line/branch (library merged): `internal/audio` 86.1%/69.9% (316/367,
 197/282), `internal/pipeline` 79.8%/54.2% (142/178, 65/120), `com.tinyasr.android`
-(public API) 91.5%/79.4% (355/388, 50/63), `internal/platform` 88.9%/50.0%
+(public API) 92.0%/79.6% (321/349, 39/49), `internal/platform` 88.9%/50.0%
 (32/36, 12/24), `internal` 90.6%/74.7% (1056/1165, 631/845), `internal/model`
-94.4%/80.4% (435/461, 213/265). Rust files: `resample.rs` 98.1%, `engine.rs`
-93.9%, `jni_api.rs` 91.6%, `affinity.rs` 91.7%, `event.rs` 75.5%.
+94.4%/80.4% (435/461, 213/265). Rust files: `resample.rs` 97.1%, `engine.rs`
+93.0%, `jni_api.rs` 93.1%, `affinity.rs` 87.9%, `event.rs` 76.8%.
 
 Reports: `build/reports/coverage/summary.{md,json}`, `library/build/reports/jacoco/merged/`,
 `sample/build/reports/jacoco/merged/`, `build/reports/coverage/rust-coverage.{txt,json}`.

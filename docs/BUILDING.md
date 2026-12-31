@@ -1,20 +1,20 @@
 # Manual Build Instructions
 
 Every command below was executed on the development host (Linux x86_64,
-2026-12-30). Paths are relative to the repository root (`tiny-asr-lib`).
+2026-12-31). Paths are relative to the repository root (`tiny-asr-lib`).
 
 ## 1. Required tools
 
 | Tool | Verified version | Notes |
 | --- | --- | --- |
 | Linux x86_64 host | — | Build host only; consumers don't need it |
-| Rust (rustup) | rustup toolchain `stable-x86_64-unknown-linux-gnu` = rustc/cargo **1.96.0** | `~/.cargo/bin` must come before `/usr/bin` (distro `/usr/bin/rustc` is 1.97.1 with host-only std) |
+| Rust (rustup) | rustup toolchain `stable-x86_64-unknown-linux-gnu` = rustc/cargo **1.101.0** | `~/.cargo/bin` must come before `/usr/bin` (distro `/usr/bin/rustc` is 1.97.1 with host-only std) |
 | Rust targets | `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`, host `x86_64-unknown-linux-gnu` | `rustup target list --installed` |
 | cargo-ndk | 4.1.2 in `~/.cargo/bin` | `cargo ndk --version` via cargo |
 | JDK | OpenJDK 21.0.13.1 | `JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64` |
 | Android SDK | `$HOME/Archive/Other/AndroidSDK` | `ANDROID_HOME`/`ANDROID_SDK_ROOT`; platforms 26–37.1; build-tools 34–37 |
 | Android NDK | **28.2.13676358 (r28c)** | `ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358` |
-| Gradle | 9.9.3 wrapper (bundled `gradle/wrapper`) | `./gradlew --version` |
+| Gradle | 9.9.4 wrapper (bundled `gradle/wrapper`) | `./gradlew --version` |
 | Python | 3.14 (3.8+ works) | catalog + fixture + helper scripts |
 | ffmpeg | any with aac/libmp3lame/libopus/flac | only for codec test fixtures |
 | adb + emulator | API 34 x86_64 image | instrumentation tests |

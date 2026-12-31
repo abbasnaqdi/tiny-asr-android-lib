@@ -118,7 +118,7 @@ def main():
     lines = []
     lines.append("# Artifact and Binary Sizes\n")
     lines.append(f"Measured by `./build.sh` (`tools/make_dist.py`, `tools/measure-upstream.sh`) for version "
-                 f"`{version}` on 2026-12-30 (release builds, NDK r28c, rustup 1.96.0). "
+                 f"`{version}` on 2026-12-31 (release builds, NDK r28c, rustup 1.101.0, jni 0.22.5). "
                  "Sizes are uncompressed bytes; MB = 1,000,000 bytes, MiB = 1,048,576 bytes.\n")
     lines.append("## Upstream TinyASR static library (`libtinyasr.a`)\n")
     lines.append("Built from vendored `native/third_party/tinyasr` (commit `c2e03f2`) with "

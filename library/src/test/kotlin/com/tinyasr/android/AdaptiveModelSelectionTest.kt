@@ -279,14 +279,11 @@ class AdaptiveModelSelectionTest {
         } finally { h.close() }
     }
 
-    @Test fun powerModeDslAndConfigValidation() {
-        val b = TinyAsrConfigBuilder().apply {
-            powerMode = PowerMode.LowPower
-            ambiguityPolicy = AmbiguityPolicy.PreferDefault
-        }.build()
+    @Test fun powerModeConfigAndValidation() {
+        val b = TinyAsrConfig(powerMode = PowerMode.LowPower, ambiguityPolicy = AmbiguityPolicy.PreferDefault)
         assertEquals(PowerMode.LowPower, b.powerMode)
         assertEquals(AmbiguityPolicy.PreferDefault, b.ambiguityPolicy)
-        val b2 = TinyAsrConfigBuilder().apply { powerMode = PowerMode.LowPower; lowCpuMode = true; threads = Threading.Fixed(2) }.build()
+        val b2 = TinyAsrConfig(powerMode = PowerMode.LowPower, lowCpuMode = true, threads = Threading.Fixed(2))
         assertEquals(PowerMode.LowPower, b2.powerMode)
         assertTrue(b2.lowCpuMode)
         assertEquals(Threading.Fixed(2), b2.threads)

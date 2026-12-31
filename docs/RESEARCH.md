@@ -35,8 +35,8 @@ Verified through source code or live APIs:
 | Local checkout `models/*.tzf.gz`, `tinylid.bin.gz`, `tinypar.tpar.gz`, `silero_vad.onnx.gz` | Parsed every model header with `tools/build_catalog.py`; byte-for-byte decompressed comparison with HF distribution file for `ar.tzf.gz` |
 | `docs.jitpack.io/android/`, `docs.jitpack.io/building/` | JitPack builds from a public Git repository; native/NDK/Rust are not guaranteed in the build environment |
 | Android SDK/NDK on this host | SDK at `$HOME/Archive/Other/AndroidSDK`; NDK `28.2.13676358` (r28c); platforms 26–37.1; build-tools 34–37; emulator API 34 x86_64 online |
-| Rust toolchain on this host | rustup toolchain `stable-x86_64-unknown-linux-gnu` (rustc/cargo 1.96.0; distro `/usr/bin` is 1.97.1) with `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android` std installed; `cargo-ndk` 4.1.2 |
-| Kotlin/Gradle caches on this host | Gradle 9.9.3, AGP 9.5.3, Kotlin 2.5.0, Compose BOM 2026.12.00, material3 1.5.0 |
+| Rust toolchain on this host | rustup toolchain `stable-x86_64-unknown-linux-gnu` (rustc/cargo 1.101.0 after update; distro `/usr/bin` is 1.97.1) with `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android` std installed; `cargo-ndk` 4.1.2 |
+| Kotlin/Gradle caches on this host | Gradle 9.9.4, AGP 9.5.3, Kotlin 2.5.0, Compose BOM 2026.12.00, material3 1.5.0 |
 
 ## 3. Upstream revision and API
 
@@ -199,7 +199,7 @@ Reproduced and root-caused with a minimal crate:
 - `which cargo` → `/usr/bin/cargo`, `which rustc` → `/usr/bin/rustc`. These are distro builds
   whose sysroot is `/usr/lib/rust-1.97`, which contains **only** the host std
   (`x86_64-unknown-linux-gnu`). `/usr/lib/rustlib` does not exist.
-- The rustup toolchain at `~/.rustup/toolchains/stable-x86_64-unknown-linux-gnu` (1.96.0)
+- The rustup toolchain at `~/.rustup/toolchains/stable-x86_64-unknown-linux-gnu` (1.101.0)
   has `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android` std installed
   (`rustup target list` confirms), and `~/.cargo/bin/{cargo,rustc}` are rustup shims.
 - `PATH` puts `/usr/bin` before `~/.cargo/bin`. `cargo ndk` resolves the linker and rustc through
@@ -230,7 +230,7 @@ pure-Rust `engine` module that is unit-testable with `cargo test`).
 - JitPack does not guarantee Rust, cargo-ndk or an Android NDK. Therefore native shared libraries
   for all ABIs are **built by us and committed** under `library/src/main/jniLibs/<abi>/libtinyasr.so`;
   the Gradle AAR build only packages them. The build is reproducible from the pinned vendored
-  source with the scripts in `tools/` (NDK r28c, rustup Rust 1.96.0, `--locked`).
+  source with the scripts in `tools/` (NDK r28c, rustup Rust 1.101.0, `--locked`).
 - JitPack builds the public repository at a release tag; `maven-publish` is configured for the
   `library` module so `com.github.<owner>:tinyasr-android:<tag>` resolves.
 - The AAR contains `jni/<abi>/libtinyasr.so`, `classes.jar` and Java resources (catalog JSON).

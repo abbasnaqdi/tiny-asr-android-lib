@@ -10,7 +10,7 @@ V = verified in source/docs, T = tested, I = inferred, U = unknown.
 - **Options**: (a) C ABI staticlib + C JNI shim; (b) own Rust cdylib exposing JNI using the
   typed Rust API; (c) UniFFI/Kotlin-Native; (d) subprocess/native activity.
 - **Decision**: (b). `native/` crate depends on vendored upstream by path with `std`, exports
-  thin JNI functions, does typed work in a pure-Rust `engine` module. JNI dependency `jni 0.21`
+  thin JNI functions, does typed work in a pure-Rust `engine` module. JNI dependency `jni 0.22.5` (`EnvUnowned` + `Env`, panic-safe `with_env`)
   pinned in `Cargo.lock`.
 - **Why**: avoids JSON tilde double-encoding overhead on push, uses `Models::load_file` streaming
   and `lid::Model::from_file`, keeps native types/ownership explicit, enables Rust unit tests
@@ -95,9 +95,11 @@ V = verified in source/docs, T = tested, I = inferred, U = unknown.
 
 ## ADR-010 Gradle/AGP/Kotlin stack (V from environment)
 
-- **Decision**: Gradle 9.9.3 wrapper, AGP 9.5.3, built-in Kotlin 2.5.0, Compose BOM 2026.12.00
-  (sample only), material3 1.5.0, compileSdk 37/minor 1, minSdk 26, targetSdk 37, JVM 17/21
-  per toolchain compatibility; dependencies pinned in `gradle/libs.versions.toml`.
+- **Decision**: latest stable versions as of 2026-12-31: Gradle 9.9.4 wrapper, AGP 9.5.3,
+  Kotlin 2.5.0, Compose BOM 2026.12.00, core-ktx 1.20.0, activity-compose 1.13.1, lifecycle 2.11.1,
+  coroutines 1.11.0, Kover 0.9.11, JaCoCo 0.8.16, jni 0.22.5, Rust 1.101.0; compileSdk
+  37/minor 1, minSdk 26, targetSdk 37, JVM 17/21; dependencies pinned in
+  `gradle/libs.versions.toml`.
 - **Why**: these are the versions present in the offline-ish cache and proven by the sibling
   Android project in this environment; avoids risky downloads.
 - **Test tools**: Kover (or JaCoCo) for Kotlin coverage — to be finalized after compatibility

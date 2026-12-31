@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (tag name, e.g. 1.0.0)"
+        description: "Release version/tag name (e.g. v1.0.0)"
         required: true
-        default: "1.0.0"
+        default: "v1.0.0"
 
 permissions:
   contents: write
@@ -16,18 +16,23 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '21' }
-      - uses: android-actions/setup-android@v3
-      - name: Install Android SDK packages
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: |
+            platforms;android-37.1
+            build-tools;37.0.0
+            platform-tools
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build sample release APK (directly installable) and library AAR
         run: |
-          sdkmanager "platforms;android-37.1" "build-tools;37.0.0" "platform-tools" >/dev/null || \
-          sdkmanager "platforms;android-37.1" "build-tools;36.0.0" "platform-tools" >/dev/null
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build sample release APK (debug-signed, directly installable) and library AAR
-        run: |
+          set -euo pipefail
           VERSION="${{ github.event.inputs.version || github.ref_name }}"
           ./gradlew :sample:assembleRelease :library:assembleRelease -PVERSION_NAME="$VERSION" --console=plain
           mkdir -p release-assets
@@ -35,11 +40,12 @@ jobs:
           cp library/build/outputs/aar/library-release.aar "release-assets/tinyasr-android-${VERSION}.aar"
           (cd release-assets && sha256sum * > SHA256SUMS)
       - name: Create GitHub Release with assets
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.event.inputs.version || github.ref_name }}
           name: TinyASR Android ${{ github.event.inputs.version || github.ref_name }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
             release-assets/tinyasr-sample-*.apk
             release-assets/tinyasr-android-*.aar

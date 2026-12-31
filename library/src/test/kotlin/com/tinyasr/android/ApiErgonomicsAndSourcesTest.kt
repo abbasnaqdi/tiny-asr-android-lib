@@ -20,25 +20,24 @@ class ApiErgonomicsAndSourcesTest {
     private fun sha(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
     private fun gzip(b: ByteArray) = ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(b) } }.toByteArray()
 
-    @Test fun idiomaticDslBuildsConfig() {
+    @Test fun configNamedArgumentsAndDefaults() {
         val dir = File("/tmp/models")
         val modelFile = File("/tmp/fa.tzf")
-        val b = TinyAsrConfigBuilder().apply {
-            language = Language.PERSIAN
-            beamWidth = 2
-            paragraphing = false
-            modelDirectory = dir
-            offline = true
-            model("fa", modelFile)
-            contextHints = ContextHints(title = "Chat", caption = "Video", description = "Bio", phrases = listOf("TinyASR", "سلام", "دنیا"), boost = 1.5f)
-            lowCpuMode = true
-            threads = Threading.Fixed(2)
-            audioConfig = AudioConfig(sampleRate = 8000, chunkMillis = 40, audioSource = AudioSource.MIC)
-            recognitionMode = RecognitionMode.Accurate
-            powerMode = PowerMode.Balanced
-            ambiguityPolicy = AmbiguityPolicy.PreferDefault
-        }
-        val c = b.build()
+        val c = TinyAsrConfig(
+            language = Language.PERSIAN,
+            beamWidth = 2,
+            paragraphing = false,
+            modelDirectory = dir,
+            networkAllowed = false,
+            modelFiles = mapOf("fa" to modelFile),
+            contextHints = ContextHints(title = "Chat", caption = "Video", description = "Bio", phrases = listOf("TinyASR", "سلام", "دنیا"), boost = 1.5f),
+            lowCpuMode = true,
+            threads = Threading.Fixed(2),
+            audioConfig = AudioConfig(sampleRate = 8000, chunkMillis = 40, audioSource = AudioSource.MIC),
+            recognitionMode = RecognitionMode.Accurate,
+            powerMode = PowerMode.Balanced,
+            ambiguityPolicy = AmbiguityPolicy.PreferDefault,
+        )
         assertEquals(Language.PERSIAN, c.language)
         assertEquals(2, c.beamWidth)
         assertFalse(c.paragraphing)
@@ -57,28 +56,12 @@ class ApiErgonomicsAndSourcesTest {
         assertEquals(PowerMode.Balanced, c.powerMode)
         assertEquals(AmbiguityPolicy.PreferDefault, c.ambiguityPolicy)
         // defaults: paragraphing on, balanced mode, ambiguity error
-        val defaults = TinyAsrConfigBuilder().build()
+        val defaults = TinyAsrConfig()
         assertTrue(defaults.paragraphing)
         assertEquals(RecognitionMode.Balanced, defaults.recognitionMode)
         assertEquals(PowerMode.Automatic, defaults.powerMode)
         assertEquals(AmbiguityPolicy.Error, defaults.ambiguityPolicy)
         assertTrue(defaults.networkAllowed)
-        // inline online/offline toggles
-        val online = TinyAsrConfigBuilder().apply { offline = true; downloadBaseUrl = "https://x/" }.build()
-        assertFalse(online.networkAllowed); assertEquals("https://x/", online.downloadBaseUrl)
-        TinyAsrConfigBuilder().apply { offline = false }.build().let { assertTrue(it.networkAllowed) }
-    }
-
-    @Test fun modelFileInfersAssetIdsAndRejectsUnknown() {
-        val b = TinyAsrConfigBuilder()
-        b.model(File("fa.tzf"))
-        b.model(File("en-fa.tzf.gz"))
-        b.model(File("silero_vad.onnx"))
-        b.model(File("tinylid.bin"))
-        b.model(File("tinypar.tpar"))
-        val files = b.build().modelFiles
-        assertEquals(setOf("fa", "en-fa", "vad", "tinylid", "tinypar"), files.keys)
-        try { TinyAsrConfigBuilder().model(File("mystery.bin")); fail() } catch (e: TinyAsrException.InvalidInput) { assertTrue(e.message!!.contains("mystery.bin")) }
     }
 
     @Test fun languageErgonomicsAndErrors() {

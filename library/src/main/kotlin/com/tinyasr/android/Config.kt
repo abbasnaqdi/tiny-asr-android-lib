@@ -97,53 +97,6 @@ data class TinyAsrConfig(
     val modelFiles: Map<String, File> = emptyMap(),
 )
 
-/**
- * Flat, natural builder for `TinyAsr.create(context) { … }`. Every property has a default; the
- * immutable [TinyAsrConfig] is equally valid (`TinyAsr.create(context, TinyAsrConfig(...))`).
- */
-class TinyAsrConfigBuilder {
-    var language: Language = Language.AUTO
-    var packId: String? = null
-    var beamWidth: Int = 0
-    var lowCpuMode: Boolean = false
-    var paragraphing: Boolean = true
-    var threads: Threading = Threading.Auto
-    var modelDirectory: File? = null
-    var downloadBaseUrl: String? = null
-    var contextHints: ContextHints = ContextHints()
-    var networkAllowed: Boolean = true
-    var audioConfig: AudioConfig = AudioConfig()
-    var powerMode: PowerMode = PowerMode.Automatic
-    var ambiguityPolicy: AmbiguityPolicy = AmbiguityPolicy.Error
-    var recognitionMode: RecognitionMode = RecognitionMode.Balanced
-    val modelFiles: MutableMap<String, File> = LinkedHashMap()
-
-    /** Shorthand for `networkAllowed = !value`. */
-    var offline: Boolean
-        get() = !networkAllowed
-        set(value) { networkAllowed = !value }
-
-    fun model(assetId: String, file: File) {
-        modelFiles[assetId] = file
-    }
-
-    /** Infers the asset id from the catalog file name (`fa.tzf`, `fa.tzf.gz`, `silero_vad.onnx`, …). */
-    fun model(file: File) {
-        val catalog = CatalogParser.loadEmbedded()
-        val id = catalog.assets.values.firstOrNull { it.file == file.name || it.downloadFile == file.name || file.name == it.id + ".tzf" }?.id
-            ?: throw TinyAsrException.InvalidInput("Unknown model file name '${file.name}'; use model(assetId, file)")
-        modelFiles[id] = file
-    }
-
-    fun build(): TinyAsrConfig = TinyAsrConfig(
-        language = language, packId = packId, beamWidth = beamWidth, lowCpuMode = lowCpuMode,
-        paragraphing = paragraphing, threads = threads, modelDirectory = modelDirectory,
-        downloadBaseUrl = downloadBaseUrl, contextHints = contextHints, networkAllowed = networkAllowed,
-        audioConfig = audioConfig, powerMode = powerMode, ambiguityPolicy = ambiguityPolicy,
-        recognitionMode = recognitionMode, modelFiles = modelFiles.toMap(),
-    )
-}
-
 internal fun validateConfig(config: TinyAsrConfig) {
     if (config.beamWidth < 0) throw TinyAsrException.InvalidInput("beamWidth must be >= 0 (0 = default)")
     val t = config.threads

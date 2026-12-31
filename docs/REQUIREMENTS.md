@@ -72,7 +72,7 @@ supported by upstream at pinned revision.
 
 - **FR-API-1 [M]** Minimal basic usage:
   ```kotlin
-  val asr = TinyAsr.create(context) { language = Language.PERSIAN }
+  val asr = TinyAsr.create(context, Language.PERSIAN)
   asr.prepare()
   val result = asr.transcribe(uri)
   println(result.text)

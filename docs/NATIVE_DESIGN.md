@@ -13,7 +13,9 @@ Status: Phase 3.
   because it is not the workspace root. Our profile: `opt-level = 3`, `lto = "thin"`,
   `codegen-units = 1`, `strip = "symbols"`? Keep exported JNI symbols: strip debuginfo only
   (`strip = "debuginfo"`), `panic = "unwind"`.
-- Dependencies: `jni = "0.21"` (MIT/Apache-2.0) — pinned with `Cargo.lock`. No other runtime deps.
+- Dependencies: `jni = "0.22.5"` (MIT/Apache-2.0) — pinned with `Cargo.lock`. No other runtime deps.
+  Exports accept FFI-safe `EnvUnowned`, upgrade inside a panic-catching closure via
+  `with_env(|env| ...)` and flatten errors/panics back to the string sentinel protocol.
 - Features/targets:
   - Android: `cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o <jniLibs dir> build --release --locked`
     with NDK r28c, API level 26 (minSdk).
@@ -26,7 +28,7 @@ Status: Phase 3.
 
 ```
 src/lib.rs       mod engine; mod event; mod resample; mod affinity; mod jni_api;
-                 JNI exports (prefix Java_com_tinyasr_android_internal_NativeBridge_)
+                 JNI exports (prefix Java_com_tinyasr_android_internal_JniNativeBridge_)
 src/engine.rs    safe-ish handle layer around upstream types; functions:
                    load_models(asr, vad, para: Option) -> Result<ModelsBox, String>
                    session_new(models, lang, beam, low_cpu, hints) -> Result<SessionBox, String>

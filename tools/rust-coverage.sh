@@ -14,6 +14,7 @@ SYSROOT="$(rustc --print sysroot)"
 BIN="$SYSROOT/lib/rustlib/x86_64-unknown-linux-gnu/bin"
 [ -x "$BIN/llvm-cov" ] || { echo "llvm-tools-preview missing: rustup component add llvm-tools-preview" >&2; exit 1; }
 cd "$ROOT/native"
+export CARGO_PROFILE_RELEASE_LTO=false
 CARGO_TARGET_DIR="$TC" RUSTFLAGS="-C instrument-coverage" LLVM_PROFILE_FILE="$PROF/cargo-%p-%m.profraw" \
   cargo test --release --locked -- --include-ignored >/tmp/tinyasr-rust-test.log 2>&1 || { tail -40 /tmp/tinyasr-rust-test.log; exit 1; }
 CARGO_TARGET_DIR="$TC" RUSTFLAGS="-C instrument-coverage" cargo build --release --locked --lib >/tmp/tinyasr-rust-build.log 2>&1
@@ -29,7 +30,7 @@ LLVM_PROFILE_FILE="$PROF/jvm-%p-%m.profraw" ./gradlew :library:testDebugUnitTest
     echo "JVM JNI tests under instrumented library failed; see /tmp/tinyasr-rust-jvm.log" >&2; restore; exit 1; }
 restore
 "$BIN/llvm-profdata" merge -sparse "$PROF"/*.profraw -o "$PROF/merged.profdata"
-OBJS=$(find "$TC/release/deps" -maxdepth 1 -type f -executable \( -name 'tinyasr-*' -o -name 'engine_models-*' \) | tr '\n' ' ')
+OBJS=$(find "$TC/release" -type f -executable \( -name 'tinyasr-*' -o -name 'engine_models-*' \) | tr '\n' ' ')
 OBJS="$OBJS $TC/release/libtinyasr.so"
 OUT="$ROOT/build/reports/coverage"
 mkdir -p "$OUT"

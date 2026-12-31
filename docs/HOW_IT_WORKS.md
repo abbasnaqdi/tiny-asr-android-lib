@@ -204,7 +204,7 @@ consumer-test/           independent Gradle consumer resolving the AAR
 
 Crate `tinyasr-jni`, `[lib] name = "tinyasr"`, `crate-type = ["cdylib","rlib"]`,
 depends on vendored upstream as `tinyasr_engine = { package = "tinyasr", path =
-"third_party/tinyasr" }`; only other dependency is `jni 0.21` (pinned in
+"third_party/tinyasr" }`; only other dependency is `jni 0.22.5` (pinned in
 `Cargo.lock`). Release profile: opt-level 3, thin LTO, codegen-units 1,
 `panic = "unwind"`, debuginfo stripped.
 
@@ -435,14 +435,14 @@ creates `dist/<version>/` with the universal model-free AAR, 3 per-ABI AARs, uni
 variants (`-fa`, `-en`, `-auto-en-fa`; official `.gz` assets under `assets/models/`), `SHA256SUMS`,
 and regenerates `docs/ARTIFACT_SIZES.md`. Measured sizes: upstream `libtinyasr.a` 22.2–27.3 MB per
 target; wrapper `libtinyasr.so` 1.11–1.92 MB per ABI unstripped (0.86–1.70 MB stripped in AAR,
-4.60 MB → 3.80 MB combined); AARs 2.34 MB universal, 0.93–1.17 MB per-ABI, 40.80 MB fa, 38.39 MB en,
-78.08 MB auto-en-fa.
+5.23 MB → 4.18 MB combined); AARs 2.53 MB universal, 1.01–1.26 MB per-ABI, 41.00 MB fa, 38.58 MB en,
+78.28 MB auto-en-fa.
 
 
 
-Gradle 9.9.3 wrapper, AGP 9.5.3 (built-in Kotlin; the root classpath supplies
+Gradle 9.9.4 wrapper, AGP 9.5.3 (built-in Kotlin; the root classpath supplies
 Kotlin 2.5.0 via the Compose plugin alias), Kover 0.9.11 (unit tests),
-JaCoCo 0.8.14 merged unit+instrumentation report task in both modules. Native
+JaCoCo 0.8.16 merged unit+instrumentation report task in both modules. Native
 libs are built outside Gradle with `tools/build-native.sh` (cargo-ndk, NDK
 r28c, API 26, `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384`,
 `-C target-feature=+neon` for armeabi-v7a) and verified by

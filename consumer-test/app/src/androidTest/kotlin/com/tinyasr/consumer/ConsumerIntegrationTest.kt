@@ -30,12 +30,12 @@ class ConsumerIntegrationTest {
     }
 
     @Test fun publicApiTranscribesPersianWithPackagedNativeLibrary(): Unit = runBlocking {
-        val asr = TinyAsr.create(context) {
-            language = Language.PERSIAN
-            modelDirectory = models
-            networkAllowed = false
-            threads = Threading.Fixed(2)
-        }
+        val asr = TinyAsr.create(context, TinyAsrConfig(
+            language = Language.PERSIAN,
+            modelDirectory = models,
+            networkAllowed = false,
+            threads = Threading.Fixed(2),
+        ))
         try {
             asr.prepare()
             assertTrue(asr.isPrepared)
@@ -51,7 +51,7 @@ class ConsumerIntegrationTest {
         val mm = TinyAsr.createModelManager(context, TinyAsrConfig(modelDirectory = models))
         assertEquals(38, mm.catalog.packs.size)
         assertEquals(94, mm.catalog.languages.size)
-        val bad = TinyAsr.create(context) { language = Language.of("xx"); modelDirectory = models; networkAllowed = false }
+        val bad = TinyAsr.create(context, TinyAsrConfig(language = Language.of("xx"), modelDirectory = models, networkAllowed = false))
         try { bad.prepare(); fail() } catch (e: TinyAsrException.UnsupportedLanguage) { assertEquals("xx", e.languageCode) }
         bad.close()
     }

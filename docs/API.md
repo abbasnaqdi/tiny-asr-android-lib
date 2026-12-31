@@ -7,35 +7,36 @@ in the `library` module and works through the AAR.
 
 ```kotlin
 fun TinyAsr.Companion.create(context: Context, config: TinyAsrConfig = TinyAsrConfig()): TinyAsr
-fun TinyAsr.Companion.create(context: Context, configure: TinyAsrConfigBuilder.() -> Unit): TinyAsr
-fun TinyAsr.Companion.create(context: Context, language: Language, configure: TinyAsrConfigBuilder.() -> Unit = {}): TinyAsr
+fun TinyAsr.Companion.create(context: Context, language: Language): TinyAsr
 fun TinyAsr.Companion.createModelManager(context: Context, config: TinyAsrConfig = TinyAsrConfig()): ModelManager
 ```
 
-Flat Kotlin builder (every property has a default; no nested scopes):
+All options live in the immutable `TinyAsrConfig` data class; every field has a default so named
+arguments are enough (and `config.copy(...)` works as usual):
 
 ```kotlin
-val asr = TinyAsr.create(context, Language.PERSIAN) {
-    beamWidth = 4
-    paragraphing = true
-    lowCpuMode = false
-    threads = Threading.Auto
-    powerMode = PowerMode.Automatic
-    recognitionMode = RecognitionMode.Balanced
-    ambiguityPolicy = AmbiguityPolicy.Error
-    modelDirectory = File(context.filesDir, "models")
-    offline = false                // shorthand for networkAllowed = false/true
-    downloadBaseUrl = null         // optional download mirror (HTTPS, or loopback for tests)
-    model("fa", file)              // local raw runtime file OR official .gz (verified & installed)
-    model(file)                    // infers asset id from catalog filename (fa.tzf, silero_vad.onnx, …)
+val config = TinyAsrConfig(
+    language = Language.PERSIAN,
+    beamWidth = 4,
+    paragraphing = true,
+    lowCpuMode = false,
+    threads = Threading.Auto,
+    powerMode = PowerMode.Automatic,
+    recognitionMode = RecognitionMode.Balanced,
+    ambiguityPolicy = AmbiguityPolicy.Error,
+    modelDirectory = File(context.filesDir, "models"),
+    downloadBaseUrl = null,         // optional download mirror (HTTPS, or loopback for tests)
+    networkAllowed = false,
+    modelFiles = mapOf("fa" to file), // local raw runtime file OR official .gz (verified & installed)
     contextHints = ContextHints(title = "Chat", description = "Bio", caption = "Video",
-        phrases = listOf("TinyASR"), boost = 0f)
+        phrases = listOf("TinyASR"), boost = 0f),
     audioConfig = AudioConfig(sampleRate = 16_000, channel = 1, chunkMillis = 20,
-        audioSource = AudioSource.AUTO)
-}
+        audioSource = AudioSource.AUTO),
+)
+val asr = TinyAsr.create(context, config)
+// Shorthand for an explicit language with defaults:
+val quick = TinyAsr.create(context, Language.PERSIAN)
 ```
-
-`TinyAsrConfig` is the immutable equivalent (`TinyAsr.create(context, TinyAsrConfig(...))`).
 
 Extensions: `Language("fa")` (operator invoke), `Language.isAuto`,
 `TinyAsr.transcribe(uri|file|inputStream, Language.PERSIAN)`,
@@ -48,7 +49,7 @@ Model sources:
   `assets/models/<file>`), `ModelManager.ensure*` installs that asset first — offline, SHA-256
   verified — before considering the network. (The Android build may decompress `.gz` assets into
   `assets/models/<file>`; both names are handled.)
-- **Local files**: `TinyAsrConfig.modelFiles` / builder `model(assetId, file)` bypass the model
+- **Local files**: `TinyAsrConfig.modelFiles` (`mapOf("fa" to file)`) bypasses the model
   manager for that asset. Raw runtime files are passed directly to the native loader; official
   `.gz` files are verified + installed via `installFromFile`.
 - **URL**: `ModelManager.installFromUrl(assetId, url, onProgress)` downloads from an explicit URL
@@ -247,9 +248,6 @@ data class ListeningOptions(
 )
 ```
 
-`TinyAsrConfigBuilder` mirrors the config fields for the `create(context) { }`
-DSL.
-
 Hints: non-empty `phrases` take precedence and use upstream
 `set_context_phrases`; otherwise non-empty title (weight 2.0), caption (1.3),
 description (1.0) use `set_context`.
@@ -384,7 +382,7 @@ interface ModelManager {
   vadInstalled, lidGzipBytes)`.
 - **Power**: `PowerMode.Automatic` (default; Android battery saver ⇒ LowPower), `Balanced`,
   `LowPower` (1 worker thread, `lowCpuMode = true`, greedy beam when beam is default). Configure via
-  `TinyAsrConfig.powerMode` (or `powerMode = …` in the builder).
+  `TinyAsrConfig.powerMode`.
 - **Accuracy/speed**: `RecognitionMode.Fast` (beam 1 + low-CPU live), `Balanced` (upstream
   default beam 4), `Accurate` (beam 8 full-context). There is no separate fast/accurate weight file
   upstream; an explicit `beamWidth` wins over the preset and `PowerMode.LowPower` forces greedy when
@@ -444,7 +442,7 @@ for shared downloads (they cannot break other waiters).
 
 ```kotlin
 // Auto language, file
-val asr = TinyAsr.create(context) { language = Language.AUTO }
+val asr = TinyAsr.create(context, TinyAsrConfig(language = Language.AUTO))
 try {
     asr.prepare { /* PrepareProgress */ }
     val r = asr.transcribe(uri) { p -> /* TranscriptionProgress */ }
@@ -452,7 +450,7 @@ try {
 } finally { asr.close() }
 
 // Explicit Persian, live
-val asr = TinyAsr.create(context) { language = Language.PERSIAN }
+val asr = TinyAsr.create(context, Language.PERSIAN)
 val session = asr.startListening()
 session.events.collect { e ->
     when (e) {

@@ -74,26 +74,26 @@ try {
 Explicit language (Persian, English, or any catalog code):
 
 ```kotlin
-val asr = TinyAsr.create(context, Language.PERSIAN) {
-    // every option is optional; flat builder, no nesting
-    offline = false
-    beamWidth = 4
-    paragraphing = true
-    lowCpuMode = false
-    threads = Threading.Auto
-    powerMode = PowerMode.Automatic
-    recognitionMode = RecognitionMode.Balanced
-    ambiguityPolicy = AmbiguityPolicy.Error
-    modelDirectory = null                // default: filesDir/models
-    contextHints = ContextHints(title = "Family chat", phrases = listOf("TinyASR"))
-}
+val config = TinyAsrConfig(
+    language = Language.PERSIAN,
+    beamWidth = 4,
+    paragraphing = true,
+    lowCpuMode = false,
+    threads = Threading.Auto,
+    powerMode = PowerMode.Automatic,
+    recognitionMode = RecognitionMode.Balanced,
+    ambiguityPolicy = AmbiguityPolicy.Error,
+    modelDirectory = null,               // default: filesDir/models
+    contextHints = ContextHints(title = "Family chat", phrases = listOf("TinyASR")),
+)
+val asr = TinyAsr.create(context, config)
 asr.prepare()
 val result = asr.transcribe(File("/sdcard/Download/note.wav"))
 println(result.text)
 ```
 
-You can also use the immutable `TinyAsrConfig` directly:
-`TinyAsr.create(context, TinyAsrConfig(language = Language.ENGLISH))`.
+Every `TinyAsrConfig` field has a default, so use named arguments only for what you need (or
+`config.copy(...)`). `TinyAsr.create(context, Language.PERSIAN)` is the one-line shorthand.
 Other languages are dynamic: `Language("uz-Cyrl")` or
 `Language.catalog().first { it.baseCode == "zh" && it.script == "Hant" }`.
 
@@ -139,8 +139,8 @@ final `TranscriptionResult` (throws typed errors).
     (or raw files after AAPT processing) are installed offline automatically;
   - explicit URL: `asr.modelManager.installFromUrl("fa", url) { progress -> }`;
   - local file/stream/assets: `installFromFile/installFromStream/installFromAssets`;
-  - direct file overrides: `model("fa", File("…/fa.tzf"))` (raw or official
-    `.gz`) or `model(File("…/silero_vad.onnx"))`.
+  - direct file overrides: `modelFiles = mapOf("fa" to File("…/fa.tzf"))` (raw or
+    official `.gz`).
 - **Languages**: `ModelManager.catalog.languages` / `Language.catalog()` has all
   94 canonical entries with native names, scripts and pack ids; `docs/LANGUAGES.md`
   has the full verified table.
@@ -209,17 +209,22 @@ supported (start a new session for AUTO).
 
 | Artifact | ABIs | Bundled models | Size |
 | --- | --- | --- | --- |
-| `tinyasr-android-1.0.0.aar` (universal, model-free) | all 3 | — | 2.37 MB |
-| `tinyasr-android-1.0.0-arm64-v8a.aar` | arm64-v8a | — | 1.06 MB |
-| `tinyasr-android-1.0.0-armeabi-v7a.aar` | armeabi-v7a | — | 0.97 MB |
-| `tinyasr-android-1.0.0-x86_64.aar` | x86_64 | — | 1.21 MB |
-| `tinyasr-android-1.0.0-fa.aar` | all 3 | Persian (`fa`+VAD+tinypar) | 40.84 MB |
-| `tinyasr-android-1.0.0-en.aar` | all 3 | English (`en-ru-uk`+VAD+tinypar) | 38.43 MB |
-| `tinyasr-android-1.0.0-auto-en-fa.aar` | all 3 | Auto EN/FA (`fa`+`en-ru-uk`+TinyLID+VAD+tinypar) | 78.12 MB |
+| `tinyasr-android-1.0.0.aar` (universal, model-free) | all 3 | — | 2.53 MB |
+| `tinyasr-android-1.0.0-arm64-v8a.aar` | arm64-v8a | — | 1.12 MB |
+| `tinyasr-android-1.0.0-armeabi-v7a.aar` | armeabi-v7a | — | 1.01 MB |
+| `tinyasr-android-1.0.0-x86_64.aar` | x86_64 | — | 1.26 MB |
+| `tinyasr-android-1.0.0-fa.aar` | all 3 | Persian (`fa`+VAD+tinypar) | 41.00 MB |
+| `tinyasr-android-1.0.0-en.aar` | all 3 | English (`en-ru-uk`+VAD+tinypar) | 38.58 MB |
+| `tinyasr-android-1.0.0-auto-en-fa.aar` | all 3 | Auto EN/FA (`fa`+`en-ru-uk`+TinyLID+VAD+tinypar) | 78.28 MB |
 
-Upstream `libtinyasr.a`: 22.2–27.3 MB per target. Our `libtinyasr.so`: 1.11–1.92
-MB per ABI unstripped (0.86–1.70 MB stripped inside the AAR; 4.60 → 3.80 MB
+Upstream `libtinyasr.a`: 22.2–27.3 MB per target. Our `libtinyasr.so`: 1.27–2.14
+MB per ABI unstripped (0.95–1.85 MB stripped inside the AAR; 5.23 → 4.18 MB
 across the 3 ABIs). `dist/<version>/` also has `SHA256SUMS`.
+
+Toolchain pinned to the latest stable releases verified on 2026-12-31: Gradle
+9.9.4, AGP 9.5.3, Kotlin 2.5.0, Compose BOM 2026.12.00, core-ktx 1.20.0,
+activity-compose 1.13.1, lifecycle 2.11.1, coroutines 1.11.0, Kover 0.9.11,
+JaCoCo 0.8.16, Rust 1.101.0, `jni` 0.22.5, NDK r28c (API 37.1).
 
 Sample APK: `.github/workflows/release.yml` builds the release-signable sample
 APK on a tag and attaches it to the GitHub Release; a local build is
@@ -232,9 +237,9 @@ APK on a tag and attaches it to the GitHub Release; a local build is
   real-model tests, 6 library instrumented tests, 3 sample JVM tests, 21 sample
   instrumented (UI + ViewModel end-to-end), 2 external consumer tests, plus
   bundled-AAR/direct-DSL checks — all passing.
-- Measured coverage (unit + instrumented merged, JaCoCo): library **90.43% line
-  / 73.05% branch** (82.83% instruction, 84.13% method), sample **86.30% line /
-  61.38% branch**, Rust wrapper **90.70% line / 91.34% function / 88.08%
+- Measured coverage (unit + instrumented merged, JaCoCo): library **90.48% line
+  / 73.00% branch** (82.87% instruction, 85.58% method), sample **86.30% line /
+  61.38% branch**, Rust wrapper **91.64% line / 91.78% function / 86.82%
   region**. The 100% target is **not yet met**; no files were excluded and the
   remaining gaps are listed in [`docs/TESTING.md`](docs/TESTING.md).
 - Real FLEURS clips validated (host): Persian, English, Chinese Simplified and

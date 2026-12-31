@@ -6,16 +6,16 @@ Status: Phase 3; commands are verified and recorded in `docs/BUILDING.md`.
 
 | Tool | Version/path |
 | --- | --- |
-| Rust (rustup) | active toolchain `stable-x86_64-unknown-linux-gnu` = rustc/cargo **1.96.0** (distro `/usr/bin` is 1.97.1 without Android std); `~/.cargo/bin` **must precede `/usr/bin` on PATH** |
+| Rust (rustup) | active toolchain `stable-x86_64-unknown-linux-gnu` = rustc/cargo **1.101.0** (distro `/usr/bin` is 1.97.1 without Android std); `~/.cargo/bin` **must precede `/usr/bin` on PATH** |
 | Targets | `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`, host `x86_64-unknown-linux-gnu` |
 | cargo-ndk | 4.1.2 at `~/.cargo/bin/cargo-ndk` |
 | Android SDK | `$HOME/Archive/Other/AndroidSDK` (`ANDROID_HOME`, `ANDROID_SDK_ROOT`) |
 | Android NDK | 28.2.13676358 (r28c) at `$ANDROID_HOME/ndk/28.2.13676358` |
 | Platforms/build-tools | android-26..37.1; build-tools 34–37 |
 | JDK | OpenJDK 21.0.13.1 (`JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64`) |
-| Gradle | 9.9.3 wrapper (cached distribution) |
-| AGP / Kotlin | 9.5.3 / 2.5.0 built-in Kotlin (AGP 9 DSL: `compileSdk { version = release(37) { minorApiLevel = 1 } }`) |
-| Compose (sample) | BOM 2026.12.00, material3 1.5.0 |
+| Gradle | 9.9.4 wrapper (current stable) |
+| AGP / Kotlin / JaCoCo / Kover | 9.5.3 / 2.5.0 built-in Kotlin / JaCoCo 0.8.16 / Kover 0.9.11 | (AGP 9 DSL: `compileSdk { version = release(37) { minorApiLevel = 1 } }`) |
+| AndroidX / Compose (sample) | core-ktx 1.20.0, activity-compose 1.13.1, lifecycle 2.11.1, coroutines 1.11.0, Compose BOM 2026.12.00 |
 | Emulator | API 34 x86_64 `emulator-5554` (Android 14) |
 
 ### 1.1 Cargo/PATH invariant

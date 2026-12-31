@@ -19,13 +19,13 @@
 
 | فایل | توضیح | اندازه |
 | --- | --- | --- |
-| `tinyasr-android-1.0.0.aar` | یونیورسال، بدون مدل (۳ ABI) | 2.34 MB |
-| `tinyasr-android-1.0.0-arm64-v8a.aar` | فقط arm64-v8a | 1.02 MB |
-| `tinyasr-android-1.0.0-armeabi-v7a.aar` | فقط armeabi-v7a | 0.93 MB |
-| `tinyasr-android-1.0.0-x86_64.aar` | فقط x86_64 | 1.21 MB |
-| `tinyasr-android-1.0.0-fa.aar` | مدل فارسی + VAD + tinypar داخل خودش | 40.84 MB |
-| `tinyasr-android-1.0.0-en.aar` | مدل انگلیسی (`en-ru-uk`) + VAD + tinypar | 38.43 MB |
-| `tinyasr-android-1.0.0-auto-en-fa.aar` | تشخیص خودکار زبان بین فارسی/انگلیسی (TinyLID + هر دو مدل) | 78.12 MB |
+| `tinyasr-android-1.0.0.aar` | یونیورسال، بدون مدل (۳ ABI) | 2.53 MB |
+| `tinyasr-android-1.0.0-arm64-v8a.aar` | فقط arm64-v8a | 1.12 MB |
+| `tinyasr-android-1.0.0-armeabi-v7a.aar` | فقط armeabi-v7a | 1.01 MB |
+| `tinyasr-android-1.0.0-x86_64.aar` | فقط x86_64 | 1.26 MB |
+| `tinyasr-android-1.0.0-fa.aar` | مدل فارسی + VAD + tinypar داخل خودش | 41.00 MB |
+| `tinyasr-android-1.0.0-en.aar` | مدل انگلیسی (`en-ru-uk`) + VAD + tinypar | 38.58 MB |
+| `tinyasr-android-1.0.0-auto-en-fa.aar` | تشخیص خودکار زبان بین فارسی/انگلیسی (TinyLID + هر دو مدل) | 78.28 MB |
 
 AARهای دارای مدل، فایل‌های رسمی `.gz` را در `assets/models/` دارند؛ کتابخانه هنگام `prepare()`
 اول آن‌ها را به‌صورت آفلاین (با بررسی SHA-256) نصب می‌کند و بعد سراغ شبکه می‌رود. AAR پایه مدل ندارد
@@ -34,12 +34,14 @@ AARهای دارای مدل، فایل‌های رسمی `.gz` را در `assets
 ## ۲) استفاده سریع در کاتلین
 
 ```kotlin
-val asr = TinyAsr.create(context, Language.PERSIAN) {
-    beamWidth = 4
-    paragraphing = true
-    offline = true              // یا مدل را خودتان بدهید
-    // mode = RecognitionMode.Accurate برای دقت بیشتر، Fast برای سرعت بیشتر
-}
+val config = TinyAsrConfig(
+    language = Language.PERSIAN,
+    beamWidth = 4,
+    paragraphing = true,
+    networkAllowed = false,     // یا مدل را از modelFiles بدهید
+    // recognitionMode = RecognitionMode.Accurate برای دقت بیشتر، Fast برای سرعت بیشتر
+)
+val asr = TinyAsr.create(context, config)
 asr.prepare { progress -> /* درصد دانلود/آماده‌سازی */ }
 val result = asr.transcribe(audioUri)   // نتیجه: result.text و result.words
 println(result.text)
@@ -56,11 +58,14 @@ val asr = TinyAsr.create(context, Language.AUTO)
 
 ```kotlin
 // فایل محلی (خام .tzf یا .gz رسمی)
-TinyAsr.create(context, Language.PERSIAN) {
-    offline = true
-    model("fa", File("/sdcard/Download/fa.tzf"))
-    model("vad", File("/sdcard/Download/silero_vad.onnx"))
-}
+val local = TinyAsr.create(context, TinyAsrConfig(
+    language = Language.PERSIAN,
+    networkAllowed = false,
+    modelFiles = mapOf(
+        "fa" to File("/sdcard/Download/fa.tzf"),
+        "vad" to File("/sdcard/Download/silero_vad.onnx"),
+    ),
+))
 
 // دانلود از URL دلخواه (SHA-256 با کاتالوگ بررسی می‌شود)
 asr.modelManager.installFromUrl("fa", "https://mirror.example/fa.tzf.gz") { p -> }

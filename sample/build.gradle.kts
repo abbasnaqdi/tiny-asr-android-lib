@@ -4,6 +4,9 @@ plugins {
     alias(libs.plugins.kover)
     id("jacoco")
 }
+jacoco {
+    toolVersion = libs.versions.jacoco.get()
+}
 
 android {
     namespace = "com.tinyasr.sample"

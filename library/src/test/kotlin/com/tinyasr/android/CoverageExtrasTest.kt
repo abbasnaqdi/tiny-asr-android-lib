@@ -31,11 +31,11 @@ class CoverageExtrasTest {
         assertEquals(16, all.distinct().size)
         assertTrue(all.all { it.code.isNotEmpty() })
         val dir = File("/tmp/x")
-        val c = TinyAsrConfigBuilder().apply {
-            language = Language.PERSIAN; packId = "fa"; beamWidth = 2; lowCpuMode = true; paragraphing = false
-            threads = Threading.Fixed(2); modelDirectory = dir; downloadBaseUrl = "https://example.com/"
-            contextHints = ContextHints(title = "t"); networkAllowed = false; audioConfig = AudioConfig(sampleRate = 16000, chunkMillis = 40)
-        }.build()
+        val c = TinyAsrConfig(
+            language = Language.PERSIAN, packId = "fa", beamWidth = 2, lowCpuMode = true, paragraphing = false,
+            threads = Threading.Fixed(2), modelDirectory = dir, downloadBaseUrl = "https://example.com/",
+            contextHints = ContextHints(title = "t"), networkAllowed = false, audioConfig = AudioConfig(sampleRate = 16000, chunkMillis = 40)
+        )
         assertEquals(Language.PERSIAN, c.language); assertEquals("fa", c.packId); assertEquals(2, c.beamWidth); assertTrue(c.lowCpuMode)
         assertFalse(c.paragraphing); assertEquals(Threading.Fixed(2), c.threads); assertEquals(dir, c.modelDirectory)
         assertEquals("https://example.com/", c.downloadBaseUrl); assertEquals("t", c.contextHints.title); assertFalse(c.networkAllowed)

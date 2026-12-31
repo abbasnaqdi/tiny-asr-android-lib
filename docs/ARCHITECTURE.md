@@ -239,7 +239,7 @@ native/
   third_party/tinyasr # vendored upstream (unmodified)
 ```
 
-Dependency choice: `jni = "0.21"` (Apache-2.0/MIT, standard, small) + its transitive crates,
+Dependency choice: `jni = "0.22.5"` (Apache-2.0/MIT, standard, small) + its transitive crates,
 pinned in `Cargo.lock`; no `serde` (manual JSON writer, same escaping as upstream `ffi.rs`).
 
 ### 4.2 Handles and ownership

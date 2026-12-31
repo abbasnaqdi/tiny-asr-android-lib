@@ -4,6 +4,9 @@ plugins {
     id("jacoco")
     id("maven-publish")
 }
+jacoco {
+    toolVersion = libs.versions.jacoco.get()
+}
 
 val syncCatalogResource by tasks.registering(Copy::class) {
     from(rootProject.file("catalog/tinyasr-catalog.json"))

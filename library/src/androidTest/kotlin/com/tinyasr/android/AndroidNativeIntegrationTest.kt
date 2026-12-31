@@ -49,12 +49,12 @@ class AndroidNativeIntegrationTest {
     }
 
     @Test fun publicApiExplicitPersianAndAutoEnglish(): Unit = runBlocking {
-        val asr = TinyAsr.create(context) {
-            language = Language.PERSIAN
-            modelDirectory = modelsDir
-            networkAllowed = false
-            threads = Threading.Fixed(2)
-        }
+        val asr = TinyAsr.create(context, TinyAsrConfig(
+            language = Language.PERSIAN,
+            modelDirectory = modelsDir,
+            networkAllowed = false,
+            threads = Threading.Fixed(2),
+        ))
         try {
             asr.prepare()
             assertTrue(asr.isPrepared)
@@ -82,10 +82,10 @@ class AndroidNativeIntegrationTest {
     }
 
     @Test fun unsupportedLanguageAndInvalidInputsThrowTypedErrors(): Unit = runBlocking {
-        val asr = TinyAsr.create(context) { language = Language.of("xx"); modelDirectory = modelsDir; networkAllowed = false }
+        val asr = TinyAsr.create(context, TinyAsrConfig(language = Language.of("xx"), modelDirectory = modelsDir, networkAllowed = false))
         try { asr.prepare(); fail() } catch (e: TinyAsrException.UnsupportedLanguage) { assertEquals("xx", e.languageCode) }
         asr.close()
-        val ok = TinyAsr.create(context) { language = Language.PERSIAN; modelDirectory = modelsDir; networkAllowed = false }
+        val ok = TinyAsr.create(context, TinyAsrConfig(language = Language.PERSIAN, modelDirectory = modelsDir, networkAllowed = false))
         try {
             try { ok.transcribe(File(assetsRoot, "missing.wav")); fail() } catch (e: TinyAsrException.InvalidInput) {}
             val bad = File(context.cacheDir, "bad-${System.nanoTime()}.m4a").apply { writeText("not audio") }
@@ -119,7 +119,7 @@ class AndroidNativeIntegrationTest {
             } finally { d.close() }
         }
         // AAC through the full pipeline (explicit language)
-        val asr = TinyAsr.create(context) { language = Language.ENGLISH; modelDirectory = modelsDir; networkAllowed = false }
+        val asr = TinyAsr.create(context, TinyAsrConfig(language = Language.ENGLISH, modelDirectory = modelsDir, networkAllowed = false))
         try {
             val res = asr.transcribe(File(assetsRoot, "samples/en/en_0.m4a"))
             val t = res.text.lowercase()
@@ -159,7 +159,7 @@ class AndroidNativeIntegrationTest {
                 if (permission == android.Manifest.permission.RECORD_AUDIO) android.content.pm.PackageManager.PERMISSION_DENIED
                 else super.checkSelfPermission(permission)
         }
-        val denied = TinyAsr.create(deniedContext) { language = Language.PERSIAN; modelDirectory = modelsDir; networkAllowed = false }
+        val denied = TinyAsr.create(deniedContext, TinyAsrConfig(language = Language.PERSIAN, modelDirectory = modelsDir, networkAllowed = false))
         try {
             try { denied.startListening(); fail("expected PermissionRequired") } catch (e: TinyAsrException.PermissionRequired) {
                 assertEquals("android.permission.RECORD_AUDIO", e.permission)
@@ -184,7 +184,7 @@ class AndroidNativeIntegrationTest {
         } finally { cap.close() }
         // Real live session through the public API using the emulator microphone (virtual source):
         // starts, produces no crash, and cancels cleanly.
-        val engine = TinyAsr.create(context) { language = Language.PERSIAN; modelDirectory = modelsDir; networkAllowed = false }
+        val engine = TinyAsr.create(context, TinyAsrConfig(language = Language.PERSIAN, modelDirectory = modelsDir, networkAllowed = false))
         try {
             val live = engine.startListening()
             assertEquals("fa", live.language.value!!.code)

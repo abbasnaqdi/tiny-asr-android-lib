@@ -1,7 +1,7 @@
 # Verification Artifacts and Captured Command Outputs
 
 Date: 2026-12-30. Host: Linux x86_64, 20 logical CPUs, JDK 21.0.13.1, rustup
-toolchain 1.96.0 (`~/.cargo/bin` first in PATH), cargo-ndk 4.1.2, Android NDK
+toolchain 1.101.0 (`~/.cargo/bin` first in PATH), cargo-ndk 4.1.2, Android NDK
 28.2.13676358 (r28c), Android SDK platforms 26–37.1; emulator API 34 x86_64
 (`sdk_gphone64_x86_64`, Android 14, 1080×2400 @420 dpi), adb root.
 Repository HEAD at verification: local `main` (2 commits at time of capture),
@@ -111,9 +111,9 @@ $ python3 tools/coverage_summary.py --gate
 | sample  | line        | 86.36% | 969/1122    |
 | sample  | branch      | 61.47% | 327/532     |
 | sample  | method      | 86.25% | 232/269     |
-| rust    | line        | 90.70% | 751/828     |
-| rust    | function    | 91.34% | 116/127     |
-| rust    | region      | 88.08% | 1271/1443   |
+| rust    | line        | 91.64% | 811/885     |
+| rust    | function    | 91.78% | 134/146     |
+| rust    | region      | 86.82% | 935/1077   |
 COVERAGE GATE OK (regression floors; 100% target not yet met where noted)
 ```
 Rust per-file lines: `resample.rs` 98.11%, `engine.rs` 93.85%, `jni_api.rs`
@@ -164,16 +164,16 @@ Full table in `docs/ARTIFACT_SIZES.md`. Summary:
 - Upstream `libtinyasr.a` (`--features c-api`): host 26.58 MB; Android arm64-v8a 26.55 MB,
   armeabi-v7a 22.21 MB, x86_64 27.30 MB.
 - Our `libtinyasr.so`: arm64-v8a 1.57 MB unstripped / 1.23 MB stripped in AAR; armeabi-v7a
-  1.11 / 0.86 MB; x86_64 1.92 / 1.70 MB; all 3 combined 4.60 MB → 3.80 MB; host 1.90 MB.
+  1.27 / 0.95 MB; x86_64 2.14 / 1.85 MB; all 3 combined 5.23 MB → 4.18 MB; host 2.11 MB (after Rust 1.101.0 + jni 0.22.5 upgrade).
 - AARs (final build after adaptive-switching additions): universal model-free 2.38 MB; per-ABI
-  1.07 / 0.98 / 1.21 MB; bundled `-fa` 40.85 MB, `-en` 38.43 MB, `-auto-en-fa` 78.13 MB;
+  1.12 / 1.01 / 1.26 MB; bundled `-fa` 41.00 MB, `-en` 38.58 MB, `-auto-en-fa` 78.28 MB;
   `SHA256SUMS` in `dist/1.0.0/`.
 
 
 ## Release APK and GitHub Release workflow (2026-12-31)
 
 - `./gradlew :sample:assembleRelease` builds `sample/build/outputs/apk/release/sample-release.apk`
-  (13 MB, debug-key signed via the sample module's `signingConfig = debug`; `isMinifyEnabled = false`).
+  (13.8 MB, debug-key signed via the sample module's `signingConfig = debug`; `isMinifyEnabled = false`).
 - Verified on the API 34 x86_64 emulator:
   - `adb install -r sample-release.apk` → `Success`;
   - `adb shell am start -n com.tinyasr.sample/.MainActivity` → PID alive, UI dump contains
@@ -187,3 +187,37 @@ Full table in `docs/ARTIFACT_SIZES.md`. Summary:
   private repos. **Private-repo release downloads require a logged-in collaborator**, so the
   repository must be made public for anonymous APK download. Locally `GITHUB_TOKEN` is invalid (401)
   and the repo is private, so the remote release could not be verified from this environment.
+
+
+## 9. Latest verification after dependency/toolchain upgrade (2026-12-31)
+
+- **Latest stable versions checked online and applied:** Gradle wrapper 9.9.4 (was 9.9.3),
+  core-ktx 1.20.0, activity-compose 1.13.1, lifecycle 2.11.1, JaCoCo 0.8.16; AGP 9.5.3,
+  Kotlin 2.5.0, coroutines 1.11.0, Compose BOM 2026.12.00, Kover 0.9.11, JUnit 4.13.2,
+  androidx test 1.3.0 / espresso 3.7.0 / uiautomator 2.4.1 were already the latest stable;
+  `jni` crate 0.21 → **0.22.5** (JNI exports migrated to `EnvUnowned` + `Env`/`with_env`);
+  rustup stable 1.96.0 → **1.101.0**; native libraries rebuilt for host + 3 Android ABIs and
+  ELF-verified (29 exports, NEEDED libc/libm/libdl, 0x4000 alignment). Upstream TinyASR pinned
+  revision `c2e03f2` is the latest upstream commit.
+- **Tests re-run after upgrades:** 76 library JVM tests, 3 sample JVM tests, Rust 15 unit + 4
+  real-model tests, 6 library instrumented, 21 sample instrumented, 2 consumer instrumented —
+  all passing. `tools/rust-coverage.sh` fixed for Cargo 1.101 artifact layout + disabled LTO for
+  accurate mapping: Rust line 91.64% / function 91.78% / region 86.82%; Kotlin library merged
+  line 90.48% / branch 73.00% (instruction 82.87%, method 85.58%); sample 86.30% / 61.38%.
+- **API simplification:** removed the mutable `TinyAsrConfigBuilder` DSL and shorthand fields;
+  configuration is now only the immutable `TinyAsrConfig` data class with named arguments and
+  defaults (`TinyAsr.create(context, config)`), plus `TinyAsr.create(context, language)`
+  shorthand and `modelFiles: Map<String, File>` for local model overrides. Sample app, tests,
+  consumer-test and docs updated.
+- **Artifacts:** universal AAR 2.53 MB; per-ABI 1.12 / 1.01 / 1.26 MB; bundled fa 41.00 MB,
+  en 38.58 MB, auto-en-fa 78.28 MB; native `.so` 1.82/1.27/2.14 MB unstripped
+  (1.38/0.95/1.85 MB stripped in AAR). Sample release APK 13.8 MB rebuilt, installed and launched
+  on the API 34 x86_64 emulator (`TinyASR`, `Auto`, `Open file`, `Record` visible; no crash).
+- **Git author email:** all commits rewritten to `Abbas Naqdi <naqdi.ab@gmail.com>` (Gmail)
+  and force-pushed with tags `1.0.0`/`v1.0.0` (SHA-256 object format preserved; same trees).
+- **GitHub Actions failure emails:** workflows updated to latest action majors
+  (`checkout@v7`, `setup-java@v6`, `setup-gradle@v6`, `setup-android@v4` packages,
+  `setup-python@v7`, `upload-artifact@v7`, `softprops/action-gh-release@v3`,
+  `android-emulator-runner@v2.38.0`), actionlint-clean, and CI commands replayed from a clean
+  clone locally. Remote run logs are inaccessible from here (private repo, invalid local token);
+  if failures persist, inspect the failing run in the Actions tab / account Actions billing.
