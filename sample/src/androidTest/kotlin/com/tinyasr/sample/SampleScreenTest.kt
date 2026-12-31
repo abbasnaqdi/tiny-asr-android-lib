@@ -35,6 +35,7 @@ class SampleScreenTest {
         rule.onNodeWithText("TinyASR").assertExists()
         rule.onNodeWithText("Speak.").assertExists()
         rule.onNodeWithTag("empty_state").assertTextContains("Record a thought or open an audio file.\nEverything stays on this device.", substring = true)
+        rule.onNodeWithTag("open_file_hint").assertExists().assertTextContains("Open audio", substring = true)
         rule.onNodeWithTag("language_pill").assertExists().assertTextContains("Auto")
         rule.onNodeWithText("Detects the spoken language").assertExists()
         rule.onNodeWithTag("settings_button").performClick()
@@ -195,28 +196,96 @@ class SampleScreenTest {
             onSetBeam = { beam = it }, onSetThreads = { threads = it }, onClearModels = { cleared++ },
             onDismissSettings = { dismissed++ },
         ))
-        rule.onNodeWithTag("switch_paragraphing").performClick()
-        rule.onNodeWithTag("switch_lowcpu").performClick()
-        rule.onNodeWithTag("beam_plus").performClick()
-        rule.onNodeWithTag("threads_plus").performClick()
-        rule.onNodeWithTag("cache_info").assertTextEquals("2 packs · 70.0 MB")
-        rule.onNodeWithTag("clear_models").performClick()
-        rule.onNodeWithTag("about_text").assertTextContains("TinyASR", substring = true)
+        rule.onNodeWithTag("switch_paragraphing").performScrollTo().performClick()
+        rule.onNodeWithTag("switch_lowcpu").performScrollTo().performClick()
+        rule.onNodeWithTag("beam_plus").performScrollTo().performClick()
+        rule.onNodeWithTag("threads_plus").performScrollTo().performClick()
+        rule.onNodeWithTag("cache_info").performScrollTo().assertTextEquals("2 packs · 70.0 MB")
+        rule.onNodeWithTag("clear_models").performScrollTo().performClick()
+        rule.onNodeWithTag("about_text").performScrollTo().assertTextContains("TinyASR", substring = true)
+        rule.onNodeWithTag("about_author").performScrollTo().assertTextContains("Abbas Naqdi", substring = true)
         rule.waitForIdle()
         assertEquals(false, paragraphing); assertEquals(true, lowCpu); assertEquals(3, beam); assertEquals(3, threads)
         assertEquals(1, cleared)
-        rule.onNodeWithTag("beam_value").assertTextEquals("2")
-        rule.onNodeWithTag("threads_value").assertTextEquals("2")
+        rule.onNodeWithTag("beam_value").performScrollTo().assertTextEquals("2")
+        rule.onNodeWithTag("threads_value").performScrollTo().assertTextEquals("2")
     }
 
     @Test fun settingsStepperLimits() {
         setState(SampleUiState(settingsSheetOpen = true, settings = SettingsUi(beamWidth = 0, threads = 0), cache = CacheInfo(0, 0)))
-        rule.onNodeWithTag("beam_minus").assertIsNotEnabled()
-        rule.onNodeWithTag("threads_minus").assertIsNotEnabled()
-        rule.onNodeWithTag("beam_value").assertTextEquals("Default")
-        rule.onNodeWithTag("threads_value").assertTextEquals("Auto")
-        rule.onNodeWithTag("clear_models").assertIsNotEnabled()
-        rule.onNodeWithTag("cache_info").assertTextEquals("0 packs · 0 B")
+        rule.onNodeWithTag("beam_minus").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithTag("threads_minus").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithTag("beam_value").performScrollTo().assertTextEquals("Default")
+        rule.onNodeWithTag("threads_value").performScrollTo().assertTextEquals("Auto")
+        rule.onNodeWithTag("clear_models").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithTag("cache_info").performScrollTo().assertTextEquals("0 packs · 0 B")
+    }
+
+    @Test fun themeToggleCopyAndShareCallbacks() {
+        var toggled: Boolean? = null; var copies = 0; var shares = 0
+        setState(
+            SampleUiState(
+                transcript = TranscriptUi(committed = "Hello world", isFinal = true),
+                preparation = PreparationUi.Ready,
+            ),
+            SampleActions(onToggleTheme = { toggled = it }, onCopyTranscript = { copies++ }, onShareTranscript = { shares++ }),
+        )
+        rule.onNodeWithTag("theme_toggle").assertContentDescriptionEquals("Switch to dark theme").performClick()
+        rule.onNodeWithTag("copy_transcript").performClick()
+        rule.onNodeWithTag("share_transcript").performClick()
+        rule.waitForIdle()
+        assertEquals(false, toggled)
+        assertEquals(1, copies); assertEquals(1, shares)
+        rule.onNodeWithTag("open_file_hint").assertDoesNotExist()
+    }
+
+    @Test fun copiedStateShowsConfirmation() {
+        setState(SampleUiState(transcript = TranscriptUi(committed = "Hello", isFinal = true), preparation = PreparationUi.Ready, copied = true))
+        rule.onNodeWithTag("copy_transcript").assertTextContains("Copied!", substring = true)
+    }
+
+    @Test fun languageSheetPinsEnglishAndPersianAboveOthers() {
+        setState(SampleUiState(languageSheetOpen = true))
+        rule.onNodeWithText("ENGLISH & PERSIAN").assertExists()
+        val autoTop = rule.onNodeWithTag("language_row_auto").fetchSemanticsNode().boundsInRoot.top
+        val enTop = rule.onNodeWithTag("language_row_en").fetchSemanticsNode().boundsInRoot.top
+        val faTop = rule.onNodeWithTag("language_row_fa").fetchSemanticsNode().boundsInRoot.top
+        val amTop = rule.onNodeWithTag("language_row_am").fetchSemanticsNode().boundsInRoot.top
+        assertTrue("order auto=$autoTop en=$enTop fa=$faTop am=$amTop", autoTop < enTop && enTop < faTop && faTop < amTop)
+    }
+
+    @Test fun settingsInfoDialogsAndNewControls() {
+        var theme: ThemeMode? = null; var lang: AppLanguage? = null; var mode: com.tinyasr.android.RecognitionMode? = null; var github = 0
+        setState(
+            SampleUiState(
+                settingsSheetOpen = true,
+                themeMode = ThemeMode.System,
+                appLanguage = AppLanguage.English,
+                settings = SettingsUi(recognitionMode = com.tinyasr.android.RecognitionMode.Balanced),
+            ),
+            SampleActions(
+                onSetThemeMode = { theme = it },
+                onSetAppLanguage = { lang = it },
+                onSetRecognitionMode = { mode = it },
+                onOpenGithub = { github++ },
+            ),
+        )
+        rule.onNodeWithText("Follows your phone by default", substring = true).assertExists()
+        rule.onNodeWithTag("theme_light").performScrollTo().performClick()
+        rule.onNodeWithTag("mode_accurate").performScrollTo().performClick()
+        rule.onNodeWithTag("info_paragraphing").performScrollTo().performClick()
+        rule.onNodeWithTag("setting_info_dialog").assertExists()
+        rule.onNodeWithTag("setting_info_text").assertTextContains("tinypar", substring = true)
+        rule.onNodeWithTag("setting_info_confirm").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("setting_info_dialog").assertDoesNotExist()
+        rule.onNodeWithTag("app_language_fa").performScrollTo().performClick()
+        rule.onNodeWithTag("about_github").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(ThemeMode.Light, theme)
+        assertEquals(com.tinyasr.android.RecognitionMode.Accurate, mode)
+        assertEquals(AppLanguage.Persian, lang)
+        assertEquals(1, github)
     }
 
     @Test fun darkThemeAndPersianRender() {
@@ -231,5 +300,7 @@ class SampleScreenTest {
         rule.waitForIdle()
         rule.onNodeWithTag("transcript").assertExists().assertTextContains("این سند", substring = true)
         rule.onNodeWithTag("language_pill").assertTextContains("فارسی")
+        rule.onNodeWithTag("theme_toggle").assertContentDescriptionEquals("Switch to light theme")
+        rule.onNodeWithTag("settings_button").assertContentDescriptionEquals("Settings")
     }
 }

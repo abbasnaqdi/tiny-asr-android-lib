@@ -202,3 +202,39 @@ Compose UI tests (instrumented, `createAndroidComposeRule<MainActivity>()`) with
   emulator.
 - Theme/RTL tests: set content in RTL locale, verify layout direction; screenshots captured by
   `adb exec-out screencap` for manual visual inspection in light/dark/fa/en.
+
+
+## v1.1.0 UI/UX redesign (2026-12-31)
+
+- **Material 3 Expressive**: `MaterialExpressiveTheme` + `MotionScheme.expressive()`, expressive shape
+  scale (`AppShapes`), tonal circular app-bar buttons, animated sun/moon theme toggle next to Settings
+  (icons now explicitly tinted and rendered on a Surface so dark-theme contrast is correct),
+  `LoadingIndicator` during preparation/transcription, and segmented buttons for Theme, Accuracy mode
+  and App language. Settings are grouped into rounded tonal cards with info buttons.
+- **Theme**: System (default) / Light / Dark; persisted in `SharedPreferences`
+  (`AppPrefs`), also toggleable from the top bar. Fixed the dark-theme invisible menu icon
+  (previously inheriting default black `LocalContentColor` outside a Surface).
+- **Language sheet**: Automatic first, then pinned **ENGLISH & PERSIAN** section (English and Persian
+  always above all other languages), then all 94 catalog languages; search still covers everything.
+- **Transcript actions**: one-tap **Copy** (with transient “Copied!” confirmation), **Share**
+  (Android share sheet), and Clear, shown beside TRANSCRIPT when text exists and idle; the transcript
+  stays selectable.
+- **Clearer file import**: “Open file” renamed **“Open audio”** with an empty-state hint listing
+  supported formats (WAV, MP3, M4A, OGG/Opus, FLAC, AMR) and a descriptive content description.
+- **App language**: English (default) / فارسی; Android string resources `values/` and `values-fa/`
+  (full UI, settings help, progress and error messages), RTL layout via
+  `Context.withAppLocale` + `attachBaseContext` and recreation; persisted in `AppPrefs`.
+- **Settings guidance**: every setting shows a concise recommendation and an info dialog with “what it
+  does / what to choose / what to avoid”: Paragraph formatting, Low CPU mode, Accuracy mode
+  (Fast/Balanced/Accurate mapped to `RecognitionMode`), Beam width, Threads, Theme, App language.
+  Defaults are the recommended best settings (paragraphing on, low CPU off, Balanced, beam default 4,
+  threads Auto, theme System, app language English).
+- **Credit**: Settings footer shows “Sample app by Abbas Naqdi” with `github.com/abbasnaqdi` link.
+- **Tests/screenshots**: sample instrumentation grew to 27 tests (pinned language order, theme
+  toggle, copy/share callbacks, copied state, settings info dialogs, new controls, Persian↔English
+  activity language switch, clearModels/retryPrepare). Coverage rose to 90.31% line / 62.41% branch /
+  86.04% method / 88.20% instruction. Screenshots 01–11 regenerated on the API 34 emulator including
+  dark mode, Persian UI/settings, pinned language sheet, copy/share toolbar and recording.
+- **Version**: sample 1.1.0 (versionCode 2), library release files 1.1.0; direct downloads in
+  `releases/` updated to APK/AAR/JAR 1.1.0 + `SHA256SUMS`. Release APK installed and verified on the
+  emulator (default English, theme toggle, Persian transcription, Copy → “Copied!”).

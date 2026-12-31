@@ -1,4 +1,125 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TinyASR</string>
+    <string name="auto_label">Auto</string>
+    <string name="detects_language">Detects the spoken language</string>
+    <string name="choose_language_desc">Choose language</string>
+    <string name="settings_title">Settings</string>
+    <string name="open_settings_desc">Settings</string>
+    <string name="switch_to_light">Switch to light theme</string>
+    <string name="switch_to_dark">Switch to dark theme</string>
+
+    <string name="empty_title">Speak.</string>
+    <string name="empty_description">Record a thought or open an audio file.\nEverything stays on this device.</string>
+    <string name="empty_file_hint">“Open audio” accepts WAV, MP3, M4A, OGG/Opus, FLAC and AMR files.</string>
+    <string name="listening">Listening…</string>
+    <string name="transcript_label">TRANSCRIPT</string>
+    <string name="clear">Clear</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Copied!</string>
+    <string name="share">Share</string>
+    <string name="share_chooser">Share transcript</string>
+    <string name="open_audio">Open audio</string>
+    <string name="open_audio_desc">Open an audio file (WAV, MP3, M4A, OGG/Opus, FLAC, AMR)</string>
+    <string name="record">Record</string>
+    <string name="stop">Stop</string>
+    <string name="start_recording_desc">Start recording</string>
+    <string name="stop_recording_desc">Stop recording</string>
+    <string name="recording_state">Recording</string>
+    <string name="idle_state">Idle</string>
+    <string name="transcribing">Transcribing…</string>
+    <string name="retry">Retry</string>
+    <string name="dismiss_error_desc">Dismiss error</string>
+
+    <string name="language_title">Language</string>
+    <string name="search_languages">Search languages</string>
+    <string name="clear_search_desc">Clear search</string>
+    <string name="automatic">Automatic</string>
+    <string name="automatic_subtitle">Detect the spoken language</string>
+    <string name="preferred_languages">ENGLISH &amp; PERSIAN</string>
+    <string name="all_languages">ALL LANGUAGES</string>
+    <string name="installed">Installed</string>
+    <string name="selected_desc">Selected</string>
+    <string name="detected_chip">Detected · %1$s</string>
+
+    <string name="preparing">Preparing…</string>
+    <string name="loading_progress">Loading %1$s…</string>
+    <string name="ready">Ready</string>
+    <string name="downloading_progress">Downloading %1$s · %2$s / %3$s</string>
+    <string name="asset_vad">Voice activity model</string>
+    <string name="asset_tinylid">Language detection model</string>
+    <string name="asset_tinypar">Paragraph model</string>
+    <string name="asset_language">Language model</string>
+    <string name="language_detector">language detector</string>
+    <string name="preparation_failed">Preparation failed</string>
+    <string name="live_failed">Live transcription failed</string>
+    <string name="transcription_failed">Transcription failed</string>
+
+    <string name="section_appearance">APPEARANCE</string>
+    <string name="theme_title">Theme</string>
+    <string name="theme_summary">Follows your phone by default. Pick Light or Dark, or tap the sun/moon button in the top bar.</string>
+    <string name="theme_info">System follows your phone\'s dark-mode setting. Light and Dark override it for this app only. The round sun/moon button beside Settings toggles quickly and your choice is saved.</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+
+    <string name="section_recognition">RECOGNITION</string>
+    <string name="paragraphing_title">Paragraph formatting</string>
+    <string name="paragraphing_summary">Adds paragraph and line breaks to long transcripts. Recommended: on for long notes; turn off to skip the extra 0.7 MB paragraph model.</string>
+    <string name="paragraphing_info">Uses TinyASR\'s optional paragraph model (tinypar, about 0.7 MB) to insert line and paragraph breaks into long text. What to choose: keep it on for articles, letters and long dictation; turn it off for short commands, fastest startup, or if you want fewer downloads.</string>
+    <string name="lowcpu_title">Low CPU mode</string>
+    <string name="lowcpu_summary">Lighter live re-decoding for older phones and battery saving. Recommended: off when speed matters; on for long sessions or low battery.</string>
+    <string name="lowcpu_info">Turns on the engine\'s low-CPU live mode, reducing how often live streaming is re-decoded. What to choose: leave off on modern phones for the smoothest live text; turn on if your phone gets hot, drops frames, or you want to stretch battery during long sessions.</string>
+    <string name="recognition_mode_title">Accuracy mode</string>
+    <string name="recognition_mode_summary">Fast = greedy + low CPU; Balanced = default; Accurate = widest search, slower. Balanced is best for almost everyone.</string>
+    <string name="recognition_mode_info">TinyASR has one model per language; this preset changes decoding effort, not the model. Fast uses beam 1 and low-CPU live decoding; Balanced uses the upstream default beam (4); Accurate uses beam 8 for the most thorough full-context search on files. Recommended: Balanced; choose Fast for quick notes and Accurate for difficult audio.</string>
+    <string name="mode_fast">Fast</string>
+    <string name="mode_balanced">Balanced</string>
+    <string name="mode_accurate">Accurate</string>
+    <string name="beam_title">Beam width</string>
+    <string name="beam_summary">Search width for file transcription. Default (4) is best overall; 1 is fastest; 8 is most accurate but slowest. Leave on Default unless you need to tune.</string>
+    <string name="beam_info">Beam width controls how many decoding hypotheses are explored for file transcription (live streaming uses greedy decoding). Default lets the engine choose 4. What to choose: Default for everyday use; 1 or 2 for speed; 6–8 only for hard audio where accuracy matters more than time.</string>
+    <string name="beam_default">Default</string>
+    <string name="threads_title">Threads</string>
+    <string name="threads_summary">CPU worker threads. Auto uses the big cores; 1–2 can save battery on long jobs. Auto is recommended.</string>
+    <string name="threads_info">Number of native inference threads. Auto pins to the device\'s big CPU cores and uses their count. What to choose: leave Auto for best speed; lower to 1 or 2 if the device gets hot or you are on battery.</string>
+    <string name="threads_auto">Auto</string>
+    <string name="decrease_desc">Decrease %1$s</string>
+    <string name="increase_desc">Increase %1$s</string>
+    <string name="setting_info_title">About this setting</string>
+    <string name="got_it">Got it</string>
+
+    <string name="section_app_language">APP LANGUAGE</string>
+    <string name="app_language_summary">English is the default. Choose فارسی to translate the whole sample app to Persian.</string>
+    <string name="app_language_info">Changes the sample app\'s interface language only; speech recognition languages are selected separately from the language pill. English is the default; فارسی switches all labels, settings help and messages to Persian with right-to-left layout.</string>
+    <string name="language_english">English</string>
+    <string name="language_persian">فارسی</string>
+
+    <string name="section_model_storage">MODEL STORAGE</string>
+    <string name="clear_models">Clear downloaded models</string>
+    <string name="about_text">TinyASR · on-device speech recognition · engine v10</string>
+    <string name="about_author">Sample app by Abbas Naqdi</string>
+    <string name="about_github">github.com/abbasnaqdi</string>
+    <plurals name="packs_count">
+        <item quantity="one">%1$d pack · %2$s</item>
+        <item quantity="other">%1$d packs · %2$s</item>
+    </plurals>
+
+    <string name="error_native_load">The speech engine could not be loaded on this device.</string>
+    <string name="error_unsupported_abi">This device\'s CPU architecture is not supported.</string>
+    <string name="error_unsupported_language">That language is not available (%1$s).</string>
+    <string name="error_unsupported_detected">Detected language \"%1$s\" has no recognition model yet.</string>
+    <string name="error_ambiguous_model">Multiple installed models match %1$s (%2$s). Choose one in settings.</string>
+    <string name="error_no_speech">No speech was found. Try speaking a little longer or choose another recording.</string>
+    <string name="error_model_missing">The model for this language is not installed.</string>
+    <string name="error_download">Download failed. Check your connection and try again.</string>
+    <string name="error_corrupt">A model file was damaged and has been removed. Please try again.</string>
+    <string name="error_incompatible">The installed model is not compatible with this version.</string>
+    <string name="error_audio_decode">This audio file could not be decoded on this device.</string>
+    <string name="error_invalid_input_generic">The input is not valid.</string>
+    <string name="error_permission">Microphone permission is needed to record.</string>
+    <string name="error_storage">Not enough free storage to download the model.</string>
+    <string name="error_inference">Recognition failed: %1$s</string>
+    <string name="error_closed">The engine is closed.</string>
+    <string name="error_busy">Another transcription is still running.</string>
 </resources>

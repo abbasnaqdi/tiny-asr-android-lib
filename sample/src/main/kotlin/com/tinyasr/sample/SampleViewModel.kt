@@ -1,6 +1,9 @@
 package com.tinyasr.sample
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
@@ -12,6 +15,7 @@ import com.tinyasr.android.Language
 import com.tinyasr.android.ListeningOptions
 import com.tinyasr.android.ListeningSession
 import com.tinyasr.android.PrepareProgress
+import com.tinyasr.android.RecognitionMode
 import com.tinyasr.android.Threading
 import com.tinyasr.android.TinyAsr
 import com.tinyasr.android.TinyAsrConfig
@@ -21,6 +25,7 @@ import com.tinyasr.android.create
 import com.tinyasr.android.createModelManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,7 +46,14 @@ class SampleViewModel(
     private val modelDirectory: File? = null,
 ) : AndroidViewModel(application) {
     private val app = application.applicationContext
-    private val _state = MutableStateFlow(SampleUiState())
+    private val appLanguage: AppLanguage = AppPrefs.appLanguage(app)
+    private var localizedContext: Context = app.withAppLocale(appLanguage, setDefault = false)
+    private val _state = MutableStateFlow(
+        SampleUiState(
+            themeMode = AppPrefs.themeMode(app),
+            appLanguage = appLanguage,
+        )
+    )
     val state: StateFlow<SampleUiState> = _state.asStateFlow()
 
     private var engine: TinyAsr? = null
@@ -49,6 +61,7 @@ class SampleViewModel(
     private var liveJob: Job? = null
     private var prepareJob: Job? = null
     private var transcribeJob: Job? = null
+    private var copyJob: Job? = null
 
     init {
         val manager = createModelManagerFor(_state.value)
@@ -69,6 +82,7 @@ class SampleViewModel(
         paragraphing = s.settings.paragraphing,
         lowCpuMode = s.settings.lowCpu,
         beamWidth = s.settings.beamWidth,
+        recognitionMode = s.settings.recognitionMode,
         threads = if (s.settings.threads > 0) Threading.Fixed(s.settings.threads) else Threading.Auto,
         modelDirectory = modelDirectory,
     )
@@ -79,7 +93,7 @@ class SampleViewModel(
         val s = _state.value
         try { engine?.close() } catch (_: Throwable) { }
         engine = try { createEngine(s) } catch (e: TinyAsrException) {
-            val msg = friendlyErrorMessage(e)
+            val msg = friendlyErrorMessage(localizedContext, e)
             _state.update { it.copy(preparation = PreparationUi.Failed(msg), error = UiError(msg)) }
             null
         }
@@ -104,22 +118,30 @@ class SampleViewModel(
     private fun describePrepare(p: PrepareProgress?): Pair<String, Float?> = when (p) {
         is PrepareProgress.Downloading -> {
             val name = when (p.assetId) {
-                "vad" -> "Voice activity model"
-                "tinylid" -> "Language detection model"
-                "tinypar" -> "Paragraph model"
-                else -> "Language model"
+                "vad" -> localizedContext.getString(R.string.asset_vad)
+                "tinylid" -> localizedContext.getString(R.string.asset_tinylid)
+                "tinypar" -> localizedContext.getString(R.string.asset_tinypar)
+                else -> localizedContext.getString(R.string.asset_language)
             }
-            "Downloading $name · ${formatBytes(p.bytesDownloaded)} / ${formatBytes(p.totalBytes)}" to p.fraction
+            localizedContext.getString(
+                R.string.downloading_progress,
+                name,
+                formatBytes(p.bytesDownloaded),
+                formatBytes(p.totalBytes),
+            ) to p.fraction
         }
-        is PrepareProgress.Loading -> "Loading ${p.language?.nativeName ?: "language detector"}…" to null
-        is PrepareProgress.Ready -> "Ready" to 1f
-        null -> "Preparing…" to null
+        is PrepareProgress.Loading -> localizedContext.getString(
+            R.string.loading_progress,
+            p.language?.nativeName ?: localizedContext.getString(R.string.language_detector),
+        ) to null
+        is PrepareProgress.Ready -> localizedContext.getString(R.string.ready) to 1f
+        null -> localizedContext.getString(R.string.preparing) to null
     }
 
     private fun startPrepare() {
         val eng = engine ?: return
         prepareJob?.cancel()
-        _state.update { it.copy(preparation = PreparationUi.Preparing("Preparing…", null), error = null) }
+        _state.update { it.copy(preparation = PreparationUi.Preparing(localizedContext.getString(R.string.preparing), null), error = null) }
         prepareJob = viewModelScope.launch {
             try {
                 eng.prepare { p ->
@@ -131,10 +153,10 @@ class SampleViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: TinyAsrException) {
-                val msg = friendlyErrorMessage(e)
+                val msg = friendlyErrorMessage(localizedContext, e)
                 _state.update { it.copy(preparation = PreparationUi.Failed(msg), error = UiError(msg)) }
             } catch (e: Exception) {
-                val msg = e.message ?: "Preparation failed"
+                val msg = e.message ?: localizedContext.getString(R.string.preparation_failed)
                 _state.update { it.copy(preparation = PreparationUi.Failed(msg), error = UiError(msg)) }
             }
         }
@@ -145,7 +167,7 @@ class SampleViewModel(
         prepareJob?.join()
         if (_state.value.preparation is PreparationUi.Failed) return false
         if (eng.isPrepared && _state.value.preparation == PreparationUi.Ready) return true
-        _state.update { it.copy(preparation = PreparationUi.Preparing("Preparing…", null), error = null) }
+        _state.update { it.copy(preparation = PreparationUi.Preparing(localizedContext.getString(R.string.preparing), null), error = null) }
         return try {
             eng.prepare { p ->
                 val (text, fraction) = describePrepare(p)
@@ -157,7 +179,7 @@ class SampleViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: TinyAsrException) {
-            val msg = friendlyErrorMessage(e)
+            val msg = friendlyErrorMessage(localizedContext, e)
             _state.update { it.copy(preparation = PreparationUi.Failed(msg), error = UiError(msg)) }
             false
         }
@@ -173,13 +195,14 @@ class SampleViewModel(
     fun retryPrepare() { startPrepare() }
 
     fun reportPermissionDenied() {
-        _state.update { it.copy(error = UiError("Microphone permission is needed to record.")) }
+        _state.update { it.copy(error = UiError(localizedContext.getString(R.string.error_permission))) }
     }
 
     fun selectLanguage(language: Language) {
         cancelLive()
         cancelTranscribe()
         prepareJob?.cancel()
+        copyJob?.cancel()
         val info = if (language == Language.AUTO) null else engine?.catalog?.findLanguage(language.code) ?: try {
             TinyAsr.createModelManager(app, configFor(_state.value)).catalog.findLanguage(language.code)
         } catch (_: Exception) { null }
@@ -190,6 +213,7 @@ class SampleViewModel(
                 detectedLanguage = null,
                 languageSheetOpen = false,
                 transcript = TranscriptUi(),
+                copied = false,
                 error = null,
                 transcribingFile = false,
                 fileProgress = null,
@@ -201,7 +225,39 @@ class SampleViewModel(
     fun clearTranscript() {
         cancelLive()
         cancelTranscribe()
-        _state.update { it.copy(transcript = TranscriptUi(), detectedLanguage = null, error = null, transcribingFile = false, fileProgress = null) }
+        copyJob?.cancel()
+        _state.update { it.copy(transcript = TranscriptUi(), copied = false, detectedLanguage = null, error = null, transcribingFile = false, fileProgress = null) }
+    }
+
+    fun copyTranscript() {
+        val text = _state.value.transcript.display
+        if (text.isBlank()) return
+        try {
+            val cm = app.getSystemService(ClipboardManager::class.java)
+            cm?.setPrimaryClip(ClipData.newPlainText(localizedContext.getString(R.string.transcript_label), text))
+            copyJob?.cancel()
+            _state.update { it.copy(copied = true) }
+            copyJob = viewModelScope.launch {
+                delay(2_000)
+                _state.update { it.copy(copied = false) }
+            }
+        } catch (_: Exception) { }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        AppPrefs.setThemeMode(app, mode)
+        _state.update { it.copy(themeMode = mode) }
+    }
+
+    fun toggleTheme(currentlyDark: Boolean) {
+        setThemeMode(if (currentlyDark) ThemeMode.Light else ThemeMode.Dark)
+    }
+
+    fun setAppLanguage(language: AppLanguage) {
+        if (_state.value.appLanguage == language) return
+        AppPrefs.setAppLanguage(app, language)
+        localizedContext = app.withAppLocale(language, setDefault = false)
+        _state.update { it.copy(appLanguage = language) }
     }
 
     fun onRecordClick() {
@@ -222,13 +278,14 @@ class SampleViewModel(
                     )
                 )
                 live = session
-                _state.update { it.copy(recording = true, transcript = TranscriptUi(), detectedLanguage = null, error = null) }
+                copyJob?.cancel()
+                _state.update { it.copy(recording = true, transcript = TranscriptUi(), copied = false, detectedLanguage = null, error = null) }
                 liveJob?.cancel()
                 liveJob = viewModelScope.launch { collectLive(session) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: TinyAsrException) {
-                _state.update { it.copy(error = UiError(friendlyErrorMessage(e))) }
+                _state.update { it.copy(error = UiError(friendlyErrorMessage(localizedContext, e))) }
             }
         }
     }
@@ -243,7 +300,7 @@ class SampleViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: TinyAsrException) {
-                _state.update { it.copy(error = UiError(friendlyErrorMessage(e))) }
+                _state.update { it.copy(error = UiError(friendlyErrorMessage(localizedContext, e))) }
             }
         }
     }
@@ -253,13 +310,13 @@ class SampleViewModel(
             session.events.collect { ev ->
                 when (ev) {
                     is AsrEvent.Partial -> _state.update {
-                        it.copy(transcript = TranscriptUi(committed = it.transcript.committed, partial = ev.text, isFinal = false))
+                        it.copy(transcript = TranscriptUi(committed = it.transcript.committed, partial = ev.text, isFinal = false), copied = false)
                     }
                     is AsrEvent.Commit -> _state.update {
-                        it.copy(transcript = TranscriptUi(committed = ev.text, partial = "", isFinal = false))
+                        it.copy(transcript = TranscriptUi(committed = ev.text, partial = "", isFinal = false), copied = false)
                     }
                     is AsrEvent.Replace -> _state.update {
-                        it.copy(transcript = TranscriptUi(committed = ev.text, partial = "", isFinal = false))
+                        it.copy(transcript = TranscriptUi(committed = ev.text, partial = "", isFinal = false), copied = false)
                     }
                     is AsrEvent.LanguageDetected -> _state.update { it.copy(detectedLanguage = ev.language) }
                     is AsrEvent.LanguageChanged -> _state.update { it.copy(languageInfo = ev.language) }
@@ -275,11 +332,12 @@ class SampleViewModel(
                             transcript = TranscriptUi(committed = ev.result.text, partial = "", isFinal = true),
                             detectedLanguage = if (it.language == Language.AUTO) ev.result.language else it.detectedLanguage,
                             preparation = PreparationUi.Ready,
+                            copied = false,
                         )
                     }
                     is AsrEvent.Error -> _state.update {
                         it.copy(
-                            error = UiError(friendlyErrorMessage(ev.error)),
+                            error = UiError(friendlyErrorMessage(localizedContext, ev.error)),
                             preparation = if (it.preparation is PreparationUi.Preparing) PreparationUi.Idle else it.preparation,
                         )
                     }
@@ -288,7 +346,7 @@ class SampleViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _state.update { it.copy(error = UiError(e.message ?: "Live transcription failed")) }
+            _state.update { it.copy(error = UiError(e.message ?: localizedContext.getString(R.string.live_failed))) }
         } finally {
             if (live === session) live = null
             _state.update {
@@ -303,11 +361,13 @@ class SampleViewModel(
     fun onFilePicked(uri: Uri) {
         cancelLive()
         transcribeJob?.cancel()
+        copyJob?.cancel()
         _state.update {
             it.copy(
                 transcribingFile = true,
                 fileProgress = 0f,
                 transcript = TranscriptUi(),
+                copied = false,
                 detectedLanguage = null,
                 error = null,
                 languageSheetOpen = false,
@@ -332,6 +392,7 @@ class SampleViewModel(
                         transcribingFile = false,
                         fileProgress = null,
                         transcript = TranscriptUi(committed = res.text, partial = "", isFinal = true),
+                        copied = false,
                         languageInfo = if (it.language == Language.AUTO) it.languageInfo else (engine?.catalog?.findLanguage(res.language.code) ?: it.languageInfo),
                         detectedLanguage = if (it.language == Language.AUTO) res.language else it.detectedLanguage,
                         preparation = PreparationUi.Ready,
@@ -341,9 +402,9 @@ class SampleViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: TinyAsrException) {
-                _state.update { it.copy(transcribingFile = false, fileProgress = null, error = UiError(friendlyErrorMessage(e))) }
+                _state.update { it.copy(transcribingFile = false, fileProgress = null, error = UiError(friendlyErrorMessage(localizedContext, e))) }
             } catch (e: Exception) {
-                _state.update { it.copy(transcribingFile = false, fileProgress = null, error = UiError(e.message ?: "Transcription failed")) }
+                _state.update { it.copy(transcribingFile = false, fileProgress = null, error = UiError(e.message ?: localizedContext.getString(R.string.transcription_failed))) }
             }
         }
     }
@@ -380,6 +441,7 @@ class SampleViewModel(
     fun setLowCpu(value: Boolean) = updateSetting { it.copy(lowCpu = value) }
     fun setBeam(value: Int) = updateSetting { it.copy(beamWidth = value.coerceIn(0, 8)) }
     fun setThreads(value: Int) = updateSetting { it.copy(threads = value.coerceIn(0, 8)) }
+    fun setRecognitionMode(value: RecognitionMode) = updateSetting { it.copy(recognitionMode = value) }
 
     fun clearModels() {
         cancelLive()
@@ -404,6 +466,7 @@ class SampleViewModel(
         cancelLive()
         transcribeJob?.cancel()
         prepareJob?.cancel()
+        copyJob?.cancel()
         try { engine?.close() } catch (_: Throwable) { }
         engine = null
         super.onCleared()

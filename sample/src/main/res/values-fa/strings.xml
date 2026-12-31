@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TinyASR</string>
+    <string name="auto_label">خودکار</string>
+    <string name="detects_language">زبان گفتار را تشخیص می‌دهد</string>
+    <string name="choose_language_desc">انتخاب زبان</string>
+    <string name="settings_title">تنظیمات</string>
+    <string name="open_settings_desc">تنظیمات</string>
+    <string name="switch_to_light">تغییر به تم روشن</string>
+    <string name="switch_to_dark">تغییر به تم تاریک</string>
+
+    <string name="empty_title">حرف بزن.</string>
+    <string name="empty_description">چیزی ضبط کن یا یک فایل صوتی باز کن.\nهمه‌چیز روی همین دستگاه می‌ماند.</string>
+    <string name="empty_file_hint">«باز کردن صدا» از فایل‌های WAV، MP3، M4A، OGG/Opus، FLAC و AMR پشتیبانی می‌کند.</string>
+    <string name="listening">در حال شنیدن…</string>
+    <string name="transcript_label">متن</string>
+    <string name="clear">پاک کردن</string>
+    <string name="copy">کپی</string>
+    <string name="copied">کپی شد!</string>
+    <string name="share">اشتراک‌گذاری</string>
+    <string name="share_chooser">اشتراک‌گذاری متن</string>
+    <string name="open_audio">باز کردن صدا</string>
+    <string name="open_audio_desc">باز کردن فایل صوتی (WAV، MP3، M4A، OGG/Opus، FLAC، AMR)</string>
+    <string name="record">ضبط</string>
+    <string name="stop">توقف</string>
+    <string name="start_recording_desc">شروع ضبط</string>
+    <string name="stop_recording_desc">توقف ضبط</string>
+    <string name="recording_state">در حال ضبط</string>
+    <string name="idle_state">آماده</string>
+    <string name="transcribing">در حال رونویسی…</string>
+    <string name="retry">دوباره</string>
+    <string name="dismiss_error_desc">بستن خطا</string>
+
+    <string name="language_title">زبان</string>
+    <string name="search_languages">جستجوی زبان‌ها</string>
+    <string name="clear_search_desc">پاک کردن جستجو</string>
+    <string name="automatic">خودکار</string>
+    <string name="automatic_subtitle">تشخیص خودکار زبان گفتار</string>
+    <string name="preferred_languages">انگلیسی و فارسی</string>
+    <string name="all_languages">همهٔ زبان‌ها</string>
+    <string name="installed">نصب‌شده</string>
+    <string name="selected_desc">انتخاب‌شده</string>
+    <string name="detected_chip">تشخیص داده شد · %1$s</string>
+
+    <string name="preparing">در حال آماده‌سازی…</string>
+    <string name="loading_progress">بارگذاری %1$s…</string>
+    <string name="ready">آماده</string>
+    <string name="downloading_progress">دانلود %1$s · %2$s / %3$s</string>
+    <string name="asset_vad">مدل تشخیص گفتار</string>
+    <string name="asset_tinylid">مدل تشخیص زبان</string>
+    <string name="asset_tinypar">مدل پاراگراف‌بندی</string>
+    <string name="asset_language">مدل زبان</string>
+    <string name="language_detector">تشخیص‌دهندهٔ زبان</string>
+    <string name="preparation_failed">آماده‌سازی ناموفق بود</string>
+    <string name="live_failed">رونویسی زنده ناموفق بود</string>
+    <string name="transcription_failed">رونویسی ناموفق بود</string>
+
+    <string name="section_appearance">ظاهر</string>
+    <string name="theme_title">تم</string>
+    <string name="theme_summary">به‌طور پیش‌فرض از گوشی پیروی می‌کند. روشن یا تاریک را انتخاب کنید یا دکمهٔ خورشید/ماه در نوار بالا را بزنید.</string>
+    <string name="theme_info">«سیستم» تنظیم حالت تاریک گوشی را دنبال می‌کند. «روشن» و «تاریک» فقط برای همین برنامه اعمال می‌شوند. دکمهٔ گرد خورشید/ماه کنار تنظیمات سریع جابه‌جا می‌کند و انتخاب شما ذخیره می‌شود.</string>
+    <string name="theme_system">سیستم</string>
+    <string name="theme_light">روشن</string>
+    <string name="theme_dark">تاریک</string>
+
+    <string name="section_recognition">تشخیص گفتار</string>
+    <string name="paragraphing_title">پاراگراف‌بندی</string>
+    <string name="paragraphing_summary">به متن‌های طولانی خط و پاراگراف اضافه می‌کند. پیشنهاد: برای یادداشت‌های طولانی روشن؛ برای نادیده‌گرفتن مدل ۰٫۷ مگابایتی پاراگراف خاموش.</string>
+    <string name="paragraphing_info">از مدل اختیاری پاراگراف TinyASR (tinypar، حدود ۰٫۷ مگابایت) برای افزودن خط و پاراگراف به متن طولانی استفاده می‌کند. چه زمانی چه کنیم: برای مقاله، نامه و دیکتهٔ طولانی روشن بگذارید؛ برای دستورهای کوتاه، سریع‌ترین شروع یا دانلود کمتر خاموش کنید.</string>
+    <string name="lowcpu_title">حالت کم‌مصرف CPU</string>
+    <string name="lowcpu_summary">رونویسی زندهٔ سبک‌تر برای گوشی‌های قدیمی‌تر و صرفه‌جویی باتری. پیشنهاد: اگر سرعت مهم است خاموش؛ برای جلسات طولانی یا باتری کم روشن.</string>
+    <string name="lowcpu_info">حالت کم‌مصرف CPU را در رونویسی زنده فعال می‌کند تا بازپردازش پیوسته کمتر شود. چه زمانی چه کنیم: در گوشی‌های جدید برای روان‌ترین متن زنده خاموش بگذارید؛ اگر گوشی داغ می‌کند، فریم می‌اندازد یا می‌خواهید باتری جلسهٔ طولانی بیشتر بماند روشن کنید.</string>
+    <string name="recognition_mode_title">حالت دقت</string>
+    <string name="recognition_mode_summary">سریع = حریصانه + کم‌مصرف؛ متعادل = پیش‌فرض؛ دقیق = جستجوی پهن‌تر و کندتر. متعادل برای بیشتر افراد بهترین است.</string>
+    <string name="recognition_mode_info">TinyASR برای هر زبان یک مدل دارد؛ این حالت تلاش رمزگشایی را تغییر می‌دهد، نه مدل را. «سریع» از beam 1 و رونویسی زندهٔ کم‌مصرف استفاده می‌کند؛ «متعادل» از مقدار پیش‌فرض ۴؛ و «دقیق» از beam 8 برای کامل‌ترین جستجو روی فایل‌ها. پیشنهاد: متعادل؛ برای یادداشت سریع «سریع» و برای صدای سخت «دقیق».</string>
+    <string name="mode_fast">سریع</string>
+    <string name="mode_balanced">متعادل</string>
+    <string name="mode_accurate">دقیق</string>
+    <string name="beam_title">پهنای beam</string>
+    <string name="beam_summary">عرض جستجو برای رونویسی فایل. پیش‌فرض (۴) بهترین حالت کلی است؛ ۱ سریع‌ترین و ۸ دقیق‌ترین اما کندترین است. تا وقتی نیاز به تنظیم خاص ندارید روی پیش‌فرض بگذارید.</string>
+    <string name="beam_info">پهنای beam تعداد فرضیه‌های رمزگشایی را برای فایل کنترل می‌کند (رونویسی زنده حریصانه است). «پیش‌فرض» یعنی ۴. چه زمانی چه کنیم: برای استفادهٔ روزمره پیش‌فرض؛ برای سرعت ۱ یا ۲؛ و ۶ تا ۸ فقط برای صدای سخت که دقت از سرعت مهم‌تر است.</string>
+    <string name="beam_default">پیش‌فرض</string>
+    <string name="threads_title">رشته‌ها</string>
+    <string name="threads_summary">رشته‌های پردازش CPU. «خودکار» از هسته‌های بزرگ استفاده می‌کند؛ ۱ تا ۲ در کارهای طولانی باتری را کمتر مصرف می‌کند. «خودکار» پیشنهاد می‌شود.</string>
+    <string name="threads_info">تعداد رشته‌های استنتاج بومی. «خودکار» به هسته‌های بزرگ CPU متصل می‌شود و از تعدادشان استفاده می‌کند. چه زمانی چه کنیم: برای بیشترین سرعت روی خودکار بگذارید؛ اگر دستگاه داغ می‌کند یا با باتری کار می‌کنید ۱ یا ۲ کنید.</string>
+    <string name="threads_auto">خودکار</string>
+    <string name="decrease_desc">کاهش %1$s</string>
+    <string name="increase_desc">افزایش %1$s</string>
+    <string name="setting_info_title">دربارهٔ این تنظیم</string>
+    <string name="got_it">فهمیدم</string>
+
+    <string name="section_app_language">زبان برنامه</string>
+    <string name="app_language_summary">پیش‌فرض انگلیسی است. برای ترجمهٔ کل برنامهٔ نمونه به فارسی، «فارسی» را انتخاب کنید.</string>
+    <string name="app_language_info">فقط زبان رابط برنامهٔ نمونه را تغییر می‌دهد؛ زبان تشخیص گفتار جداگانه از دکمهٔ زبان انتخاب می‌شود. پیش‌فرض انگلیسی است؛ «فارسی» همهٔ برچسب‌ها، راهنمای تنظیمات و پیام‌ها را فارسی و راست‌به‌چپ می‌کند.</string>
+    <string name="language_english">English</string>
+    <string name="language_persian">فارسی</string>
+
+    <string name="section_model_storage">حافظهٔ مدل‌ها</string>
+    <string name="clear_models">پاک کردن مدل‌های دانلودشده</string>
+    <string name="about_text">TinyASR · تشخیص گفتار روی دستگاه · موتور نسخهٔ ۱۰</string>
+    <string name="about_author">برنامهٔ نمونه از عباس نقدی</string>
+    <string name="about_github">github.com/abbasnaqdi</string>
+    <plurals name="packs_count">
+        <item quantity="one">%1$d بسته · %2$s</item>
+        <item quantity="other">%1$d بسته · %2$s</item>
+    </plurals>
+
+    <string name="error_native_load">موتور گفتار روی این دستگاه بارگذاری نشد.</string>
+    <string name="error_unsupported_abi">معماری CPU این دستگاه پشتیبانی نمی‌شود.</string>
+    <string name="error_unsupported_language">این زبان در دسترس نیست (%1$s).</string>
+    <string name="error_unsupported_detected">زبان تشخیص‌داده‌شده «%1$s» هنوز مدل تشخیص گفتار ندارد.</string>
+    <string name="error_ambiguous_model">چند مدل نصب‌شده با %1$s مطابقت دارند (%2$s). یکی را از تنظیمات انتخاب کنید.</string>
+    <string name="error_no_speech">گفتاری پیدا نشد. کمی بیشتر صحبت کنید یا ضبط دیگری انتخاب کنید.</string>
+    <string name="error_model_missing">مدل این زبان نصب نیست.</string>
+    <string name="error_download">دانلود ناموفق بود. اتصال را بررسی کنید و دوباره تلاش کنید.</string>
+    <string name="error_corrupt">یک فایل مدل آسیب دیده و حذف شد. لطفاً دوباره تلاش کنید.</string>
+    <string name="error_incompatible">مدل نصب‌شده با این نسخه سازگار نیست.</string>
+    <string name="error_audio_decode">این فایل صوتی روی این دستگاه قابل رمزگشایی نیست.</string>
+    <string name="error_invalid_input_generic">ورودی معتبر نیست.</string>
+    <string name="error_permission">برای ضبط به مجوز میکروفون نیاز است.</string>
+    <string name="error_storage">فضای خالی کافی برای دانلود مدل نیست.</string>
+    <string name="error_inference">تشخیص ناموفق بود: %1$s</string>
+    <string name="error_closed">موتور بسته شده است.</string>
+    <string name="error_busy">یک رونویسی دیگر هنوز در حال اجراست.</string>
+</resources>

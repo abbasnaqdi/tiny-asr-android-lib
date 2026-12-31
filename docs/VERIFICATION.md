@@ -229,3 +229,29 @@ Full table in `docs/ARTIFACT_SIZES.md`. Summary:
   upstream TinyASR commit `c2e03f2` is latest. Direct files verified: `sha256sum -c` passes,
   raw APK URL HTTP 200 (13,792,547 bytes), JAR contains `TinyAsr.class`, `JniNativeBridge.class`
   and `tinyasr-catalog.json`.
+
+
+## 10. Sample app redesign + 1.1.0 release (2026-12-31)
+
+- **UI/UX (Material 3 Expressive):** Expressive theme/motion/shapes, animated sun/moon theme toggle
+  beside Settings, fixed dark-theme menu icon contrast, grouped settings cards with info dialogs and
+  recommendations, Accuracy mode setting, English/Persian pinned at top of language sheet, Copy
+  (with “Copied!” feedback) + Share + Clear transcript actions, “Open audio” hint with formats,
+  English (default) / فارسی app language with RTL and persisted prefs, author credit
+  (“Sample app by Abbas Naqdi” + GitHub link).
+- **Tests:** 27 sample instrumented tests pass (was 21; added pinned order, theme toggle, copy/share
+  callbacks, copied state, settings info dialogs, new controls, Persian↔English activity switch,
+  clearModels/retryPrepare); 3 sample JVM tests pass; library tests unchanged and green. Sample
+  merged coverage: **90.31% line / 62.41% branch / 86.04% method / 88.20% instruction** (gate OK).
+- **Release APK 1.1.0 verified on API 34 x86_64 emulator:** installed `releases/tinyasr-sample-1.1.0.apk`,
+  package `versionName=1.1.0 versionCode=2`; default English UI; theme toggle switches and updates
+  icon description; Persian FLEURS file transcribed via FileProvider intent; tapping Copy shows
+  “Copied!”; no crashes in logcat.
+- **Screenshots regenerated:** `docs/screenshots/01_empty_light.png`,
+  `02_language_sheet_light.png`, `04_settings_light.png`, `05_empty_dark.png`,
+  `06_persian_result_light.png`, `07_persian_result_dark.png`, `08_english_result_light.png`,
+  `09_recording_light.png`, `10_persian_ui_light.png`, `11_persian_settings_light.png`.
+- **Release 1.1.0 files staged in `releases/`:** `tinyasr-sample-1.1.0.apk` (13.9 MB),
+  `tinyasr-android-1.1.0.aar` (2.53 MB), `tinyasr-android-1.1.0.jar` (446 KB), `SHA256SUMS`
+  (`sha256sum -c` passes). Library version default and consumer-test coordinate bumped to 1.1.0;
+  tags `1.1.0`/`v1.1.0` pushed; GitHub Actions remain removed.

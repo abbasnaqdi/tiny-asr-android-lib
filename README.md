@@ -20,11 +20,20 @@ leaves the device.
   Android 14 x86_64 emulator.
 - Minimum Android 8.0 (API 26), compiled/targeted at API 37.
 
-| Empty | Persian (RTL) | Language sheet | Settings |
+| Empty | Persian result (RTL) | Language sheet | Settings |
 | --- | --- | --- | --- |
 | ![empty](docs/screenshots/01_empty_light.png) | ![fa](docs/screenshots/06_persian_result_light.png) | ![lang](docs/screenshots/02_language_sheet_light.png) | ![settings](docs/screenshots/04_settings_light.png) |
+| ![dark](docs/screenshots/05_empty_dark.png) | ![fa ui](docs/screenshots/10_persian_ui_light.png) | ![fa settings](docs/screenshots/11_persian_settings_light.png) | ![recording](docs/screenshots/09_recording_light.png) |
+| Dark theme + toggle | Persian interface (RTL) | Persian settings | Recording |
 
-**Download the sample APK:** [`tinyasr-sample-1.0.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.0.0.apk) (13.8 MB;
+The sample app was rebuilt in **Material 3 Expressive** theme: round tonal controls, pressed/segmented
+buttons, expressive loading indicator, light/dark/system toggle beside Settings (with visible icons in
+both themes), English & Persian pinned at the top of the language sheet, one-tap Copy/Share on the
+transcript, a clear “Open audio” hint with supported formats, English/Persian interface switch
+(default English), and per-setting recommendations plus info dialogs (details in
+[`docs/SAMPLE_APP_DESIGN.md`](docs/SAMPLE_APP_DESIGN.md)).
+
+**Download the sample APK:** [`tinyasr-sample-1.1.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.1.0.apk) (13.9 MB;
 installable on Android 8.0+). See [Direct downloads](#direct-downloads-no-github-actions-needed)
 for the library AAR, JAR and checksums.
 
@@ -40,7 +49,7 @@ repositories {
 
 // app/build.gradle.kts
 dependencies {
-    implementation("com.github.abbasnaqdi:tinyasr-android:1.0.0")
+    implementation("com.github.abbasnaqdi:tinyasr-android:1.1.0")
 }
 ```
 
@@ -51,7 +60,7 @@ listening and `INTERNET` if models are downloaded at runtime. Request
 
 > **Publication status:** the repository
 > `github.com/abbasnaqdi/tiny-asr-android-lib` is public (`main` + tags
-> `1.0.0`/`v1.0.0`; Git SHA-256 object format, commits authored as
+> `1.1.0`/`v1.1.0` (plus older `1.0.0`); Git SHA-256 object format, commits authored as
 > `naqdi.ab@gmail.com`). **GitHub Actions were removed** (the account is
 > billing-locked and has no financial info); no Actions or billing are needed.
 > Prebuilt files are committed under [`releases/`](releases/README.md) for direct
@@ -69,15 +78,15 @@ Only these four files are committed under `releases/`:
 
 | Download | Size | Description |
 | --- | --- | --- |
-| [`tinyasr-sample-1.0.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.0.0.apk) | 13.8 MB | Installable Compose sample APK (debug-key signed; downloads models on first use) |
-| [`tinyasr-android-1.0.0.aar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.0.0.aar) | 2.53 MB | Universal library AAR (all 3 ABIs) |
-| [`tinyasr-android-1.0.0.jar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.0.0.jar) | 446 KB | Classes + catalog resource JAR (`classes.jar` from the AAR) |
+| [`tinyasr-sample-1.1.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.1.0.apk) | 13.9 MB | Installable Compose sample APK (debug-key signed; downloads models on first use) |
+| [`tinyasr-android-1.1.0.aar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.1.0.aar) | 2.53 MB | Universal library AAR (all 3 ABIs) |
+| [`tinyasr-android-1.1.0.jar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.1.0.jar) | 446 KB | Classes + catalog resource JAR (`classes.jar` from the AAR) |
 | [`SHA256SUMS`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/SHA256SUMS) | — | SHA-256 checksums |
 
 Verify with `cd releases && sha256sum -c SHA256SUMS`. To attach these files to a proper GitHub
 Release later (still without Actions): drag & drop them at
-`https://github.com/abbasnaqdi/tiny-asr-android-lib/releases/new?tag=v1.0.0`, or run
-`GH_TOKEN=... tools/publish_github_release.sh 1.0.0 v1.0.0` with a free fine-grained token
+`https://github.com/abbasnaqdi/tiny-asr-android-lib/releases/new?tag=v1.1.0`, or run
+`GH_TOKEN=... tools/publish_github_release.sh 1.1.0 v1.1.0` with a free fine-grained token
 (Contents: Read and write).
 
 ## Quick start
@@ -145,7 +154,7 @@ final `TranscriptionResult` (throws typed errors).
 
 ## Models, languages and resolution
 
-**Sample app download:** [`tinyasr-sample-1.0.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.0.0.apk) — models are downloaded automatically from the pinned Hugging Face revision on first use.
+**Sample app download:** [`tinyasr-sample-1.1.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.1.0.apk) — models are downloaded automatically from the pinned Hugging Face revision on first use.
 
 
 - **Smart resolution**: installed/bundled/local models are used first even if
@@ -236,13 +245,13 @@ supported (start a new session for AUTO).
 
 | Artifact | ABIs | Bundled models | Size |
 | --- | --- | --- | --- |
-| `tinyasr-android-1.0.0.aar` (universal, model-free) | all 3 | — | 2.53 MB |
-| `tinyasr-android-1.0.0-arm64-v8a.aar` | arm64-v8a | — | 1.12 MB |
-| `tinyasr-android-1.0.0-armeabi-v7a.aar` | armeabi-v7a | — | 1.01 MB |
-| `tinyasr-android-1.0.0-x86_64.aar` | x86_64 | — | 1.26 MB |
-| `tinyasr-android-1.0.0-fa.aar` | all 3 | Persian (`fa`+VAD+tinypar) | 41.00 MB |
-| `tinyasr-android-1.0.0-en.aar` | all 3 | English (`en-ru-uk`+VAD+tinypar) | 38.58 MB |
-| `tinyasr-android-1.0.0-auto-en-fa.aar` | all 3 | Auto EN/FA (`fa`+`en-ru-uk`+TinyLID+VAD+tinypar) | 78.28 MB |
+| `tinyasr-android-1.1.0.aar` (universal, model-free) | all 3 | — | 2.53 MB |
+| `tinyasr-android-1.1.0-arm64-v8a.aar` | arm64-v8a | — | 1.12 MB |
+| `tinyasr-android-1.1.0-armeabi-v7a.aar` | armeabi-v7a | — | 1.01 MB |
+| `tinyasr-android-1.1.0-x86_64.aar` | x86_64 | — | 1.26 MB |
+| `tinyasr-android-1.1.0-fa.aar` | all 3 | Persian (`fa`+VAD+tinypar) | 41.00 MB |
+| `tinyasr-android-1.1.0-en.aar` | all 3 | English (`en-ru-uk`+VAD+tinypar) | 38.58 MB |
+| `tinyasr-android-1.1.0-auto-en-fa.aar` | all 3 | Auto EN/FA (`fa`+`en-ru-uk`+TinyLID+VAD+tinypar) | 78.28 MB |
 
 Upstream `libtinyasr.a`: 22.2–27.3 MB per target. Our `libtinyasr.so`: 1.27–2.14
 MB per ABI unstripped (0.95–1.85 MB stripped inside the AAR; 5.23 → 4.18 MB
@@ -256,19 +265,18 @@ JaCoCo 0.8.16, Rust 1.101.0, `jni` 0.22.5, NDK r28c (API 37.1).
 Sample APK and library files: direct downloads in [`releases/`](releases/README.md)
 (only APK, universal AAR, JAR, `SHA256SUMS`). `./build.sh` builds native libs, tests, the release
 AAR and `dist/` variants (per-ABI and bundled `-fa`/`-en`/`-auto-en-fa` stay local); the sample
-APK is built with `./gradlew :sample:assembleRelease`. `tools/stage_release_assets.sh 1.0.0` only
+APK is built with `./gradlew :sample:assembleRelease`. `tools/stage_release_assets.sh 1.1.0` only
 copies/stages those four files (it does not compile); `tools/publish_github_release.sh` only
 uploads them (free token or manual web UI, no GitHub Actions).
 
 ## Tests and coverage
 
 - 76 library JVM tests (real host JNI + real models), 15 Rust unit + 4 Rust
-  real-model tests, 6 library instrumented tests, 3 sample JVM tests, 21 sample
-  instrumented (UI + ViewModel end-to-end), 2 external consumer tests, plus
-  bundled-AAR/direct-DSL checks — all passing.
+  real-model tests, 6 library instrumented tests, 3 sample JVM tests, 27 sample
+  instrumented (UI + ViewModel end-to-end), 2 external consumer tests — all passing.
 - Measured coverage (unit + instrumented merged, JaCoCo): library **90.48% line
-  / 73.00% branch** (82.87% instruction, 85.58% method), sample **86.30% line /
-  61.38% branch**, Rust wrapper **91.64% line / 91.78% function / 86.82%
+  / 73.00% branch** (82.87% instruction, 85.58% method), sample **90.31% line /
+  62.41% branch** (88.20% instruction, 86.04% method), Rust wrapper **91.64% line / 91.78% function / 86.82%
   region**. The 100% target is **not yet met**; no files were excluded and the
   remaining gaps are listed in [`docs/TESTING.md`](docs/TESTING.md).
 - Real FLEURS clips validated (host): Persian, English, Chinese Simplified and

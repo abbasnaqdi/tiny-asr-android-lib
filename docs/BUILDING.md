@@ -204,15 +204,15 @@ The script:
 
 ```bash
 ./gradlew :sample:assembleRelease
-# sample/build/outputs/apk/release/sample-release.apk (13 MB, debug-key signed so it installs directly)
+# sample/build/outputs/apk/release/sample-release.apk (13.9 MB, debug-key signed so it installs directly)
 adb install -r sample/build/outputs/apk/release/sample-release.apk
 ```
 
 The GitHub Release workflow was removed (account billing lock; no Actions/payment used). Stage
 release files for direct download with:
 ```bash
-tools/stage_release_assets.sh 1.0.0      # copies APK + universal AAR, extracts JAR, writes SHA256SUMS
-GH_TOKEN=... tools/publish_github_release.sh 1.0.0 v1.0.0   # optional GitHub Release attachment
+tools/stage_release_assets.sh 1.1.0      # copies APK + universal AAR, extracts JAR, writes SHA256SUMS
+GH_TOKEN=... tools/publish_github_release.sh 1.1.0 v1.1.0   # optional GitHub Release attachment
 ```
 Without a token, create the GitHub Release manually in the web UI and drag & drop the files from
 `releases/` (free, no Actions).

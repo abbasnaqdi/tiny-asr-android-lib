@@ -1,6 +1,6 @@
 # Artifact and Binary Sizes
 
-Measured by `./build.sh` (`tools/make_dist.py`, `tools/measure-upstream.sh`) for version `1.0.0` on 2026-12-31 (release builds, NDK r28c, rustup 1.101.0, jni 0.22.5). Sizes are uncompressed bytes; MB = 1,000,000 bytes, MiB = 1,048,576 bytes.
+Measured by `./build.sh` (`tools/make_dist.py`, `tools/measure-upstream.sh`) for version `1.1.0` on 2026-12-31 (release builds, NDK r28c, rustup 1.101.0, jni 0.22.5). Sizes are uncompressed bytes; MB = 1,000,000 bytes, MiB = 1,048,576 bytes.
 
 ## Upstream TinyASR static library (`libtinyasr.a`)
 
@@ -23,18 +23,18 @@ Built from vendored `native/third_party/tinyasr` (commit `c2e03f2`) with `cargo 
 
 ## Library artifacts (AAR)
 
-Base AAR (universal, model-free): **2.53 MB (2.41 MiB)**. Outputs are written to `dist/1.0.0/`.
+Base AAR (universal, model-free): **2.53 MB (2.41 MiB)**. Outputs are written to `dist/1.1.0/`.
 
 | Artifact | CPU ABIs | Bundled models (assets/models/) | Size |
 | --- | --- | --- | --- |
-| `tinyasr-android-1.0.0.aar` | all (universal) | — (models downloaded or supplied by the app) | 2.53 MB (2.41 MiB) |
-| `tinyasr-android-1.0.0-arm64-v8a.aar` | arm64-v8a | — (models downloaded or supplied by the app) | 1.12 MB (1.06 MiB) |
-| `tinyasr-android-1.0.0-armeabi-v7a.aar` | armeabi-v7a | — (models downloaded or supplied by the app) | 1.01 MB (0.96 MiB) |
-| `tinyasr-android-1.0.0-x86_64.aar` | x86_64 | — (models downloaded or supplied by the app) | 1.26 MB (1.20 MiB) |
-| `tinyasr-android-1.0.0-fa.aar` | all (universal) | fa.tzf.gz, silero_vad.onnx.gz, tinypar.tpar.gz | 41.00 MB (39.10 MiB) |
-| `tinyasr-android-1.0.0-en.aar` | all (universal) | en-ru-uk.tzf.gz, silero_vad.onnx.gz, tinypar.tpar.gz | 38.58 MB (36.80 MiB) |
-| `tinyasr-android-1.0.0-auto-en-fa.aar` | all (universal) | fa.tzf.gz, en-ru-uk.tzf.gz, silero_vad.onnx.gz, tinylid.bin.gz, tinypar.tpar.gz | 78.28 MB (74.65 MiB) |
+| `tinyasr-android-1.1.0.aar` | all (universal) | — (models downloaded or supplied by the app) | 2.53 MB (2.41 MiB) |
+| `tinyasr-android-1.1.0-arm64-v8a.aar` | arm64-v8a | — (models downloaded or supplied by the app) | 1.12 MB (1.06 MiB) |
+| `tinyasr-android-1.1.0-armeabi-v7a.aar` | armeabi-v7a | — (models downloaded or supplied by the app) | 1.01 MB (0.96 MiB) |
+| `tinyasr-android-1.1.0-x86_64.aar` | x86_64 | — (models downloaded or supplied by the app) | 1.26 MB (1.20 MiB) |
+| `tinyasr-android-1.1.0-fa.aar` | all (universal) | fa.tzf.gz, silero_vad.onnx.gz, tinypar.tpar.gz | 41.00 MB (39.10 MiB) |
+| `tinyasr-android-1.1.0-en.aar` | all (universal) | en-ru-uk.tzf.gz, silero_vad.onnx.gz, tinypar.tpar.gz | 38.58 MB (36.80 MiB) |
+| `tinyasr-android-1.1.0-auto-en-fa.aar` | all (universal) | fa.tzf.gz, en-ru-uk.tzf.gz, silero_vad.onnx.gz, tinylid.bin.gz, tinypar.tpar.gz | 78.28 MB (74.65 MiB) |
 
 Bundled variants are universal (all 3 ABIs). At runtime the library checks `assets/models/<downloadFile>` first and installs the bundled asset offline with SHA-256 verification before any network download; the model-free AAR downloads from the pinned Hugging Face revision or accepts `ModelManager.installFromUrl/installFromFile/…` and `TinyAsrConfig.modelFiles`.
 
-Checksums: `dist/1.0.0/SHA256SUMS`.
+Checksums: `dist/1.1.0/SHA256SUMS`.

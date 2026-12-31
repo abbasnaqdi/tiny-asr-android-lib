@@ -14,18 +14,18 @@
 ./build.sh --skip-native           # استفاده از .soهای موجود
 ```
 
-خروجی‌ها در `dist/1.0.0/` ساخته می‌شوند و جدول اندازه‌های واقعی در `docs/ARTIFACT_SIZES.md`
+خروجی‌ها در `dist/1.1.0/` ساخته می‌شوند و جدول اندازه‌های واقعی در `docs/ARTIFACT_SIZES.md`
 به‌روزرسانی می‌شود:
 
 | فایل | توضیح | اندازه |
 | --- | --- | --- |
-| `tinyasr-android-1.0.0.aar` | یونیورسال، بدون مدل (۳ ABI) | 2.53 MB |
-| `tinyasr-android-1.0.0-arm64-v8a.aar` | فقط arm64-v8a | 1.12 MB |
-| `tinyasr-android-1.0.0-armeabi-v7a.aar` | فقط armeabi-v7a | 1.01 MB |
-| `tinyasr-android-1.0.0-x86_64.aar` | فقط x86_64 | 1.26 MB |
-| `tinyasr-android-1.0.0-fa.aar` | مدل فارسی + VAD + tinypar داخل خودش | 41.00 MB |
-| `tinyasr-android-1.0.0-en.aar` | مدل انگلیسی (`en-ru-uk`) + VAD + tinypar | 38.58 MB |
-| `tinyasr-android-1.0.0-auto-en-fa.aar` | تشخیص خودکار زبان بین فارسی/انگلیسی (TinyLID + هر دو مدل) | 78.28 MB |
+| `tinyasr-android-1.1.0.aar` | یونیورسال، بدون مدل (۳ ABI) | 2.53 MB |
+| `tinyasr-android-1.1.0-arm64-v8a.aar` | فقط arm64-v8a | 1.12 MB |
+| `tinyasr-android-1.1.0-armeabi-v7a.aar` | فقط armeabi-v7a | 1.01 MB |
+| `tinyasr-android-1.1.0-x86_64.aar` | فقط x86_64 | 1.26 MB |
+| `tinyasr-android-1.1.0-fa.aar` | مدل فارسی + VAD + tinypar داخل خودش | 41.00 MB |
+| `tinyasr-android-1.1.0-en.aar` | مدل انگلیسی (`en-ru-uk`) + VAD + tinypar | 38.58 MB |
+| `tinyasr-android-1.1.0-auto-en-fa.aar` | تشخیص خودکار زبان بین فارسی/انگلیسی (TinyLID + هر دو مدل) | 78.28 MB |
 
 AARهای دارای مدل، فایل‌های رسمی `.gz` را در `assets/models/` دارند؛ کتابخانه هنگام `prepare()`
 اول آن‌ها را به‌صورت آفلاین (با بررسی SHA-256) نصب می‌کند و بعد سراغ شبکه می‌رود. AAR پایه مدل ندارد

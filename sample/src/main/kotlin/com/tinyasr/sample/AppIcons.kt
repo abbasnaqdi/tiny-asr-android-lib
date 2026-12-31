@@ -105,4 +105,66 @@ internal object AppIcons {
     fun minus(color: Color): ImageVector = strokeIcon("Minus") {
         line(color) { moveTo(5f, 12f); lineTo(19f, 12f) }
     }
+    fun sun(color: Color): ImageVector = strokeIcon("Sun") {
+        line(color) {
+            moveTo(12f, 8f)
+            curveTo(9.8f, 8f, 8f, 9.8f, 8f, 12f)
+            curveTo(8f, 14.2f, 9.8f, 16f, 12f, 16f)
+            curveTo(14.2f, 16f, 16f, 14.2f, 16f, 12f)
+            curveTo(16f, 9.8f, 14.2f, 8f, 12f, 8f)
+            close()
+            moveTo(12f, 2.5f); lineTo(12f, 5f)
+            moveTo(12f, 19f); lineTo(12f, 21.5f)
+            moveTo(2.5f, 12f); lineTo(5f, 12f)
+            moveTo(19f, 12f); lineTo(21.5f, 12f)
+            moveTo(5.3f, 5.3f); lineTo(7.1f, 7.1f)
+            moveTo(16.9f, 16.9f); lineTo(18.7f, 18.7f)
+            moveTo(18.7f, 5.3f); lineTo(16.9f, 7.1f)
+            moveTo(7.1f, 16.9f); lineTo(5.3f, 18.7f)
+        }
+    }
+
+    fun moon(color: Color): ImageVector = strokeIcon("Moon") {
+        line(color) {
+            moveTo(19.5f, 14.2f)
+            curveTo(17.9f, 15.0f, 16.0f, 15.2f, 14.3f, 14.7f)
+            curveTo(10.5f, 13.7f, 8.0f, 10.1f, 8.5f, 6.2f)
+            curveTo(8.6f, 5.4f, 8.8f, 4.7f, 9.1f, 4.0f)
+            curveTo(5.4f, 5.0f, 3.2f, 8.8f, 4.1f, 12.5f)
+            curveTo(5.0f, 16.2f, 8.8f, 18.5f, 12.5f, 17.6f)
+            curveTo(15.2f, 16.9f, 17.6f, 14.6f, 18.4f, 11.8f)
+            curveTo(18.8f, 12.8f, 19.2f, 13.4f, 19.5f, 14.2f)
+            close()
+        }
+    }
+
+    fun copy(color: Color): ImageVector = strokeIcon("Copy") {
+        line(color) {
+            moveTo(8.5f, 8.5f); lineTo(18.5f, 8.5f); lineTo(18.5f, 20f); lineTo(8.5f, 20f); close()
+            moveTo(5.5f, 15.5f); lineTo(5.5f, 4f); lineTo(15.5f, 4f); lineTo(15.5f, 6.5f)
+        }
+    }
+
+    fun share(color: Color): ImageVector = strokeIcon("Share") {
+        line(color) {
+            moveTo(12f, 15.5f); lineTo(12f, 3.5f)
+            moveTo(8f, 7.5f); lineTo(12f, 3.5f); lineTo(16f, 7.5f)
+            moveTo(5f, 12.5f); lineTo(5f, 20f); lineTo(19f, 20f); lineTo(19f, 12.5f)
+        }
+    }
+
+    fun info(color: Color): ImageVector = strokeIcon("Info") {
+        line(color) {
+            moveTo(12f, 3.5f)
+            curveTo(7.3f, 3.5f, 3.5f, 7.3f, 3.5f, 12f)
+            curveTo(3.5f, 16.7f, 7.3f, 20.5f, 12f, 20.5f)
+            curveTo(16.7f, 20.5f, 20.5f, 16.7f, 20.5f, 12f)
+            curveTo(20.5f, 7.3f, 16.7f, 3.5f, 12f, 3.5f)
+            close()
+            moveTo(12f, 10.5f); lineTo(12f, 16.5f)
+            moveTo(12f, 7.3f); lineTo(12.05f, 7.3f)
+        }
+    }
+
+
 }

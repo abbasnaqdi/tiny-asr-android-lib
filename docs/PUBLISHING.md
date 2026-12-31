@@ -4,7 +4,7 @@
 
 - Coordinates: `com.github.abbasnaqdi:tinyasr-android:<version>` (group
   `com.github.abbasnaqdi`, artifact `tinyasr-android`, packaging `aar`).
-- Version: `1.0.0` (override with `-PVERSION_NAME=...`); tags `1.0.0` and `v1.0.0`.
+- Version: `1.1.0` (override with `-PVERSION_NAME=...`); tags `1.1.0` and `v1.1.0` (older `1.0.0` tags remain).
 - Runtime dependencies in the POM: `kotlinx-coroutines-core:1.11.0`,
   `kotlin-stdlib:2.5.0` (public API exposes `Flow`, `suspend`, `Closeable`).
 - Release AAR (2.53 MB; see `docs/ARTIFACT_SIZES.md` for all variants and native sizes):
@@ -24,9 +24,9 @@
 ## 2. Local Maven (verified)
 
 ```bash
-./gradlew :library:publishToMavenLocal -PVERSION_NAME=1.0.0
-ls ~/.m2/repository/com/github/abbasnaqdi/tinyasr-android/1.0.0/
-# tinyasr-android-1.0.0.aar, .pom, .module, -sources.jar
+./gradlew :library:publishToMavenLocal -PVERSION_NAME=1.1.0
+ls ~/.m2/repository/com/github/abbasnaqdi/tinyasr-android/1.1.0/
+# tinyasr-android-1.1.0.aar, .pom, .module, -sources.jar
 tools/verify-aar.sh
 ```
 
@@ -47,7 +47,7 @@ classpath). With AGP 9.5.3's default built-in Kotlin, a consumer must add
 - `jitpack.yml` builds `:library:publishToMavenLocal` with JDK 21 and Android SDK 37.1.
 - The GitHub repository `abbasnaqdi/tiny-asr-android-lib` is now **public** (`github.com/...`
   returns HTTP 200 and anonymous HTTPS `git ls-remote` works), but
-  `https://jitpack.io/com/github/abbasnaqdi/tiny-asr-android-lib/1.0.0/build.log` and the JitPack
+  `https://jitpack.io/com/github/abbasnaqdi/tiny-asr-android-lib/1.1.0/build.log` and the JitPack
   API still return **HTTP 401 "Repo not found or no token provided"** (even cache-busted).
   No JitPack build ran; no JitPack claim is made. This may require a JitPack sign-in/lookup or
   depend on JitPack's handling of SHA-256 Git repositories.
@@ -66,13 +66,13 @@ issue.`). Nothing in the build or release path needs Actions.
 installable sample APK and `SHA256SUMS`. Raw base URL:
 `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/`
 
-- `tinyasr-sample-1.0.0.apk` (13.8 MB; debug-signed, directly installable, model-free)
-- `tinyasr-android-1.0.0.aar` (2.53 MB universal)
-- `tinyasr-android-1.0.0.jar` (classes + catalog resource, 446 KB)
+- `tinyasr-sample-1.1.0.apk` (13.9 MB; debug-signed, directly installable, model-free)
+- `tinyasr-android-1.1.0.aar` (2.53 MB universal)
+- `tinyasr-android-1.1.0.jar` (classes + catalog resource, 446 KB)
 - `SHA256SUMS`; see `releases/README.md` for details.
 
 `tools/stage_release_assets.sh` does not compile anything — it copies these four files from
-already-built outputs (`dist/1.0.0/` + the sample APK), extracts the JAR and writes checksums.
+already-built outputs (`dist/1.1.0/` + the sample APK), extracts the JAR and writes checksums.
 `tools/publish_github_release.sh` also only uploads staged files. Building is separate:
 `./build.sh` builds native/tests/AAR + `dist/` variants (per-ABI and bundled model AARs remain
 local), and `./gradlew :sample:assembleRelease` builds the sample APK.
@@ -80,10 +80,10 @@ local), and `./gradlew :sample:assembleRelease` builds the sample APK.
 Rebuild and re-stage locally (no CI):
 
 ```bash
-./build.sh --version 1.0.0                 # native (unless --skip-native), tests, AARs, dist/
+./build.sh --version 1.1.0                 # native (unless --skip-native), tests, AARs, dist/
 ./gradlew :sample:assembleRelease          # sample APK
-tools/stage_release_assets.sh 1.0.0        # copies into releases/ + extracts JAR + SHA256SUMS
-git add releases && git commit -m "Update 1.0.0 release files" && git push
+tools/stage_release_assets.sh 1.1.0        # copies into releases/ + extracts JAR + SHA256SUMS
+git add releases && git commit -m "Update 1.1.0 release files" && git push
 ```
 
 ### 4.2 GitHub Release object (optional, free)
@@ -92,16 +92,16 @@ Creating a GitHub Release (with the same files attached as Release assets) needs
 once — GitHub Actions are not involved:
 
 1. **Manual via web UI (no token, no payment):** open
-   `https://github.com/abbasnaqdi/tiny-asr-android-lib/releases/new?tag=v1.0.0`, title
-   `TinyASR Android 1.0.0`, drag & drop `releases/tinyasr-*` + `releases/SHA256SUMS`, publish.
+   `https://github.com/abbasnaqdi/tiny-asr-android-lib/releases/new?tag=v1.1.0`, title
+   `TinyASR Android 1.1.0`, drag & drop `releases/tinyasr-*` + `releases/SHA256SUMS`, publish.
 2. **Script with a free fine-grained Personal Access Token** (GitHub → Settings → Developer
    settings → Fine-grained tokens; repo access: only this repo; permission: Contents = Read and
    write):
    ```bash
-   GH_TOKEN=github_pat_xxx tools/publish_github_release.sh 1.0.0 v1.0.0
+   GH_TOKEN=github_pat_xxx tools/publish_github_release.sh 1.1.0 v1.1.0
    # without a token it prints the manual instructions and exits 0
    ```
-   The script creates (or reuses) the release for tag `v1.0.0` and uploads every staged file via
+   The script creates (or reuses) the release for tag `v1.1.0` and uploads every staged file via
    the GitHub REST API; no Actions, no billing, no repository secrets.
 
 ## 5. Reproducibility checklist
@@ -147,7 +147,7 @@ once — GitHub Actions are not involved:
   2026-12-31 all commits were rewritten (same trees/messages/timestamps) so author and committer
   are `Abbas Naqdi <naqdi.ab@gmail.com>` (Gmail; previously `a.naghdi@mahsan.co`), and
   force-pushed with tags `1.0.0`/`v1.0.0`.
-- **Release files — available directly.** `releases/` contains the 13.8 MB sample APK, universal
+- **Release files — available directly.** `releases/` contains the 13.9 MB sample APK, universal
   AAR, classes/catalog JAR and `SHA256SUMS`; `sha256sum -c SHA256SUMS` passes
   and the raw APK URL returns HTTP 200 (`content-length: 13792547`).
 - **GitHub Actions — removed.** Root cause of the failure emails was confirmed from the public
@@ -163,14 +163,22 @@ once — GitHub Actions are not involved:
 - **JitPack — blocked.** See §3: public repo, but JitPack returns HTTP 401 "Repo not found or no
   token provided". No JitPack build or claim is made.
 
+- **Release 1.1.0 — sample UI redesign.** Sample app 1.1.0 (versionCode 2) rebuilt with the
+  Material 3 Expressive UI/localization changes; `releases/` now holds only the four direct files
+  for 1.1.0 (`tinyasr-sample-1.1.0.apk` 13.9 MB, `tinyasr-android-1.1.0.aar` 2.53 MB,
+  `tinyasr-android-1.1.0.jar` 446 KB, `SHA256SUMS`); `sha256sum -c` passes. Release APK installed
+  and verified end-to-end on the API 34 x86_64 emulator (default English, theme toggle, Persian
+  file transcription, Copy → “Copied!”, no crashes). Tags `1.1.0`/`v1.1.0` pushed; no GitHub
+  Actions used.
+
 ## 8. Troubleshooting JitPack
 
 | Symptom | Fix |
 | --- | --- |
-| `Could not find com.github.abbasnaqdi:tinyasr-android` | tag `1.0.0`/`v1.0.0` must exist and JitPack lookup must succeed; check `build.log` |
+| `Could not find com.github.abbasnaqdi:tinyasr-android` | tag `1.1.0`/`v1.1.0` must exist and JitPack lookup must succeed; check `build.log` |
 | JitPack 401 on a public repo | confirm repo visibility/public access, trigger via JitPack Look Up UI / sign-in; SHA-256 repos may not be supported |
 | Android SDK platform missing on JitPack image | ensure the `sdkmanager` line in `jitpack.yml` runs and licenses are accepted |
-| Wrong published version on future tags | pass `-PVERSION_NAME="${VERSION:-1.0.0}"` |
+| Wrong published version on future tags | pass `-PVERSION_NAME="${VERSION:-1.1.0}"` |
 | Old build cached after re-tag | use JitPack "Rebuild" / bump the tag |
 
 ## 9. GitHub Actions failure emails — root cause (2026-12-31)
