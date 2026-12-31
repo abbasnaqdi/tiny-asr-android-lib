@@ -6,9 +6,9 @@
 
 در پوشهٔ `releases/` مخزن:
 
-- APK سمپل: `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.2.0.apk`
-- AAR یونیورسال: `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.2.0.aar`
-- JAR کلاس‌ها/کاتالوگ: `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.2.0.jar`
+- APK سمپل: `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.3.0.apk`
+- AAR یونیورسال: `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.3.0.aar`
+- JAR کلاس‌ها/کاتالوگ: `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.3.0.jar`
 - چک‌سام‌ها: `releases/SHA256SUMS`
 
 ## ۲) استفاده در کاتلین

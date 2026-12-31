@@ -139,10 +139,13 @@ class MainControllerTest {
     }
 
     private class FakePrefs(var theme: ThemeMode = ThemeMode.System, var lang: AppLanguage = AppLanguage.English) : AppPreferences {
+        var kbLanguage: String? = null
         override fun themeMode(): ThemeMode = theme
         override fun setThemeMode(mode: ThemeMode) { theme = mode }
         override fun appLanguage(): AppLanguage = lang
         override fun setAppLanguage(language: AppLanguage) { lang = language }
+        override fun keyboardLanguage(): String? = kbLanguage
+        override fun setKeyboardLanguage(code: String) { kbLanguage = code }
     }
 
     private class FakeClipboard(var ok: Boolean = true) : ClipboardWriter {

@@ -6,8 +6,10 @@ import com.tinyasr.android.ListeningOptions
 import com.tinyasr.android.ListeningSession
 import com.tinyasr.android.ModelSource
 import com.tinyasr.android.PrepareProgress
+import com.tinyasr.android.TinyAsrCatalog
 import com.tinyasr.android.RecognitionMode
 import com.tinyasr.android.TinyAsrConfig
+import com.tinyasr.sample.domain.AppPreferences
 import com.tinyasr.sample.domain.AsrEngine
 import com.tinyasr.sample.domain.ClipboardWriter
 import com.tinyasr.sample.domain.ModelRepository
@@ -26,6 +28,7 @@ import kotlinx.coroutines.launch
 interface ImeInput {
     fun setComposing(text: String)
     fun finishComposing()
+    fun commitText(text: String)
     fun deleteBackward()
     fun sendSpace()
     fun sendEnter()
@@ -55,6 +58,15 @@ interface ImeStrings {
     fun languageLabel(language: Language): String
     fun openApp(): String
     fun transcriptLabel(): String
+    fun languageTitle(): String
+    fun searchLanguages(): String
+    fun automaticTitle(): String
+    fun shift(): String
+    fun letters(): String
+    fun symbols(): String
+    fun switchLayout(): String
+    fun languageButtonLabel(): String
+    fun numbersKey(): String
 }
 
 data class VoiceImeState(
@@ -78,13 +90,19 @@ class VoiceImeController(
     private val repository: ModelRepository,
     private val modelSource: ModelSource,
     private val engineFactory: (TinyAsrConfig) -> AsrEngine,
+    private val preferences: AppPreferences,
     private val clipboard: ClipboardWriter,
     private val strings: ImeStrings,
     private val input: ImeInput,
     private val scope: CoroutineScope,
     private val hasMicPermission: () -> Boolean,
 ) {
-    private val _state = MutableStateFlow(VoiceImeState(status = strings.statusIdle()))
+    val catalog: TinyAsrCatalog get() = repository.catalog
+    private val initialLanguage: Language = preferences.keyboardLanguage()
+        ?.let { code -> if (code == "auto") Language.AUTO else Language.of(code) }
+        ?.takeIf { it == Language.AUTO || repository.catalog.findLanguage(it.code) != null }
+        ?: Language.AUTO
+    private val _state = MutableStateFlow(VoiceImeState(status = strings.statusIdle(), language = initialLanguage))
     val state: StateFlow<VoiceImeState> = _state.asStateFlow()
 
     private var engine: AsrEngine? = null
@@ -295,14 +313,32 @@ class VoiceImeController(
         }
     }
 
-    fun cycleLanguage() {
+    /** Selects any catalog language (or AUTO) for voice recognition; persisted for the next session. */
+    fun selectLanguage(language: Language) {
         if (_state.value.listening || _state.value.preparing) return
+        if (language != Language.AUTO && repository.catalog.findLanguage(language.code) == null) return
+        preferences.setKeyboardLanguage(if (language == Language.AUTO) "auto" else language.code)
+        _state.update { it.copy(language = language, status = strings.statusIdle()) }
+    }
+
+    fun cycleLanguage() {
         val next = when (_state.value.language) {
             Language.AUTO -> Language.ENGLISH
             Language.ENGLISH -> Language.PERSIAN
             else -> Language.AUTO
         }
-        _state.update { it.copy(language = next, status = strings.statusIdle()) }
+        selectLanguage(next)
+    }
+
+    /** Manual letter/symbol typing: stops active dictation (keeping composed text) and commits the key. */
+    fun type(text: String) {
+        if (disposed) return
+        if (_state.value.listening || _state.value.preparing) {
+            cancelLive()
+            input.finishComposing()
+            _state.update { it.copy(listening = false, preparing = false, status = strings.statusIdle()) }
+        }
+        input.commitText(text)
     }
 
     fun languageLabel(language: Language = _state.value.language): String = strings.languageLabel(language)

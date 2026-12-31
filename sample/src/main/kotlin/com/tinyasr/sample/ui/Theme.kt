@@ -2,9 +2,7 @@ package com.tinyasr.sample.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -28,103 +26,100 @@ val Vazirmatn = FontFamily(
     Font(R.font.vazirmatn_medium, FontWeight.Bold),
 )
 
-// Warm, Claude-inspired palette: cream paper, ink text and terracotta accents.
+// Neo-minimal palette inspired by Claude/Anthropic: warm paper, ink and a single terracotta accent.
 private val LightColors = lightColorScheme(
     primary = Color(0xFFC6613F),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFF7E3D9),
-    onPrimaryContainer = Color(0xFF43200F),
-    secondary = Color(0xFF7B6A5C),
+    primaryContainer = Color(0xFFF3E4DA),
+    onPrimaryContainer = Color(0xFF3E1C0D),
+    secondary = Color(0xFF7B6A5B),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFEFE6DA),
-    onSecondaryContainer = Color(0xFF2C231B),
+    secondaryContainer = Color(0xFFEFE8DE),
+    onSecondaryContainer = Color(0xFF2C231A),
     tertiary = Color(0xFF5E6B4F),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFE4EAD9),
+    tertiaryContainer = Color(0xFFE6EBDD),
     onTertiaryContainer = Color(0xFF1D2715),
-    background = Color(0xFFFAF7F2),
-    onBackground = Color(0xFF1F1D1A),
-    surface = Color(0xFFFAF7F2),
-    onSurface = Color(0xFF1F1D1A),
-    surfaceVariant = Color(0xFFF0EAE0),
-    onSurfaceVariant = Color(0xFF6E665C),
-    surfaceContainerLowest = Color(0xFFFFFDF9),
-    surfaceContainerLow = Color(0xFFF5F0E7),
-    surfaceContainer = Color(0xFFF0EAE0),
-    surfaceContainerHigh = Color(0xFFE9E1D5),
-    surfaceContainerHighest = Color(0xFFE1D8CA),
-    outline = Color(0xFFD6CCBE),
-    outlineVariant = Color(0xFFE5DDD2),
+    background = Color(0xFFF7F4ED),
+    onBackground = Color(0xFF1F1E1C),
+    surface = Color(0xFFF7F4ED),
+    onSurface = Color(0xFF1F1E1C),
+    surfaceVariant = Color(0xFFEFE9DF),
+    onSurfaceVariant = Color(0xFF6D665C),
+    surfaceContainerLowest = Color(0xFFFCFAF6),
+    surfaceContainerLow = Color(0xFFF2EDE4),
+    surfaceContainer = Color(0xFFEDE7DC),
+    surfaceContainerHigh = Color(0xFFE7E0D4),
+    surfaceContainerHighest = Color(0xFFDFD7C9),
+    outline = Color(0xFFD7CEC0),
+    outlineVariant = Color(0xFFE6DED3),
     error = Color(0xFFB3261E),
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFF9DEDC),
-    onErrorContainer = Color(0xFF410E0B),
+    errorContainer = Color(0xFFF8E3DF),
+    onErrorContainer = Color(0xFF4A0F0A),
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFFE59A7B),
-    onPrimary = Color(0xFF3D1B0D),
-    primaryContainer = Color(0xFF4B2A1D),
-    onPrimaryContainer = Color(0xFFF8DCCF),
-    secondary = Color(0xFFD4C5B7),
-    onSecondary = Color(0xFF372B21),
-    secondaryContainer = Color(0xFF2E2924),
-    onSecondaryContainer = Color(0xFFE9E0D6),
-    tertiary = Color(0xFFB7C6A6),
-    onTertiary = Color(0xFF233018),
-    tertiaryContainer = Color(0xFF39482C),
-    onTertiaryContainer = Color(0xFFDDE9CF),
-    background = Color(0xFF171614),
-    onBackground = Color(0xFFF3EEE6),
-    surface = Color(0xFF171614),
-    onSurface = Color(0xFFF3EEE6),
-    surfaceVariant = Color(0xFF24221F),
-    onSurfaceVariant = Color(0xFFBBB2A6),
-    surfaceContainerLowest = Color(0xFF11100F),
-    surfaceContainerLow = Color(0xFF1E1C19),
-    surfaceContainer = Color(0xFF23211E),
-    surfaceContainerHigh = Color(0xFF2C2925),
-    surfaceContainerHighest = Color(0xFF36322D),
-    outline = Color(0xFF4B453E),
-    outlineVariant = Color(0xFF37332D),
+    primary = Color(0xFFE39A7B),
+    onPrimary = Color(0xFF33170B),
+    primaryContainer = Color(0xFF3C281F),
+    onPrimaryContainer = Color(0xFFF8DDD0),
+    secondary = Color(0xFFD2C4B7),
+    onSecondary = Color(0xFF2E251D),
+    secondaryContainer = Color(0xFF2A2621),
+    onSecondaryContainer = Color(0xFFE8E0D6),
+    tertiary = Color(0xFFB8C6A8),
+    onTertiary = Color(0xFF1E2B15),
+    tertiaryContainer = Color(0xFF313F26),
+    onTertiaryContainer = Color(0xFFDCE8D0),
+    background = Color(0xFF151412),
+    onBackground = Color(0xFFF2EDE5),
+    surface = Color(0xFF151412),
+    onSurface = Color(0xFFF2EDE5),
+    surfaceVariant = Color(0xFF211F1C),
+    onSurfaceVariant = Color(0xFFB8B0A4),
+    surfaceContainerLowest = Color(0xFF100F0E),
+    surfaceContainerLow = Color(0xFF1B1A17),
+    surfaceContainer = Color(0xFF201E1B),
+    surfaceContainerHigh = Color(0xFF282521),
+    surfaceContainerHighest = Color(0xFF312D28),
+    outline = Color(0xFF423D36),
+    outlineVariant = Color(0xFF2E2B26),
     error = Color(0xFFF2B8B5),
     onError = Color(0xFF601410),
-    errorContainer = Color(0xFF8C1D18),
+    errorContainer = Color(0xFF4A1A15),
     onErrorContainer = Color(0xFFF9DEDC),
 )
 
-/** Refined expressive shape scale: present but not overly round. */
 val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(7.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(26.dp),
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(14.dp),
+    extraLarge = RoundedCornerShape(18.dp),
 )
 
 private val AppTypography = Typography(
-    displayLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 38.sp, lineHeight = 44.sp, letterSpacing = (-0.5).sp),
-    headlineLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 26.sp, lineHeight = 34.sp),
-    titleLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 20.sp, lineHeight = 27.sp),
-    titleMedium = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 22.sp),
-    bodyLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp),
-    bodyMedium = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Normal, fontSize = 13.5.sp, lineHeight = 19.sp),
-    bodySmall = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Normal, fontSize = 12.5.sp, lineHeight = 18.sp),
-    labelLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 13.5.sp, lineHeight = 19.sp, letterSpacing = 0.2.sp),
-    labelMedium = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 12.5.sp, lineHeight = 17.sp, letterSpacing = 0.2.sp),
-    labelSmall = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 11.5.sp, lineHeight = 15.sp, letterSpacing = 0.4.sp),
+    displayLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 36.sp, lineHeight = 42.sp, letterSpacing = (-0.5).sp),
+    headlineLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 25.sp, lineHeight = 32.sp),
+    titleLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 19.sp, lineHeight = 25.sp),
+    titleMedium = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 21.sp),
+    bodyLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Normal, fontSize = 14.5.sp, lineHeight = 21.sp),
+    bodyMedium = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.5.sp),
+    bodySmall = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp),
+    labelLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.2.sp),
+    labelMedium = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.3.sp),
+    labelSmall = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 10.5.sp, lineHeight = 14.sp, letterSpacing = 0.7.sp),
 )
 
 val LocalDarkTheme = staticCompositionLocalOf { false }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** Custom neo-minimal theme: warm paper, ink and terracotta; Material components are only used as primitives. */
 @Composable
 fun TinyAsrTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalDarkTheme provides darkTheme) {
-        MaterialExpressiveTheme(
+        MaterialTheme(
             colorScheme = if (darkTheme) DarkColors else LightColors,
-            // Standard motion keeps interactions snappy; the expressive components/shapes are still used.
-            motionScheme = MotionScheme.standard(),
             shapes = AppShapes,
             typography = AppTypography,
             content = content,

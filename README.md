@@ -7,7 +7,8 @@ No cloud service; audio and transcripts stay on the device.
 - **Library = engine wrapper only.** `library/` exposes a small `TinyAsr` API with `ModelSource`/`ModelFiles`.
   It contains **no downloader, no model storage, no network permission**.
 - **Sample app owns models + UI + keyboard.** `sample/` resolves/downloads/verifies/stores models, provides the
-  Material 3 Expressive warm UI (English/Persian), and ships **TinyASR Voice**, a system keyboard for voice typing.
+  neo-minimal warm Claude/Anthropic-palette Compose UI (English/Persian), and ships **TinyASR Voice**, a full
+  Gboard-style Compose system keyboard (typing + offline voice typing).
 - **Full verified catalog:** 38 model packs, 100 language/script entries, 94 canonical codes, 73 base languages
   (TinyLID detects 78 languages + `other`).
 - **Accuracy/speed presets:** Fast (beam 1 + low CPU), Balanced (beam 4), Accurate (beam 8); Plus per-call
@@ -20,22 +21,22 @@ No cloud service; audio and transcripts stay on the device.
 | --- | --- | --- | --- |
 | ![empty](docs/screenshots/01_empty_light.png) | ![fa](docs/screenshots/06_persian_result_light.png) | ![lang](docs/screenshots/02_language_sheet_light.png) | ![settings](docs/screenshots/04_settings_light.png) |
 | ![dark](docs/screenshots/05_empty_dark.png) | ![fa ui](docs/screenshots/10_persian_ui_light.png) | ![fa settings](docs/screenshots/11_persian_settings_light.png) | ![keyboard](docs/screenshots/12_voice_keyboard_light.png) |
-| Dark theme + toggle | Persian interface (RTL) | Persian settings | TinyASR Voice keyboard |
+| Dark theme + toggle | Persian interface (RTL) | Persian settings | Full Compose TinyASR Voice keyboard |
 
-## Direct downloads (v1.2.0, no GitHub Actions needed)
+## Direct downloads (v1.3.0, no GitHub Actions needed)
 
 Committed under [`releases/`](releases/README.md); raw base URL:
 `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/`
 
 | File | Size | Description |
 | --- | --- | --- |
-| [`tinyasr-sample-1.2.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.2.0.apk) | 13.9 MB | Installable sample APK (debug-key signed; models downloaded in-app) |
-| [`tinyasr-android-1.2.0.aar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.2.0.aar) | 2.44 MB | Universal engine AAR (all 3 ABIs + static metadata) |
-| [`tinyasr-android-1.2.0.jar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.2.0.jar) | 356 KB | Classes + catalog resource (`classes.jar` extracted from AAR) |
+| [`tinyasr-sample-1.3.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.3.0.apk) | 14.0 MB | Installable sample APK (debug-key signed; models downloaded in-app) |
+| [`tinyasr-android-1.3.0.aar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.3.0.aar) | 2.44 MB | Universal engine AAR (all 3 ABIs + static metadata) |
+| [`tinyasr-android-1.3.0.jar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.3.0.jar) | 356 KB | Classes + catalog resource (`classes.jar` extracted from AAR) |
 | [`SHA256SUMS`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/SHA256SUMS) | — | Checksums (`sha256sum -c` passes) |
 
 GitHub Actions were removed (account billing lock; no Actions/payment used). A GitHub Release object can be
-created manually via the web UI or with `GH_TOKEN=... tools/publish_github_release.sh 1.2.0 v1.2.0` (free
+created manually via the web UI or with `GH_TOKEN=... tools/publish_github_release.sh 1.3.0 v1.3.0` (free
 fine-grained PAT). JitPack still returns 401 for this public repo; use the direct files or local Maven.
 
 ## Quick start (library)
@@ -132,26 +133,31 @@ tools/    catalog/fixtures/tests/coverage/build/release scripts
 
 ## Sample app & voice keyboard
 
-- Material 3 Expressive warm Claude-inspired theme, light/dark toggle beside Settings (icons visible in both
-  themes), English/Persian UI (default English, persisted, RTL), pinned English & Persian at the top of the
-  language sheet, Copy/Share/Clear on transcript (Copy/Share work while recording too), clearer “Open audio”
-  guidance, per-setting recommendations + info dialogs, default best settings.
-- **TinyASR Voice keyboard** (`InputMethodService`, `com.tinyasr.sample/.ime.VoiceImeService`):
+- **Neo-minimal Compose UI** using Claude/Anthropic-inspired warm paper/ink/terracotta colors: flat hairline
+  separators, minimal ghost actions, modest radii, tailored typography, no Material Expressive chrome. Light/dark
+  toggle beside Settings, English/Persian UI (default English, persisted, RTL), pinned EN/FA languages,
+  Copy/Share/Clear (Copy/Share work while recording too), Open-audio hint, per-setting recommendations + info
+  dialogs, default best settings. The entire UI is Jetpack Compose.
+- **TinyASR Voice keyboard** (`InputMethodService`, `com.tinyasr.sample/.ime.VoiceImeService`, fully Compose
+  `VoiceImePanel`):
   1. Open the sample app → Settings → **Voice typing keyboard** → **Enable keyboard**.
   2. Tap **Choose keyboard** (or the keyboard switcher in any text field) and pick **TinyASR Voice**.
-  3. Tap the orange mic button and speak: live text is composed into the focused field; Copy works while
-     listening; Clear, Space, Backspace, Enter, Hide and language cycle (Auto/EN/FA) are included.
+  3. Full Gboard-like layouts: English QWERTY with Shift, Persian layout, numbers/symbols pages, Backspace,
+     Space, Enter, Hide, and a prominent mic key. The compact top strip has status, **voice-language picker for
+     all 94 catalog languages + Auto** (persisted), Copy and Clear — **no brand text and no duplicated transcript
+     preview**: dictated text goes only into the focused input field via `InputConnection` composing text.
   Microphone permission is granted once in the TinyASR app; models are shared from `filesDir/models`.
-  Performance: one warm engine reused between sessions, Fast preset (greedy beam 1 + low-CPU), classic
-  Views instead of Compose, event-driven text updates, no work on key presses beyond input delegation.
+  Performance: one warm engine reused between sessions, Fast preset (greedy beam 1 + low-CPU), event-driven
+  text updates, minimal recomposition; manual on-device checks confirmed typing and voice listening work.
+  Translation is intentionally out of scope for now (needs additional translation models).
 
 ## Build, test, coverage
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
-./build.sh --version 1.2.0                 # native verify (unless skipped), tests, AAR, dist variants, sizes doc
+./build.sh --version 1.3.0                 # native verify (unless skipped), tests, AAR, dist variants, sizes doc
 ./gradlew :sample:assembleRelease          # sample APK
-tools/stage_release_assets.sh 1.2.0        # stage releases/ (APK, universal AAR, JAR, SHA256SUMS)
+tools/stage_release_assets.sh 1.3.0        # stage releases/ (APK, universal AAR, JAR, SHA256SUMS)
 TASKS=":library:connectedDebugAndroidTest :sample:connectedDebugAndroidTest" tools/run-instrumented-tests.sh
 ```
 

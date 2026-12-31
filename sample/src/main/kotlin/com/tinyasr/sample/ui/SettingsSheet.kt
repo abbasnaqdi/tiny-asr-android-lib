@@ -1,0 +1,383 @@
+package com.tinyasr.sample.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import com.tinyasr.android.RecognitionMode
+import com.tinyasr.sample.R
+import com.tinyasr.sample.domain.AppLanguage
+import com.tinyasr.sample.domain.ThemeMode
+import com.tinyasr.sample.domain.Transcript
+import com.tinyasr.sample.presentation.MainActions
+import com.tinyasr.sample.presentation.MainUiState
+
+private data class SettingNote(val titleRes: Int, val bodyRes: Int)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
+    val cs = MaterialTheme.colorScheme
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var note by remember { mutableStateOf<SettingNote?>(null) }
+    val settings = state.settings
+    ModalBottomSheet(
+        onDismissRequest = actions.onDismissSettings,
+        sheetState = sheetState,
+        containerColor = cs.background,
+        contentColor = cs.onSurface,
+        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+        dragHandle = { BottomSheetDefaults.DragHandle(width = 34.dp, height = 3.dp, color = cs.outlineVariant) },
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+            Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(8.dp))
+            Hairline()
+
+            // Appearance
+            SectionHeader(stringResource(R.string.section_appearance), Modifier.padding(top = 14.dp, bottom = 4.dp))
+            SettingRow(
+                title = stringResource(R.string.theme_title),
+                summary = stringResource(R.string.theme_summary),
+                infoTag = "info_theme",
+                onInfo = { note = SettingNote(R.string.theme_title, R.string.theme_info) },
+            ) {
+                val modes = listOf(ThemeMode.System, ThemeMode.Light, ThemeMode.Dark)
+                NeoSegmented(
+                    options = listOf(
+                        stringResource(R.string.theme_system) to "theme_system",
+                        stringResource(R.string.theme_light) to "theme_light",
+                        stringResource(R.string.theme_dark) to "theme_dark",
+                    ),
+                    selectedIndex = modes.indexOf(state.themeMode).coerceAtLeast(0),
+                    onSelect = { actions.onSetThemeMode(modes[it]) },
+                )
+            }
+            Hairline()
+
+            // Recognition
+            SectionHeader(stringResource(R.string.section_recognition), Modifier.padding(top = 14.dp, bottom = 4.dp))
+            SwitchRow(
+                title = stringResource(R.string.paragraphing_title),
+                summary = stringResource(R.string.paragraphing_summary),
+                checked = settings.paragraphing,
+                onChange = actions.onToggleParagraphing,
+                switchTag = "switch_paragraphing",
+                infoTag = "info_paragraphing",
+                onInfo = { note = SettingNote(R.string.paragraphing_title, R.string.paragraphing_info) },
+            )
+            Hairline()
+            SwitchRow(
+                title = stringResource(R.string.lowcpu_title),
+                summary = stringResource(R.string.lowcpu_summary),
+                checked = settings.lowCpu,
+                onChange = actions.onToggleLowCpu,
+                switchTag = "switch_lowcpu",
+                infoTag = "info_lowcpu",
+                onInfo = { note = SettingNote(R.string.lowcpu_title, R.string.lowcpu_info) },
+            )
+            Hairline()
+            SettingRow(
+                title = stringResource(R.string.recognition_mode_title),
+                summary = stringResource(R.string.recognition_mode_summary),
+                infoTag = "info_recognition_mode",
+                onInfo = { note = SettingNote(R.string.recognition_mode_title, R.string.recognition_mode_info) },
+            ) {
+                val modes = listOf(RecognitionMode.Fast, RecognitionMode.Balanced, RecognitionMode.Accurate)
+                NeoSegmented(
+                    options = listOf(
+                        stringResource(R.string.mode_fast) to "mode_fast",
+                        stringResource(R.string.mode_balanced) to "mode_balanced",
+                        stringResource(R.string.mode_accurate) to "mode_accurate",
+                    ),
+                    selectedIndex = modes.indexOf(settings.recognitionMode).coerceAtLeast(0),
+                    onSelect = { actions.onSetRecognitionMode(modes[it]) },
+                )
+            }
+            Hairline()
+            StepperRow(
+                title = stringResource(R.string.beam_title),
+                summary = stringResource(R.string.beam_summary),
+                valueText = if (settings.beamWidth == 0) stringResource(R.string.beam_default) else settings.beamWidth.toString(),
+                canMinus = settings.beamWidth > 0,
+                canPlus = settings.beamWidth < 8,
+                onMinus = { actions.onSetBeam((settings.beamWidth - 1).coerceAtLeast(0)) },
+                onPlus = { actions.onSetBeam((settings.beamWidth + 1).coerceAtMost(8)) },
+                tag = "beam",
+                infoTag = "info_beam",
+                onInfo = { note = SettingNote(R.string.beam_title, R.string.beam_info) },
+            )
+            Hairline()
+            StepperRow(
+                title = stringResource(R.string.threads_title),
+                summary = stringResource(R.string.threads_summary),
+                valueText = if (settings.threads == 0) stringResource(R.string.threads_auto) else settings.threads.toString(),
+                canMinus = settings.threads > 0,
+                canPlus = settings.threads < 8,
+                onMinus = { actions.onSetThreads((settings.threads - 1).coerceAtLeast(0)) },
+                onPlus = { actions.onSetThreads((settings.threads + 1).coerceAtMost(8)) },
+                tag = "threads",
+                infoTag = "info_threads",
+                onInfo = { note = SettingNote(R.string.threads_title, R.string.threads_info) },
+            )
+            Hairline()
+
+            // App language
+            SectionHeader(stringResource(R.string.section_app_language), Modifier.padding(top = 14.dp, bottom = 4.dp))
+            SettingRow(
+                title = stringResource(R.string.language_title),
+                summary = stringResource(R.string.app_language_summary),
+                infoTag = "info_app_language",
+                onInfo = { note = SettingNote(R.string.language_title, R.string.app_language_info) },
+            ) {
+                val langs = listOf(AppLanguage.English, AppLanguage.Persian)
+                NeoSegmented(
+                    options = listOf(
+                        stringResource(R.string.language_english) to "app_language_en",
+                        stringResource(R.string.language_persian) to "app_language_fa",
+                    ),
+                    selectedIndex = langs.indexOf(state.appLanguage).coerceAtLeast(0),
+                    onSelect = { actions.onSetAppLanguage(langs[it]) },
+                )
+            }
+            Hairline()
+
+            // Voice keyboard
+            SectionHeader(stringResource(R.string.section_keyboard), Modifier.padding(top = 14.dp, bottom = 4.dp))
+            SettingRow(
+                title = stringResource(R.string.keyboard_title),
+                summary = stringResource(R.string.keyboard_summary),
+                infoTag = "info_keyboard",
+                onInfo = { note = SettingNote(R.string.keyboard_title, R.string.keyboard_info) },
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlineButton(
+                        text = stringResource(R.string.enable_keyboard),
+                        icon = AppIcons.keyboard(cs.onSurface),
+                        onClick = actions.onEnableKeyboard,
+                        modifier = Modifier.testTag("enable_keyboard"),
+                    )
+                    OutlineButton(
+                        text = stringResource(R.string.pick_keyboard),
+                        icon = null,
+                        onClick = actions.onPickKeyboard,
+                        modifier = Modifier.testTag("pick_keyboard"),
+                    )
+                }
+            }
+            Hairline()
+
+            // Model storage
+            SectionHeader(stringResource(R.string.section_model_storage), Modifier.padding(top = 14.dp, bottom = 4.dp))
+            Text(
+                pluralStringResource(R.plurals.packs_count, state.cache.installedPacks, state.cache.installedPacks, Transcript.formatBytes(state.cache.bytes)),
+                style = MaterialTheme.typography.bodyMedium,
+                color = cs.onSurface,
+                modifier = Modifier.testTag("cache_info"),
+            )
+            GhostTextButton(
+                text = stringResource(R.string.clear_models),
+                onClick = actions.onClearModels,
+                enabled = state.cache.installedPacks > 0,
+                color = if (state.cache.installedPacks > 0) cs.error else cs.onSurfaceVariant,
+                modifier = Modifier.testTag("clear_models").padding(top = 2.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+            Hairline()
+            Spacer(Modifier.height(12.dp))
+            Column(Modifier.fillMaxWidth().testTag("about_block")) {
+                Text(stringResource(R.string.about_text), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.testTag("about_text"))
+                Spacer(Modifier.height(3.dp))
+                Text(stringResource(R.string.about_author), style = MaterialTheme.typography.labelMedium, color = cs.onSurface, modifier = Modifier.testTag("about_author"))
+                GhostTextButton(
+                    text = stringResource(R.string.about_github),
+                    onClick = actions.onOpenGithub,
+                    color = cs.primary,
+                    modifier = Modifier.testTag("about_github").padding(top = 2.dp),
+                )
+            }
+        }
+    }
+    note?.let { n ->
+        val title = stringResource(R.string.setting_info_title) + " · " + stringResource(n.titleRes)
+        val body = stringResource(n.bodyRes)
+        Dialog(onDismissRequest = { note = null }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(cs.surfaceContainerLowest)
+                    .border(BorderStroke(1.dp, cs.outlineVariant), RoundedCornerShape(12.dp))
+                    .padding(20.dp)
+                    .testTag("setting_info_dialog"),
+            ) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                Spacer(Modifier.height(10.dp))
+                Text(body, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.testTag("setting_info_text"))
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    GhostTextButton(
+                        text = stringResource(R.string.got_it),
+                        onClick = { note = null },
+                        color = cs.primary,
+                        modifier = Modifier.testTag("setting_info_confirm"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingRow(
+    title: String,
+    summary: String,
+    infoTag: String,
+    onInfo: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val infoDesc = stringResource(R.string.setting_info_title)
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface, modifier = Modifier.weight(1f))
+            GhostIconButton(
+                icon = AppIcons.info(cs.onSurfaceVariant),
+                tint = cs.onSurfaceVariant,
+                contentDescription = "$infoDesc: $title",
+                onClick = onInfo,
+                tag = infoTag,
+                modifier = Modifier.size(32.dp),
+            )
+        }
+        Text(summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
+        Spacer(Modifier.height(10.dp))
+        content()
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    title: String,
+    summary: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    switchTag: String,
+    infoTag: String,
+    onInfo: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val infoDesc = stringResource(R.string.setting_info_title)
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface, modifier = Modifier.weight(1f))
+            GhostIconButton(
+                icon = AppIcons.info(cs.onSurfaceVariant),
+                tint = cs.onSurfaceVariant,
+                contentDescription = "$infoDesc: $title",
+                onClick = onInfo,
+                tag = infoTag,
+                modifier = Modifier.size(32.dp),
+            )
+            NeoSwitch(checked = checked, onCheckedChange = onChange, modifier = Modifier.testTag(switchTag))
+        }
+        Text(summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, end = 8.dp))
+    }
+}
+
+@Composable
+private fun StepperRow(
+    title: String,
+    summary: String,
+    valueText: String,
+    canMinus: Boolean,
+    canPlus: Boolean,
+    onMinus: () -> Unit,
+    onPlus: () -> Unit,
+    tag: String,
+    infoTag: String,
+    onInfo: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val infoDesc = stringResource(R.string.setting_info_title)
+    val decDesc = stringResource(R.string.decrease_desc, title)
+    val incDesc = stringResource(R.string.increase_desc, title)
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface, modifier = Modifier.weight(1f))
+            GhostIconButton(
+                icon = AppIcons.info(cs.onSurfaceVariant),
+                tint = cs.onSurfaceVariant,
+                contentDescription = "$infoDesc: $title",
+                onClick = onInfo,
+                tag = infoTag,
+                modifier = Modifier.size(32.dp),
+            )
+            GhostIconButton(
+                icon = AppIcons.minus(if (canMinus) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.35f)),
+                tint = if (canMinus) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.35f),
+                contentDescription = decDesc,
+                onClick = onMinus,
+                tag = "${tag}_minus",
+                enabled = canMinus,
+                modifier = Modifier.size(32.dp),
+            )
+            Text(
+                valueText,
+                style = MaterialTheme.typography.labelMedium,
+                color = cs.onSurface,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(min = 58.dp).testTag("${tag}_value"),
+            )
+            GhostIconButton(
+                icon = AppIcons.plus(if (canPlus) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.35f)),
+                tint = if (canPlus) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.35f),
+                contentDescription = incDesc,
+                onClick = onPlus,
+                tag = "${tag}_plus",
+                enabled = canPlus,
+                modifier = Modifier.size(32.dp),
+            )
+        }
+        Text(summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, end = 8.dp))
+    }
+}

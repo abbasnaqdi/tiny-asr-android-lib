@@ -101,6 +101,13 @@
     <string name="keyboard_info">TinyASR Voice یک کیبورد سبک سیستمی (InputMethodService) با کلید میکروفون است. کلید را بزنید، صحبت کنید و متن زنده در فیلد فعال تایپ می‌شود؛ دکمهٔ کپی حتی در حین شنیدن هم متن فعلی را کپی می‌کند. در تنظیمات کیبورد اندروید فعالش کنید و با دکمهٔ کیبورد پایین صفحه انتخابش کنید. مجوز میکروفون یک‌بار از برنامهٔ TinyASR لازم است؛ مدل‌ها یک‌بار دانلود و با برنامهٔ اصلی مشترک می‌شوند.</string>
     <string name="enable_keyboard">فعال‌سازی کیبورد</string>
     <string name="pick_keyboard">انتخاب کیبورد</string>
+    <string name="ime_shift">شیفت</string>
+    <string name="ime_letters">حروف</string>
+    <string name="ime_symbols">نمادها</string>
+    <string name="ime_switch_layout">تغییر چیدمان تایپ</string>
+    <string name="ime_language_button">زبان تشخیص گفتار</string>
+    <string name="ime_numbers">اعداد و نمادها</string>
+    <string name="ime_back_to_letters">بازگشت به حروف</string>
     <string name="ime_service_label">کیبورد صوتی TinyASR</string>
     <string name="ime_subtype_label">TinyASR Voice</string>
     <string name="ime_status_idle">آماده · برای دیکته میکروفون را بزنید</string>

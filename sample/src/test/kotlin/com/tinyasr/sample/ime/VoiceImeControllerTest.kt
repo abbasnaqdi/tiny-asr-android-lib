@@ -12,6 +12,8 @@ import com.tinyasr.android.TinyAsrCatalog
 import com.tinyasr.android.TinyAsrConfig
 import com.tinyasr.android.TinyAsrException
 import com.tinyasr.android.TranscriptionResult
+import com.tinyasr.sample.domain.AppLanguage
+import com.tinyasr.sample.domain.AppPreferences
 import com.tinyasr.sample.domain.AsrEngine
 import com.tinyasr.sample.domain.AudioSource
 import com.tinyasr.sample.domain.ClipboardWriter
@@ -19,6 +21,7 @@ import com.tinyasr.sample.domain.DownloadProgress
 import com.tinyasr.sample.domain.InstalledModel
 import com.tinyasr.sample.domain.ModelRepository
 import com.tinyasr.sample.domain.ModelResolution
+import com.tinyasr.sample.domain.ThemeMode
 import com.tinyasr.sample.domain.Transcript
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -68,6 +71,7 @@ class VoiceImeControllerTest {
         var lastComposing: String? = null
         override fun setComposing(text: String) { lastComposing = text; calls.add("compose:$text") }
         override fun finishComposing() { calls.add("finish") }
+        override fun commitText(text: String) { calls.add("commit:$text") }
         override fun deleteBackward() { calls.add("back") }
         override fun sendSpace() { calls.add("space") }
         override fun sendEnter() { calls.add("enter") }
@@ -103,6 +107,26 @@ class VoiceImeControllerTest {
         }
         override fun openApp() = "open"
         override fun transcriptLabel() = "Transcript"
+        override fun languageTitle() = "Language"
+        override fun searchLanguages() = "Search"
+        override fun automaticTitle() = "Automatic"
+        override fun shift() = "Shift"
+        override fun letters() = "Letters"
+        override fun symbols() = "Symbols"
+        override fun switchLayout() = "Switch layout"
+        override fun languageButtonLabel() = "Voice language"
+        override fun numbersKey() = "Numbers"
+    }
+
+    private class FakePrefs(var keyboardLang: String? = null) : AppPreferences {
+        var theme = ThemeMode.System
+        var appLang = AppLanguage.English
+        override fun themeMode(): ThemeMode = theme
+        override fun setThemeMode(mode: ThemeMode) { theme = mode }
+        override fun appLanguage(): AppLanguage = appLang
+        override fun setAppLanguage(language: AppLanguage) { appLang = language }
+        override fun keyboardLanguage(): String? = keyboardLang
+        override fun setKeyboardLanguage(code: String) { keyboardLang = code }
     }
 
     private class FakeSession : ListeningSession {
@@ -160,6 +184,7 @@ class VoiceImeControllerTest {
         val input = FakeInput()
         val clipboard = FakeClipboard()
         val strings = FakeStrings()
+        val prefs = FakePrefs()
         var permission = true
         var engine: FakeEngine? = null
         var factoryCalls = 0
@@ -170,6 +195,7 @@ class VoiceImeControllerTest {
                 override suspend fun resolve(language: Language): ModelFiles? = null
             },
             engineFactory = { cfg -> factoryCalls++; configs.add(cfg); FakeEngine(cfg).also { engine = it } },
+            preferences = prefs,
             clipboard = clipboard,
             strings = strings,
             input = input,
@@ -184,6 +210,7 @@ class VoiceImeControllerTest {
             repository = repo,
             modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
             engineFactory = { cfg -> factoryCalls++; configs.add(cfg); FakeEngine(cfg).also { engine = it } },
+            preferences = prefs,
             clipboard = clipboard,
             strings = strings,
             input = input,
@@ -488,8 +515,51 @@ class VoiceImeControllerTest {
         val strings = FakeStrings()
         val c3 = VoiceImeController(repo, object : com.tinyasr.android.ModelSource {
             override suspend fun resolve(language: Language): ModelFiles? = null
-        }, { throw RuntimeException("factory") }, FakeClipboard(), strings, input, scope, { true })
+        }, { throw RuntimeException("factory") }, FakePrefs(), FakeClipboard(), strings, input, scope, { true })
         c3.onMicClick(); advanceUntilIdle()
         assertTrue(c3.state.value.status.startsWith("error:factory"))
     }
+    @Test fun fullLanguageSelectionPersistenceAndManualTyping() = runTest {
+        val pref = FakePrefs(keyboardLang = "fa")
+        val scope = newScope()
+        val repo = FakeRepository(catalog)
+        val input = FakeInput()
+        val controller = VoiceImeController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { cfg -> FakeEngine(cfg) },
+            preferences = pref,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            input = input,
+            scope = scope,
+            hasMicPermission = { true },
+        )
+        assertEquals(Language.PERSIAN, controller.state.value.language)
+        assertEquals(94, controller.catalog.languages.size)
+        // select any catalog language (e.g. German) and persist; AUTO persists "auto"
+        controller.selectLanguage(Language.GERMAN)
+        assertEquals(Language.GERMAN, controller.state.value.language)
+        assertEquals("de", pref.keyboardLang)
+        controller.selectLanguage(Language.AUTO)
+        assertEquals("auto", pref.keyboardLang)
+        // unsupported/invalid ignored
+        controller.selectLanguage(Language.of("zz"))
+        assertEquals(Language.AUTO, controller.state.value.language)
+        // manual typing commits text; while listening it cancels dictation first
+        controller.type("Hello")
+        assertTrue(input.calls.contains("commit:Hello"))
+        controller.onMicClick(); advanceUntilIdle()
+        assertTrue(controller.state.value.listening)
+        controller.type("!")
+        assertFalse(controller.state.value.listening)
+        assertEquals("idle", controller.state.value.status)
+        assertTrue(input.calls.contains("commit:!"))
+        // stored unknown falls back to AUTO
+        val bad = VoiceImeController(repo, object : com.tinyasr.android.ModelSource {
+            override suspend fun resolve(language: Language): ModelFiles? = null
+        }, { cfg -> FakeEngine(cfg) }, FakePrefs(keyboardLang = "nope"), FakeClipboard(), FakeStrings(), FakeInput(), newScope(), { true })
+        assertEquals(Language.AUTO, bad.state.value.language)
+    }
+
 }

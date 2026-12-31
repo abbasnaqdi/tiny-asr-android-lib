@@ -11,6 +11,21 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.inputmethodservice.InputMethodService
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.AbstractComposeView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.tinyasr.android.TinyAsr
 import com.tinyasr.android.create
 import com.tinyasr.sample.MainActivity
@@ -21,34 +36,42 @@ import com.tinyasr.sample.data.model.RepositoryModelSource
 import com.tinyasr.sample.data.prefs.AppPrefs
 import com.tinyasr.sample.domain.TinyAsrEngineAdapter
 import com.tinyasr.sample.domain.ThemeMode
+import com.tinyasr.sample.ui.TinyAsrTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 
 /**
- * Minimal system keyboard (InputMethodService) with voice typing. Uses classic Views (no Compose)
- * and keeps one warm Fast-preset engine for performance; models are owned/downloaded by the app
- * repository shared with the main screen.
+ * System keyboard (InputMethodService) hosting the fully Compose [VoiceImePanel].
+ * Thin Android host: lifecycle owners for ComposeView, InputConnection adapter and one warm
+ * Fast-preset engine managed by [VoiceImeController]; no brand/preview duplication.
  */
-class VoiceImeService : InputMethodService(), ImeInput {
+class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val savedStateController = SavedStateRegistryController.create(this)
+    private val store = ViewModelStore()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var repository: DefaultModelRepository
     private lateinit var controller: VoiceImeController
     private lateinit var strings: AndroidImeStrings
-    private var view: VoiceImeView? = null
-    private var stateJob: Job? = null
+
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
+    override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
+    override val viewModelStore: ViewModelStore get() = store
 
     override fun onCreate() {
         super.onCreate()
+        savedStateController.performRestore(null)
+        lifecycleRegistry.currentState = Lifecycle.State.CREATED
+        val prefs = AppPrefs(this)
         repository = ModelRepositoryFactory.create(this)
         strings = AndroidImeStrings(this)
         controller = VoiceImeController(
             repository = repository,
             modelSource = RepositoryModelSource(repository),
             engineFactory = { config -> TinyAsrEngineAdapter(TinyAsr.create(this, config)) },
+            preferences = prefs,
             clipboard = AndroidClipboard(this),
             strings = strings,
             input = this,
@@ -57,42 +80,23 @@ class VoiceImeService : InputMethodService(), ImeInput {
         )
     }
 
-    override fun onCreateInputView(): View {
-        val v = VoiceImeView(this)
-        view = v
-        v.applyTheme(isDark(this))
-        v.bind(
-            onMic = { controller.onMicClick() },
-            onCopy = { controller.copy() },
-            onClear = { controller.clear() },
-            onLanguage = { controller.cycleLanguage() },
-            onBackspace = { controller.backspace() },
-            onSpace = { controller.space() },
-            onEnter = { controller.enter() },
-            onHide = { controller.hide() },
-            onOpenApp = { controller.openApp() },
-        )
-        stateJob?.cancel()
-        stateJob = scope.launch {
-            controller.state.collect { st -> view?.render(st, strings) }
-        }
-        return v
-    }
+    override fun onCreateInputView(): View = ImeComposeView(this)
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        view?.applyTheme(isDark(this))
+        if (lifecycleRegistry.currentState != Lifecycle.State.RESUMED) lifecycleRegistry.currentState = Lifecycle.State.RESUMED
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         controller.onInputViewHidden()
+        lifecycleRegistry.currentState = Lifecycle.State.CREATED
     }
 
     override fun onDestroy() {
-        stateJob?.cancel()
-        view = null
         controller.dispose()
+        store.clear()
+        if (lifecycleRegistry.currentState != Lifecycle.State.DESTROYED) lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         scope.cancel()
         super.onDestroy()
     }
@@ -103,6 +107,10 @@ class VoiceImeService : InputMethodService(), ImeInput {
 
     override fun finishComposing() {
         currentInputConnection?.finishComposingText()
+    }
+
+    override fun commitText(text: String) {
+        currentInputConnection?.commitText(text, 1)
     }
 
     override fun deleteBackward() {
@@ -126,6 +134,46 @@ class VoiceImeService : InputMethodService(), ImeInput {
         try {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         } catch (_: Throwable) { }
+    }
+
+    /** Compose host that publishes lifecycle/saved-state owners on the IME window root before composition. */
+    private inner class ImeComposeView(context: Context) : AbstractComposeView(context) {
+        override val shouldCreateCompositionOnAttachedToWindow: Boolean get() = true
+
+        override fun onAttachedToWindow() {
+            val root = rootView
+            root.setViewTreeLifecycleOwner(this@VoiceImeService)
+            root.setViewTreeSavedStateRegistryOwner(this@VoiceImeService)
+            root.setViewTreeViewModelStoreOwner(this@VoiceImeService)
+            setViewTreeLifecycleOwner(this@VoiceImeService)
+            setViewTreeSavedStateRegistryOwner(this@VoiceImeService)
+            setViewTreeViewModelStoreOwner(this@VoiceImeService)
+            super.onAttachedToWindow()
+        }
+
+        @Composable
+        override fun Content() {
+            val state by controller.state.collectAsState()
+            TinyAsrTheme(darkTheme = isDark(this@VoiceImeService)) {
+                VoiceImePanel(
+                    state = state,
+                    languages = controller.catalog.languages,
+                    strings = strings,
+                    actions = ImePanelActions(
+                        onKey = controller::type,
+                        onBackspace = controller::backspace,
+                        onSpace = controller::space,
+                        onEnter = controller::enter,
+                        onMic = controller::onMicClick,
+                        onCopy = controller::copy,
+                        onClear = controller::clear,
+                        onHide = controller::hide,
+                        onOpenApp = controller::openApp,
+                        onSelectLanguage = controller::selectLanguage,
+                    ),
+                )
+            }
+        }
     }
 
     companion object {

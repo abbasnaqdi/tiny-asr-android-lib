@@ -182,4 +182,44 @@ internal object AppIcons {
         }
     }
 
+    fun backspace(color: Color): ImageVector = strokeIcon("Backspace") {
+        line(color) {
+            moveTo(8f, 6f); lineTo(20f, 6f); lineTo(20f, 18f); lineTo(8f, 18f); close()
+            moveTo(4f, 12f); lineTo(8f, 6f)
+            moveTo(4f, 12f); lineTo(8f, 18f)
+            moveTo(11.5f, 9.5f); lineTo(16.5f, 14.5f)
+            moveTo(16.5f, 9.5f); lineTo(11.5f, 14.5f)
+        }
+    }
+
+    fun enter(color: Color): ImageVector = strokeIcon("Enter") {
+        line(color) {
+            moveTo(19f, 6f); lineTo(19f, 12f); lineTo(6f, 12f)
+            moveTo(10f, 8f); lineTo(6f, 12f); lineTo(10f, 16f)
+        }
+    }
+
+    fun shift(color: Color): ImageVector = strokeIcon("Shift") {
+        line(color) {
+            moveTo(12f, 4f); lineTo(4.5f, 12.5f); lineTo(9f, 12.5f); lineTo(9f, 19f)
+            lineTo(15f, 19f); lineTo(15f, 12.5f); lineTo(19.5f, 12.5f); close()
+        }
+    }
+
+    fun globe(color: Color): ImageVector = strokeIcon("Globe") {
+        line(color) {
+            moveTo(12f, 3.5f)
+            curveTo(7.3f, 3.5f, 3.5f, 7.3f, 3.5f, 12f)
+            curveTo(3.5f, 16.7f, 7.3f, 20.5f, 12f, 20.5f)
+            curveTo(16.7f, 20.5f, 20.5f, 16.7f, 20.5f, 12f)
+            curveTo(20.5f, 7.3f, 16.7f, 3.5f, 12f, 3.5f); close()
+            moveTo(3.8f, 12f); lineTo(20.2f, 12f)
+            moveTo(12f, 3.5f)
+            curveTo(9.6f, 6f, 8.5f, 8.9f, 8.5f, 12f)
+            curveTo(8.5f, 15.1f, 9.6f, 18f, 12f, 20.5f)
+            curveTo(14.4f, 18f, 15.5f, 15.1f, 15.5f, 12f)
+            curveTo(15.5f, 8.9f, 14.4f, 6f, 12f, 3.5f)
+        }
+    }
+
 }

@@ -17,6 +17,9 @@ interface AppPreferences {
     fun setThemeMode(mode: ThemeMode)
     fun appLanguage(): AppLanguage
     fun setAppLanguage(language: AppLanguage)
+    /** Persisted voice-keyboard recognition language code ("auto" or a catalog code), null if unset. */
+    fun keyboardLanguage(): String?
+    fun setKeyboardLanguage(code: String)
 }
 
 /** Clipboard boundary (implemented with Android ClipboardManager). */

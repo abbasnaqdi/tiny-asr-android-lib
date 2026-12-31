@@ -6,8 +6,8 @@
 | --- | --- | --- | --- |
 | Library JVM tests | `library/src/test` | 45 | Real host `libtinyasr.so` + real cached models (`JniNativeBridge`, `EngineFileTest`, `LivePipelineTest`, `MultilingualHostTest`, `EngineApiCoverageTest`, catalog/JSON/LID/WAV). |
 | Library instrumentation | `library/src/androidTest` | 7 | Real packaged `.so` on API 34 x86_64 emulator: explicit/AUTO transcription, options, codecs (M4A/MP3/OGG/FLAC), URIs, mic capture + live cancel, typed errors. |
-| Sample JVM tests | `sample/src/test` | 43 | Pure logic: `RecognitionSettings`, `Transcript`, `DefaultModelRepository` (12 network/storage/bundled tests), JSON parser, `MainController` (11 controller tests with fakes), `VoiceImeController` (8 IME tests with fakes). |
-| Sample instrumentation | `sample/src/androidTest` | 35 | Compose UI tests (theme/copy/share/settings/language/info), MainActivity/ViewModel end-to-end with real engine, `AndroidUiStrings`/`AndroidImeStrings`, `VoiceImeView`, IME registration (`ime list -a -s`). |
+| Sample JVM tests | `sample/src/test` | 44 | Pure logic: `RecognitionSettings`, `Transcript`, `DefaultModelRepository` (12 network/storage/bundled tests), JSON parser, `MainController` (11 controller tests with fakes), `VoiceImeController` (9 IME tests with fakes). |
+| Sample instrumentation | `sample/src/androidTest` | 37 | Compose UI tests (theme/copy/share/settings/language/info), MainActivity/ViewModel end-to-end with real engine, `AndroidUiStrings`/`AndroidImeStrings`, `VoiceImePanel` full keyboard/pages/language picker, IME registration (`ime list -a -s`) and Compose service binding. |
 | Rust | `native` | 15 unit + 4 real-model | Engine wrapper, resampler, event, affinity, JNI migration. |
 
 `tools/run-instrumented-tests.sh` pushes fixtures to `/data/local/tmp/tinyasr` and runs connected tests.

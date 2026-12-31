@@ -101,6 +101,13 @@
     <string name="keyboard_info">TinyASR Voice is a lightweight system keyboard (InputMethodService) that shows a microphone key. Tap it, speak, and the live transcript is typed into the focused field; Copy copies the current text even while listening. Enable it in Android keyboard settings, then choose it with the keyboard button at the bottom of the screen. Microphone permission is required once from the TinyASR app; models are downloaded once and shared with the main app.</string>
     <string name="enable_keyboard">Enable keyboard</string>
     <string name="pick_keyboard">Choose keyboard</string>
+    <string name="ime_shift">Shift</string>
+    <string name="ime_letters">Letters</string>
+    <string name="ime_symbols">Symbols</string>
+    <string name="ime_switch_layout">Switch typing layout</string>
+    <string name="ime_language_button">Voice language</string>
+    <string name="ime_numbers">Numbers &amp; symbols</string>
+    <string name="ime_back_to_letters">Back to letters</string>
     <string name="ime_service_label">TinyASR Voice Keyboard</string>
     <string name="ime_subtype_label">TinyASR Voice</string>
     <string name="ime_status_idle">Ready · tap the mic to dictate</string>

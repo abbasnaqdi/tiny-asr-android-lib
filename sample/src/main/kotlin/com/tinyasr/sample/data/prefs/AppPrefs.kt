@@ -23,10 +23,17 @@ class AppPrefs(context: Context) : AppPreferences {
         prefs.edit().putString(KEY_LANGUAGE, language.code).apply()
     }
 
+    override fun keyboardLanguage(): String? = prefs.getString(KEY_KEYBOARD_LANGUAGE, null)
+
+    override fun setKeyboardLanguage(code: String) {
+        prefs.edit().putString(KEY_KEYBOARD_LANGUAGE, code).apply()
+    }
+
     companion object {
         private const val FILE = "tinyasr_sample_prefs"
         private const val KEY_LANGUAGE = "app_language"
         private const val KEY_THEME = "theme_mode"
+        private const val KEY_KEYBOARD_LANGUAGE = "keyboard_language"
 
         fun clear(context: Context) {
             context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().clear().apply()

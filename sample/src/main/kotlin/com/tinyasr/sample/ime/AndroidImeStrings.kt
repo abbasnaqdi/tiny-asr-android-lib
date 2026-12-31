@@ -63,4 +63,13 @@ class AndroidImeStrings(context: Context) : ImeStrings {
     }
     override fun openApp(): String = s(R.string.ime_open_app)
     override fun transcriptLabel(): String = s(R.string.transcript_label)
+    override fun languageTitle(): String = s(R.string.language_title)
+    override fun searchLanguages(): String = s(R.string.search_languages)
+    override fun automaticTitle(): String = s(R.string.automatic)
+    override fun shift(): String = s(R.string.ime_shift)
+    override fun letters(): String = s(R.string.ime_letters)
+    override fun symbols(): String = s(R.string.ime_symbols)
+    override fun switchLayout(): String = s(R.string.ime_switch_layout)
+    override fun languageButtonLabel(): String = s(R.string.ime_language_button)
+    override fun numbersKey(): String = s(R.string.ime_numbers)
 }

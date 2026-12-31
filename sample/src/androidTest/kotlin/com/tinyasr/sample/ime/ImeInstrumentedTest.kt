@@ -22,45 +22,6 @@ import java.util.concurrent.TimeUnit
 class ImeInstrumentedTest {
     private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
-    @Test fun voiceImeViewRendersAndDispatchesAllActions() {
-        AppPrefs.clear(context)
-        val view = VoiceImeView(context)
-        val clicks = mutableListOf<String>()
-        view.bind(
-            onMic = { clicks.add("mic") }, onCopy = { clicks.add("copy") }, onClear = { clicks.add("clear") },
-            onLanguage = { clicks.add("lang") }, onBackspace = { clicks.add("back") }, onSpace = { clicks.add("space") },
-            onEnter = { clicks.add("enter") }, onHide = { clicks.add("hide") }, onOpenApp = { clicks.add("open") },
-        )
-        view.applyTheme(false)
-        view.applyTheme(true)
-        val strings = AndroidImeStrings(context)
-        view.render(VoiceImeState(status = "idle", transcript = "", language = Language.AUTO), strings)
-        assertEquals("idle", view.status.text.toString())
-        assertEquals(strings.empty(), view.transcript.text.toString())
-        assertEquals(strings.micStart(), view.micButton.text.toString())
-        assertEquals(strings.languageLabel(Language.AUTO), view.languageButton.text.toString())
-        assertEquals(android.view.View.GONE, view.openAppButton.visibility)
-        assertFalse(view.copyButton.isEnabled)
-        view.render(
-            VoiceImeState(
-                listening = true, preparing = true, status = "listening", transcript = "سلام دنیا",
-                copied = true, language = Language.PERSIAN, permissionNeeded = true,
-            ),
-            strings,
-        )
-        assertEquals("سلام دنیا", view.transcript.text.toString())
-        assertEquals(strings.copied(), view.copyButton.text.toString())
-        assertEquals(strings.micStop(), view.micButton.text.toString())
-        assertEquals(strings.languageLabel(Language.PERSIAN), view.languageButton.text.toString())
-        assertEquals(android.view.View.VISIBLE, view.openAppButton.visibility)
-        assertEquals(android.view.View.LAYOUT_DIRECTION_RTL, view.transcript.layoutDirection)
-        assertTrue(view.copyButton.isEnabled)
-        view.render(VoiceImeState(transcript = "hello", language = Language.ENGLISH), strings)
-        assertEquals(android.view.View.LAYOUT_DIRECTION_LTR, view.transcript.layoutDirection)
-        for (b in listOf(view.micButton, view.copyButton, view.clearButton, view.languageButton, view.backspaceButton, view.spaceButton, view.enterButton, view.hideButton, view.openAppButton)) b.performClick()
-        assertEquals(listOf("mic", "copy", "clear", "lang", "back", "space", "enter", "hide", "open"), clicks)
-    }
-
     @Test fun androidStringsCoverAllErrorsAndLanguages() {
         AppPrefs.clear(context)
         for (lang in AppLanguage.entries) {
@@ -97,6 +58,8 @@ class ImeInstrumentedTest {
                 ime.statusPermission(), ime.statusError("bad"), ime.empty(), ime.copy(), ime.copied(), ime.clear(),
                 ime.micStart(), ime.micStop(), ime.space(), ime.backspace(), ime.enter(), ime.hide(), ime.openApp(), ime.transcriptLabel(),
                 ime.languageLabel(Language.AUTO), ime.languageLabel(Language.ENGLISH), ime.languageLabel(Language.PERSIAN), ime.languageLabel(Language.GERMAN),
+                ime.languageTitle(), ime.searchLanguages(), ime.automaticTitle(), ime.shift(), ime.letters(), ime.symbols(),
+                ime.switchLayout(), ime.languageButtonLabel(), ime.numbersKey(),
             )) assertTrue(f.isNotBlank())
             for (e in errors) assertTrue(ime.error(e).isNotBlank())
         }

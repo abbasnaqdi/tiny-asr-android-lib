@@ -25,12 +25,12 @@
 | Package | Contents |
 | --- | --- |
 | `com.tinyasr.sample` | `MainActivity` (edge-to-edge, locale attach, intent handling, Android actions). |
-| `ui` | `MainScreen` and shared Compose components, `Theme` (Material 3 Expressive, warm palette, `AppShapes`, `LocalDarkTheme`), `AppIcons`, `MainViewModel` (Android bridge), `AndroidUiStrings`, `AndroidClipboard`. |
+| `ui` | `MainScreen`, `LanguageSheet`, `SettingsSheet`, shared neo-minimal Compose primitives (`SharedUi`), `Theme` (warm Claude/Anthropic palette, `MaterialTheme` used only as text/colour primitives, no Expressive components), `AppIcons`, `MainViewModel` (Android bridge), `AndroidUiStrings`, `AndroidClipboard`. |
 | `presentation` | `MainController` (pure Kotlin MVVM/UDF state machine: prepare, live/file transcription, settings, language/theme, copy/clear; injected boundaries) and `MainUiState` / `MainActions`. |
 | `domain` | `RecognitionSettings` (maps UI presets to real library `ListeningOptions`/`TranscribeOptions`/`Threading`), `Transcript` pure helpers, `AppPreferences` / `ClipboardWriter` / `UiStrings` / `AsrEngine` boundaries, `ModelRepository` contract and errors. |
 | `data.model` | `DefaultModelRepository` (app-owned resolution/download/storage/bundled-asset install/checksum verification), `Downloader`, `ModelStore`, `ModelInstaller`, `Hashing`, `RepositoryModelSource` adapter for the library's `ModelSource`. |
 | `data.prefs` | SharedPreferences-backed `AppPrefs` and `withAppLocale` context helper. |
-| `ime` | `VoiceImeService` (`InputMethodService`), `VoiceImeController` (pure Kotlin, testable), `VoiceImeView` (classic lightweight Views for IME performance), `ImeStrings`/`AndroidImeStrings`. |
+| `ime` | `VoiceImeService` (`InputMethodService` hosting an `AbstractComposeView` with lifecycle/saved-state/ViewModelStore owners), `VoiceImePanel` (full Compose neo-minimal Gboard-style UI: QWERTY/Persian/numbers/symbols, shift, backspace, space, enter, mic key, language picker for all catalog languages, Copy/Clear/status — no brand or duplicated transcript preview), `VoiceImeController` (pure Kotlin, testable), `ImeStrings`/`AndroidImeStrings`. |
 
 ## Dependency direction and patterns
 
@@ -39,7 +39,19 @@
 - **Repository pattern** for models: `ModelRepository` contract in `domain`, implementation in `data.model`; downloading, resume, checksum verification, atomic install, bundled assets, cleanup and cache size all live there (never in the library).
 - **Strategy/mapping**: `RecognitionSettings` translates Fast/Balanced/Accurate, beam, low-CPU, paragraphing and threads into per-call library options; changing settings does not recreate/re-prepare the engine (except thread count, rebuilt lazily).
 - **Provider/adapter patterns**: `RepositoryModelSource` adapts app repository to library `ModelSource`; `TinyAsrEngineAdapter` adapts `TinyAsr` to the app's `AsrEngine` boundary; `AndroidUiStrings`/`AndroidImeStrings` adapt resources to string interfaces.
-- **IME architecture**: `VoiceImeService` is thin; `VoiceImeController` owns voice-typing state/events and commits composing text through the `ImeInput` boundary; `VoiceImeView` is plain Android Views (no Compose in the IME path) for fast startup and low memory; one warm Fast-preset engine is reused across sessions.
+- **IME architecture**: `VoiceImeService` is thin and publishes lifecycle owners on the IME window root so Compose can render; `VoiceImePanel` is stateless Compose driven by `VoiceImeState` and `ImePanelActions`; `VoiceImeController` owns voice-typing state/events, persists the voice language via `AppPreferences`, and commits composing text through the `ImeInput` boundary; typed letters go through `commitText`; one warm Fast-preset engine is reused across sessions. The top strip has no brand text and no preview box — dictated text appears only in the focused input field.
+- **Neo-minimal Compose UI**: the sample app avoids Material 3 Expressive chrome; buttons, switches, segmented tabs, dialogs and bottom-sheet content are custom Compose foundation components with hairline separators, modest radii and the warm paper/ink/terracotta palette. The keyboard uses the same theme so app and IME feel consistent.
+
+## What is UDF (Unidirectional Data Flow)? (simple explanation)
+
+UDF is a one-way loop between state and events:
+
+1. **State flows down**: a single immutable snapshot (`MainUiState`) is passed from the controller/ViewModel to Compose; the UI only renders that snapshot.
+2. **Events flow up**: the UI never mutates state directly; it sends user intents (`MainActions`: Record, Copy, Clear, SelectLanguage, …) up to the controller.
+3. **The controller is the single source of truth**: it handles the event (validates, calls the repository/engine, launches coroutines) and updates a `StateFlow<MainUiState>`.
+4. Compose collects the new state and recomposes only what changed.
+
+Example with the sample keyboard: tapping a letter calls `ImePanelActions.onKey("q")` → `VoiceImeController.type("q")` → `ImeInput.commitText("q")` into the focused field; the keyboard UI does not own or edit a text buffer. Tapping the mic sends `onMic` → controller updates `VoiceImeState.listening/status` → Compose re-renders the mic/status from the new state. Benefits: predictable state, no UI/view-model sync bugs, and easy testing with fakes because the controller is plain Kotlin (see `MainControllerTest` and `VoiceImeControllerTest`).
 
 ## Threading and lifecycle
 
