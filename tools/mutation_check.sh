@@ -33,10 +33,10 @@ mutate_and_check "Kotlin resolver _/- equivalence" \
   "./gradlew :library:testDebugUnitTest --tests com.tinyasr.android.CatalogTest --console=plain"
 
 mutate_and_check "Kotlin installer raw SHA check inverted" \
-  library/src/main/kotlin/com/tinyasr/android/internal/model/ModelInstaller.kt \
+  sample/src/main/kotlin/com/tinyasr/sample/data/model/ModelInstaller.kt \
   "if (!rawSha.equals(asset.sha256Raw, ignoreCase = true)) {" \
   "if (rawSha.equals(asset.sha256Raw, ignoreCase = true)) {" \
-  "./gradlew :library:testDebugUnitTest --tests com.tinyasr.android.ModelManagerTest --console=plain"
+  "./gradlew :sample:testDebugUnitTest --tests com.tinyasr.sample.data.model.DefaultModelRepositoryTest --console=plain"
 
 mutate_and_check "Rust event rounding" \
   native/src/event.rs \

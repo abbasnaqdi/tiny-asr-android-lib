@@ -1,0 +1,66 @@
+package com.tinyasr.sample.ime
+
+import android.content.Context
+import com.tinyasr.android.Language
+import com.tinyasr.android.TinyAsrException
+import com.tinyasr.sample.R
+import com.tinyasr.sample.data.prefs.AppPrefs
+import com.tinyasr.sample.data.prefs.withAppLocale
+import com.tinyasr.sample.domain.ModelRepositoryException
+import com.tinyasr.sample.domain.Transcript
+
+/** Android resource strings for the voice keyboard, localized to the app's interface language. */
+class AndroidImeStrings(context: Context) : ImeStrings {
+    private val app = context.applicationContext
+    private val ctx: Context = app.withAppLocale(AppPrefs(app).appLanguage(), setDefault = false)
+
+    private fun s(id: Int): String = ctx.getString(id)
+
+    override fun statusIdle(): String = s(R.string.ime_status_idle)
+    override fun statusListening(): String = s(R.string.ime_status_listening)
+    override fun statusPreparing(): String = s(R.string.ime_status_preparing)
+    override fun statusDownloading(assetId: String, downloaded: Long, total: Long): String {
+        val name = when (assetId) {
+            "vad" -> s(R.string.asset_vad)
+            "tinylid" -> s(R.string.asset_tinylid)
+            "tinypar" -> s(R.string.asset_tinypar)
+            else -> s(R.string.asset_language)
+        }
+        return ctx.getString(R.string.ime_status_downloading, name, Transcript.formatBytes(downloaded), Transcript.formatBytes(total))
+    }
+    override fun statusPermission(): String = s(R.string.ime_status_permission)
+    override fun statusError(message: String): String = ctx.getString(R.string.ime_status_error, message)
+
+    override fun error(throwable: Throwable): String = when (throwable) {
+        is TinyAsrException.PermissionRequired -> s(R.string.error_permission)
+        is TinyAsrException.ModelMissing -> s(R.string.error_model_missing)
+        is TinyAsrException.UnsupportedLanguage -> ctx.getString(R.string.error_unsupported_language, throwable.languageCode)
+        is TinyAsrException.UnsupportedDetectedLanguage -> ctx.getString(R.string.error_unsupported_detected, throwable.detectedCode)
+        is TinyAsrException.NoSpeechDetected -> s(R.string.error_no_speech)
+        is TinyAsrException.Inference -> ctx.getString(R.string.error_inference, throwable.message ?: "unknown error")
+        is ModelRepositoryException.Download -> s(R.string.error_download)
+        is ModelRepositoryException.CorruptAsset -> s(R.string.error_corrupt)
+        is ModelRepositoryException.InsufficientStorage -> s(R.string.error_storage)
+        is ModelRepositoryException.ModelMissing -> s(R.string.error_model_missing)
+        else -> throwable.message ?: s(R.string.error_inference).format("unknown error")
+    }
+
+    override fun empty(): String = s(R.string.ime_empty)
+    override fun copy(): String = s(R.string.ime_copy)
+    override fun copied(): String = s(R.string.ime_copied)
+    override fun clear(): String = s(R.string.ime_clear)
+    override fun micStart(): String = s(R.string.ime_mic_start)
+    override fun micStop(): String = s(R.string.ime_mic_stop)
+    override fun space(): String = s(R.string.ime_space)
+    override fun backspace(): String = s(R.string.ime_backspace)
+    override fun enter(): String = s(R.string.ime_enter)
+    override fun hide(): String = s(R.string.ime_hide)
+    override fun languageLabel(language: Language): String = when (language) {
+        Language.AUTO -> s(R.string.ime_auto)
+        Language.ENGLISH -> s(R.string.ime_english)
+        Language.PERSIAN -> s(R.string.ime_persian)
+        else -> language.code.uppercase()
+    }
+    override fun openApp(): String = s(R.string.ime_open_app)
+    override fun transcriptLabel(): String = s(R.string.transcript_label)
+}

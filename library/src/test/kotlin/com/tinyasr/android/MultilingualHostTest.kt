@@ -51,7 +51,7 @@ class MultilingualHostTest {
             val harness = TestHarness(newTempDir("tinyasr-multi"))
             try {
                 harness.install(listOf(c.pack, "vad"))
-                val engine: EngineCoordinator = harness.engine(TinyAsrConfig(language = Language.of(c.language), paragraphing = false, threads = Threading.Fixed(4)))
+                val engine: EngineCoordinator = harness.engine(harness.config(language = Language.of(c.language), paragraphing = false, threads = Threading.Fixed(4)))
                 engine.prepare()
                 val res = engine.transcribe(TestAssets.sample(c.sampleLang).wav)
                 report.append("LANG ${c.language} (${c.pack}): ${res.text}\n")
@@ -74,7 +74,7 @@ class MultilingualHostTest {
             val h = TestHarness(newTempDir("tinyasr-variant"))
             try {
                 h.install(listOf("zh", "vad"))
-                val engine = h.engine(TinyAsrConfig(language = Language.of("zh-Hans"), paragraphing = false, threads = Threading.Fixed(4)))
+                val engine = h.engine(h.config(language = Language.of("zh-Hans"), paragraphing = false, threads = Threading.Fixed(4)))
                 val hans = engine.transcribe(TestAssets.sample("zh").wav)
                 val hant = engine.transcribe(TestAssets.sample("zh").wav, TranscribeOptions(language = Language.of("zh-Hant")))
                 println("VARIANT zh-Hans: ${hans.text}\nVARIANT zh-Hant: ${hant.text}")
@@ -93,7 +93,7 @@ class MultilingualHostTest {
         val h = TestHarness(newTempDir("tinyasr-lid"))
         try {
             h.install(listOf("vad", "tinylid"))
-            val engine = h.engine(TinyAsrConfig(language = Language.AUTO, networkAllowed = false))
+            val engine = h.engine(h.config(language = Language.AUTO))
             // Detect via low-level LID through engine by transcribing requires packs; call bridge directly instead.
             val lidPath = TestAssets.requireModel("tinylid.bin").path
             val vadPath = TestAssets.requireModel("silero_vad.onnx").path

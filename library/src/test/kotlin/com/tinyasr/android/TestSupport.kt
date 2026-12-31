@@ -1,16 +1,13 @@
 package com.tinyasr.android
 
 import com.tinyasr.android.internal.*
+import com.tinyasr.android.internal.audio.AudioCapture
 import com.tinyasr.android.internal.audio.AudioDecoder
 import com.tinyasr.android.internal.audio.DecodedAudio
 import com.tinyasr.android.internal.audio.WavDecoder
-import com.tinyasr.android.internal.model.DefaultModelManager
-import com.tinyasr.android.internal.model.Downloader
-import com.tinyasr.android.internal.model.ModelStore
 import kotlinx.coroutines.Dispatchers
 import java.io.File
 import java.io.InputStream
-import java.nio.file.Files
 
 internal class TestSample(val wav: File, val text: String, val json: String)
 
@@ -39,39 +36,58 @@ internal class TestAudioDecoder : AudioDecoder {
     override fun openStream(input: InputStream): DecodedAudio = WavDecoder.openStream(input)
 }
 
-internal class TestHarness(val dir: File) : AutoCloseable {
+/** Test [ModelSource] backed by the local cached model files; no network or app storage involved. */
+internal class TestModelSource(val catalog: TinyAsrCatalog, val provided: MutableSet<String>) : ModelSource {
+    override suspend fun resolve(language: Language): ModelFiles? {
+        val vad = if ("vad" in provided) TestAssets.requireModel("silero_vad.onnx") else return null
+        if (language == Language.AUTO) {
+            if ("tinylid" !in provided) return null
+            return ModelFiles(packId = "tinylid", vad = vad, detector = TestAssets.requireModel("tinylid.bin"))
+        }
+        val chosen = catalog.packs.mapNotNull { p -> catalog.resolve(language.code, p.id) }.firstOrNull { it.pack.id in provided }
+            ?: return null
+        val asr = TestAssets.requireModel(chosen.pack.file)
+        val para = if ("tinypar" in provided) TestAssets.requireModel("tinypar.tpar") else null
+        return ModelFiles(packId = chosen.pack.id, vad = vad, asr = asr, paragraph = para)
+    }
+}
+
+internal class TestHarness(val dir: File = newTempDir("tinyasr-test")) : AutoCloseable {
     val catalog: TinyAsrCatalog = CatalogParser.loadEmbedded()
     val native: NativeBridge = JniNativeBridge
-    val manager: DefaultModelManager = DefaultModelManager(
-        catalog = catalog,
-        modelDirectory = dir,
-        baseUrl = "http://127.0.0.1:9",
-        networkAllowed = false,
-        downloader = Downloader(1000, 1000),
-        assetOpener = null,
-        spaceProvider = { Long.MAX_VALUE },
-        ioDispatcher = Dispatchers.IO,
-    )
+    val source: TestModelSource = TestModelSource(catalog, linkedSetOf())
 
     init {
         NativeLibraries.ensureLoaded()
     }
 
-    /** Hard-links cached model files into the test model directory and writes receipt metadata. */
+    /** Marks cached model assets as available from [source]. */
     fun install(assetIds: List<String>) {
-        val store = ModelStore(dir, catalog)
-        for (id in assetIds) {
-            val asset = catalog.asset(id) ?: throw IllegalArgumentException("no asset $id")
-            val src = TestAssets.requireModel(asset.file)
-            val dest = store.finalFile(asset)
-            dest.parentFile?.mkdirs()
-            if (dest.exists()) dest.delete()
-            try { Files.createLink(dest.toPath(), src.toPath()) } catch (_: Exception) { src.copyTo(dest, overwrite = true) }
-            store.writeMeta(asset)
-        }
+        source.provided.addAll(assetIds)
     }
 
-    fun engine(config: TinyAsrConfig, captureFactory: ((AudioConfig) -> com.tinyasr.android.internal.audio.AudioCapture)? = null): EngineCoordinator {
+    fun config(
+        language: Language = Language.PERSIAN,
+        paragraphing: Boolean = true,
+        lowCpuMode: Boolean = false,
+        beamWidth: Int = 0,
+        threads: Threading = Threading.Auto,
+        recognitionMode: RecognitionMode = RecognitionMode.Balanced,
+        powerMode: PowerMode = PowerMode.Automatic,
+        hints: ContextHints = ContextHints(),
+    ): TinyAsrConfig = TinyAsrConfig(
+        language = language,
+        modelSource = source,
+        beamWidth = beamWidth,
+        lowCpuMode = lowCpuMode,
+        paragraphing = paragraphing,
+        threads = threads,
+        contextHints = hints,
+        powerMode = powerMode,
+        recognitionMode = recognitionMode,
+    )
+
+    fun engine(config: TinyAsrConfig, captureFactory: ((AudioConfig) -> AudioCapture)? = null): EngineCoordinator {
         val deps = EngineDeps(
             decoder = TestAudioDecoder(),
             captureFactory = captureFactory,
@@ -80,7 +96,7 @@ internal class TestHarness(val dir: File) : AutoCloseable {
             native = native,
             ioDispatcher = Dispatchers.IO,
         )
-        return EngineCoordinator(config, catalog, manager, deps)
+        return EngineCoordinator(config, catalog, deps)
     }
 
     override fun close() { dir.deleteRecursively() }
@@ -94,7 +110,7 @@ internal class ScriptedCapture(
     private val chunkFrames: Int = 320,
     private val repeatSilenceAfter: Boolean = false,
     private val sleepAfterMs: Long = 0,
-) : com.tinyasr.android.internal.audio.AudioCapture {
+) : AudioCapture {
     @Volatile var started = false
     @Volatile var closed = false
     private var pos = 0
@@ -121,13 +137,13 @@ internal class ScriptedCapture(
         }
     }
 
-    override fun close() { synchronized(lock) { closed = true } }
+    override fun close() { closed = true }
 }
 
 internal fun readWavFloat(file: File): FloatArray {
-    val dec = com.tinyasr.android.internal.audio.WavDecoder.openFile(file)
+    val dec = WavDecoder.openFile(file)
     try {
-        val out = java.util.ArrayList<Float>()
+        val out = ArrayList<Float>()
         while (true) {
             val c = dec.read() ?: break
             for (f in c.samples) out.add(f)

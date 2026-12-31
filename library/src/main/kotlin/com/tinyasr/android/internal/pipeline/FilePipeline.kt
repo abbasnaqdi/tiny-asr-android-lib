@@ -37,8 +37,8 @@ internal class FilePipeline(
     private val ioDispatcher: CoroutineDispatcher,
     private val decoded: DecodedAudio,
     private val options: TranscribeOptions,
-    private val resolveExplicit: (Language, String?) -> ResolvedLanguage,
-    private val resolveDetected: (LidDetection) -> ResolvedLanguage,
+    private val resolveExplicit: suspend (Language) -> ResolvedLanguage,
+    private val resolveDetected: suspend (LidDetection) -> ResolvedLanguage,
     private val ensurePackLoaded: suspend (ResolvedLanguage, Boolean) -> Long,
     private val ensureLidLoaded: suspend () -> Long,
     private val onProgress: (TranscriptionProgress) -> Unit,
@@ -154,7 +154,7 @@ internal class FilePipeline(
         var lidTried30 = false
         var anySourceSamples = false
         try {
-            val explicitResolved = if (auto) null else resolveExplicit(requestedLanguage, options.packId)
+            val explicitResolved = if (auto) null else resolveExplicit(requestedLanguage)
             if (!auto) {
                 val r = explicitResolved!!
                 val modelsHandle = ensurePackLoaded(r, paragraphing)

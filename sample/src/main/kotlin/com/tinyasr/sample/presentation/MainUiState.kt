@@ -1,0 +1,78 @@
+package com.tinyasr.sample.presentation
+
+import com.tinyasr.android.Language
+import com.tinyasr.android.LanguageInfo
+import com.tinyasr.sample.domain.AppLanguage
+import com.tinyasr.sample.domain.RecognitionSettings
+import com.tinyasr.sample.domain.ThemeMode
+import com.tinyasr.sample.domain.Transcript
+
+data class UiError(val message: String)
+
+data class CacheInfo(val installedPacks: Int = 0, val bytes: Long = 0) {
+    companion object { val EMPTY = CacheInfo() }
+}
+
+sealed interface PreparationUi {
+    data object Idle : PreparationUi
+    data class Preparing(val text: String, val fraction: Float? = null) : PreparationUi
+    data object Ready : PreparationUi
+    data class Failed(val message: String) : PreparationUi
+}
+
+data class TranscriptUi(
+    val committed: String = "",
+    val partial: String = "",
+    val isFinal: Boolean = false,
+) {
+    val isEmpty: Boolean get() = committed.isBlank() && partial.isBlank()
+    val display: String get() = Transcript.join(committed, partial)
+}
+
+data class MainUiState(
+    val language: Language = Language.AUTO,
+    val languageInfo: LanguageInfo? = null,
+    val detectedLanguage: LanguageInfo? = null,
+    val preparation: PreparationUi = PreparationUi.Idle,
+    val recording: Boolean = false,
+    val transcribingFile: Boolean = false,
+    val fileProgress: Float? = null,
+    val transcript: TranscriptUi = TranscriptUi(),
+    val error: UiError? = null,
+    val settings: RecognitionSettings = RecognitionSettings(),
+    val cache: CacheInfo = CacheInfo.EMPTY,
+    val installedPacks: Set<String> = emptySet(),
+    val packSizes: Map<String, Long> = emptyMap(),
+    val languageSheetOpen: Boolean = false,
+    val settingsSheetOpen: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.System,
+    val appLanguage: AppLanguage = AppLanguage.English,
+    val copied: Boolean = false,
+)
+
+class MainActions(
+    val onLanguageClick: () -> Unit = {},
+    val onSettingsClick: () -> Unit = {},
+    val onToggleTheme: (Boolean) -> Unit = {},
+    val onOpenFile: () -> Unit = {},
+    val onRecordClick: () -> Unit = {},
+    val onCopyTranscript: () -> Unit = {},
+    val onShareTranscript: () -> Unit = {},
+    val onClearTranscript: () -> Unit = {},
+    val onDismissError: () -> Unit = {},
+    val onRetryPrepare: () -> Unit = {},
+    val onSelectLanguage: (Language) -> Unit = {},
+    val onDismissLanguageSheet: () -> Unit = {},
+    val onDismissSettings: () -> Unit = {},
+    val onToggleParagraphing: (Boolean) -> Unit = {},
+    val onToggleLowCpu: (Boolean) -> Unit = {},
+    val onSetBeam: (Int) -> Unit = {},
+    val onSetThreads: (Int) -> Unit = {},
+    val onSetRecognitionMode: (com.tinyasr.android.RecognitionMode) -> Unit = {},
+    val onSetThemeMode: (ThemeMode) -> Unit = {},
+    val onSetAppLanguage: (AppLanguage) -> Unit = {},
+    val onOpenGithub: () -> Unit = {},
+    val onClearModels: () -> Unit = {},
+    val onEnableKeyboard: () -> Unit = {},
+    val onPickKeyboard: () -> Unit = {},
+)

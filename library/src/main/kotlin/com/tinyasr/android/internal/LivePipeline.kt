@@ -3,7 +3,6 @@ package com.tinyasr.android.internal
 import com.tinyasr.android.AsrEvent
 import com.tinyasr.android.AudioConfig
 import com.tinyasr.android.ContextHints
-import com.tinyasr.android.DownloadProgress
 import com.tinyasr.android.Language
 import com.tinyasr.android.LanguageInfo
 import com.tinyasr.android.ListeningOptions
@@ -48,9 +47,9 @@ internal class LivePipeline(
     private val ioDispatcher: CoroutineDispatcher,
     private val captureFactory: (AudioConfig) -> AudioCapture,
     private val audioConfig: AudioConfig,
-    private val resolveExplicit: (Language, String?) -> ResolvedLanguage,
-    private val resolveDetected: (LidDetection) -> ResolvedLanguage,
-    private val ensurePackLoaded: suspend (ResolvedLanguage, Boolean, (DownloadProgress) -> Unit) -> Long,
+    private val resolveExplicit: suspend (Language) -> ResolvedLanguage,
+    private val resolveDetected: suspend (LidDetection) -> ResolvedLanguage,
+    private val ensurePackLoaded: suspend (ResolvedLanguage, Boolean) -> Long,
     private val ensureLidLoaded: suspend () -> Long,
     private val lidDetect: suspend (FloatArray) -> LidDetection?,
     private val lidSpeechSeconds: suspend (FloatArray) -> Float,
@@ -66,7 +65,6 @@ internal class LivePipeline(
 
     private class SwitchRequest(
         val language: Language,
-        val packId: String?,
         val onProgress: (PrepareProgress) -> Unit,
         val reply: CompletableDeferred<Result<LanguageInfo?>>,
     )
@@ -74,10 +72,10 @@ internal class LivePipeline(
     private val switchCommands = Channel<SwitchRequest>(16)
     private val finished = AtomicBoolean(false)
 
-    suspend fun requestSwitch(language: Language, packId: String?, onProgress: (PrepareProgress) -> Unit): LanguageInfo? {
+    suspend fun requestSwitch(language: Language, onProgress: (PrepareProgress) -> Unit): LanguageInfo? {
         if (stopRequested.get() || cancelRequested.get() || finished.get()) throw TinyAsrException.EngineClosed()
         val reply = CompletableDeferred<Result<LanguageInfo?>>()
-        switchCommands.send(SwitchRequest(language, packId, onProgress, reply))
+        switchCommands.send(SwitchRequest(language, onProgress, reply))
         return reply.await().getOrThrow()
     }
 
@@ -234,13 +232,10 @@ internal class LivePipeline(
             send(AsrEvent.LanguageDetected(res.language, confidence))
             val overflow = FloatBuffer(MAX_PREROLL_SAMPLES)
             val models: Long
+            eventChannel.trySend(AsrEvent.ModelPreparing(res.language, PrepareProgress.Loading(res.language)))
             if (drain) {
                 coroutineScope {
-                    val loadDeferred = async {
-                        ensurePackLoaded(res, paragraphing) { p ->
-                            eventChannel.trySend(AsrEvent.ModelPreparing(res.language, PrepareProgress.Downloading(p.assetId, p.bytesDownloaded, p.totalBytes, p.fraction)))
-                        }
-                    }
+                    val loadDeferred = async { ensurePackLoaded(res, paragraphing) }
                     while (!loadDeferred.isCompleted) {
                         val item = withTimeoutOrNull(10) { channelAudio.receiveCatching() }
                         if (item == null) continue
@@ -252,9 +247,7 @@ internal class LivePipeline(
                     models = loadDeferred.await()
                 }
             } else {
-                models = ensurePackLoaded(res, paragraphing) { p ->
-                    eventChannel.trySend(AsrEvent.ModelPreparing(res.language, PrepareProgress.Downloading(p.assetId, p.bytesDownloaded, p.totalBytes, p.fraction)))
-                }
+                models = ensurePackLoaded(res, paragraphing)
             }
             send(AsrEvent.ModelPreparing(res.language, PrepareProgress.Ready(res.language)))
             modelsHandle = models
@@ -265,11 +258,11 @@ internal class LivePipeline(
             if (extra.isNotEmpty()) pushPcm(extra)
         }
 
-        private suspend fun switchTo(language: Language, packId: String?, onProgress: (PrepareProgress) -> Unit): LanguageInfo {
+        private suspend fun switchTo(language: Language, onProgress: (PrepareProgress) -> Unit): LanguageInfo {
             if (language == Language.AUTO) {
                 throw TinyAsrException.InvalidInput("Switching a live session to AUTO is not supported; stop it and start a new session")
             }
-            val target = resolveExplicit(language, packId)
+            val target = resolveExplicit(language)
             val current = resolved
             if (current != null && current.pack.id == target.pack.id && current.language.code == target.language.code && sessionHandle != 0L) {
                 return current.language
@@ -283,13 +276,11 @@ internal class LivePipeline(
                 try { worker.call { native.sessionFree(sh) } } catch (_: Throwable) { }
             }
             send(AsrEvent.ModelPreparing(target.language, PrepareProgress.Loading(target.language)))
-            val models = ensurePackLoaded(target, paragraphing) { p ->
-                val pp = PrepareProgress.Downloading(p.assetId, p.bytesDownloaded, p.totalBytes, p.fraction)
-                eventChannel.trySend(AsrEvent.ModelPreparing(target.language, pp))
-                try { onProgress(pp) } catch (_: Throwable) { }
-            }
+            try { onProgress(PrepareProgress.Loading(target.language)) } catch (_: Throwable) { }
+            val models = ensurePackLoaded(target, paragraphing)
             modelsHandle = models
             send(AsrEvent.ModelPreparing(target.language, PrepareProgress.Ready(target.language)))
+            try { onProgress(PrepareProgress.Ready(target.language)) } catch (_: Throwable) { }
             resolved = target
             detectedConfidence = null
             languageFlow.value = target.language
@@ -301,7 +292,7 @@ internal class LivePipeline(
         private suspend fun handleSwitch(cmd: SwitchRequest) {
             val previous = resolved
             try {
-                val info = switchTo(cmd.language, cmd.packId, cmd.onProgress)
+                val info = switchTo(cmd.language, cmd.onProgress)
                 cmd.reply.complete(Result.success(info))
             } catch (e: CancellationException) {
                 cmd.reply.complete(Result.failure(e))
@@ -310,7 +301,7 @@ internal class LivePipeline(
                 // Restore the previous session if it was already torn down (e.g. download/load failure).
                 if (previous != null && sessionHandle == 0L) {
                     try {
-                        val models = ensurePackLoaded(previous, paragraphing) { }
+                        val models = ensurePackLoaded(previous, paragraphing)
                         modelsHandle = models
                         resolved = previous
                         languageFlow.value = previous.language
@@ -348,9 +339,8 @@ internal class LivePipeline(
                 if (srcRate <= 0) throw TinyAsrException.AudioDecode("Invalid capture sample rate: $srcRate")
                 if (!auto) {
                     val r = explicit!!
-                    val models = ensurePackLoaded(r, paragraphing) { p ->
-                        eventChannel.trySend(AsrEvent.ModelPreparing(r.language, PrepareProgress.Downloading(p.assetId, p.bytesDownloaded, p.totalBytes, p.fraction)))
-                    }
+                    eventChannel.trySend(AsrEvent.ModelPreparing(r.language, PrepareProgress.Loading(r.language)))
+                    val models = ensurePackLoaded(r, paragraphing)
                     send(AsrEvent.ModelPreparing(r.language, PrepareProgress.Ready(r.language)))
                     modelsHandle = models
                     createSession(models, r.language.code)
@@ -481,7 +471,7 @@ internal class LivePipeline(
         val channelAudio = Channel<FloatArray>(AUDIO_CHANNEL_CAPACITY)
         try {
             val explicit: ResolvedLanguage? = if (auto) null else {
-                val r = resolveExplicit(requested, options.packId)
+                val r = resolveExplicit(requested)
                 languageFlow.value = r.language
                 r
             }

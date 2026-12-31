@@ -7,5 +7,5 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
-    <color name="window_bg">#121211</color>
+    <color name="window_bg">#171614</color>
 </resources>

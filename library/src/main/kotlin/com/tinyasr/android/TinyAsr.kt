@@ -16,19 +16,18 @@ interface ListeningSession : Closeable {
     suspend fun stop()
     /**
      * Switches the running live session to another explicit language: flushes the current session (final
-     * Commit), loads/switches the model if needed (emitting `ModelPreparing` progress), starts a new
-     * native session and emits [AsrEvent.LanguageChanged]; audio keeps being captured/buffered meanwhile.
-     * Switching to [Language.AUTO] on a running session is not supported (start a new session).
+     * Commit), asks the app's [ModelSource] for local files, loads/switches the model, starts a new native
+     * session and emits [AsrEvent.LanguageChanged]; audio keeps flowing while preparing.
      */
-    suspend fun switchLanguage(language: Language, packId: String? = null, onProgress: (PrepareProgress) -> Unit = {}): LanguageInfo?
+    suspend fun switchLanguage(language: Language, onProgress: (PrepareProgress) -> Unit = {}): LanguageInfo?
     /** Immediate stop: cancel processing and release native resources. Idempotent. */
     fun cancel()
     override fun close() = cancel()
 }
 
 interface TinyAsr : Closeable {
+    /** Immutable language/model metadata catalog shipped with the library (no I/O). */
     val catalog: TinyAsrCatalog
-    val modelManager: ModelManager
     val config: TinyAsrConfig
     val isPrepared: Boolean
     val preparedLanguage: LanguageInfo?
@@ -39,10 +38,10 @@ interface TinyAsr : Closeable {
 
     /**
      * Changes the active language/model while the engine is open: for a live session delegates the switch
-     * to it; otherwise resolves the model (installed-aware, ambiguity-aware), downloads/loads it and marks
-     * the engine prepared. [Language.AUTO] prepares TinyLID.
+     * to it; otherwise asks the app's [ModelSource]/[TinyAsrConfig.models] for local files, loads them
+     * and marks the engine prepared. [Language.AUTO] prepares TinyLID.
      */
-    suspend fun switchLanguage(language: Language, packId: String? = null, onProgress: (PrepareProgress) -> Unit = {}): LanguageInfo?
+    suspend fun switchLanguage(language: Language, onProgress: (PrepareProgress) -> Unit = {}): LanguageInfo?
 
     /** Frees loaded native models/LID while keeping the engine open; the next prepare/transcribe/live call reloads them. */
     suspend fun unload()

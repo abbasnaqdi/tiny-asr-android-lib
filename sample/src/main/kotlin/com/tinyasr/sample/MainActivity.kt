@@ -1,11 +1,14 @@
 package com.tinyasr.sample
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import android.content.pm.PackageManager
 import android.os.Bundle
+import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -17,14 +20,21 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
-import android.Manifest
-import android.content.pm.PackageManager
+import com.tinyasr.sample.data.prefs.AppPrefs
+import com.tinyasr.sample.data.prefs.withAppLocale
+import com.tinyasr.sample.domain.AppLanguage
+import com.tinyasr.sample.domain.ThemeMode
+import com.tinyasr.sample.ui.MainScreen
+import com.tinyasr.sample.ui.MainViewModel
+import com.tinyasr.sample.ui.MainViewModelFactory
+import com.tinyasr.sample.ui.TinyAsrTheme
+import com.tinyasr.sample.ui.buildActions
 
 class MainActivity : ComponentActivity() {
-    private val vm: SampleViewModel by viewModels { SampleViewModelFactory(application) }
+    private val vm: MainViewModel by viewModels { MainViewModelFactory(application) }
 
     override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(newBase.withAppLocale(AppPrefs.appLanguage(newBase)))
+        super.attachBaseContext(newBase.withAppLocale(AppPrefs(newBase).appLanguage()))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -33,9 +43,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             handleIncomingIntent(intent)
         }
-        setContent {
-            SampleApp(vm)
-        }
+        setContent { MainApp(vm) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -63,14 +71,21 @@ private fun shareTranscript(context: Context, text: String) {
     } catch (_: ActivityNotFoundException) { }
 }
 
-private fun openGithub(context: Context) {
+private fun enableKeyboardSettings(context: Context) {
     try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/abbasnaqdi")))
+        context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
     } catch (_: ActivityNotFoundException) { }
 }
 
+private fun pickKeyboard(context: Context) {
+    try {
+        val imm = context.getSystemService(InputMethodManager::class.java)
+        imm?.showInputMethodPicker()
+    } catch (_: Throwable) { }
+}
+
 @Composable
-private fun SampleApp(vm: SampleViewModel) {
+private fun MainApp(vm: MainViewModel) {
     val state by vm.state.collectAsState()
     val context = LocalContext.current
     val darkTheme = when (state.themeMode) {
@@ -93,34 +108,18 @@ private fun SampleApp(vm: SampleViewModel) {
             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
-    val actions = SampleActions(
-        onLanguageClick = vm::openLanguageSheet,
-        onSettingsClick = vm::openSettingsSheet,
+    val actions = buildActions(
+        vm = vm,
+        context = context,
         onToggleTheme = vm::toggleTheme,
         onOpenFile = { filePicker.launch(arrayOf("audio/*")) },
-        onRecordClick = onRecordClick,
-        onCopyTranscript = vm::copyTranscript,
-        onShareTranscript = { shareTranscript(context, state.transcript.display) },
-        onClearTranscript = vm::clearTranscript,
-        onDismissError = vm::dismissError,
-        onRetryPrepare = vm::retryPrepare,
-        onSelectLanguage = vm::selectLanguage,
-        onDismissLanguageSheet = vm::closeLanguageSheet,
-        onDismissSettings = vm::closeSettingsSheet,
-        onToggleParagraphing = vm::setParagraphing,
-        onToggleLowCpu = vm::setLowCpu,
-        onSetBeam = vm::setBeam,
-        onSetThreads = vm::setThreads,
-        onSetRecognitionMode = vm::setRecognitionMode,
-        onSetThemeMode = vm::setThemeMode,
-        onSetAppLanguage = { lang ->
-            vm.setAppLanguage(lang)
-            (context as? Activity)?.recreate()
-        },
-        onOpenGithub = { openGithub(context) },
-        onClearModels = vm::clearModels,
+        onRecord = onRecordClick,
+        onShare = { shareTranscript(context, state.transcript.display) },
+        onAppLanguage = { lang: AppLanguage -> vm.setAppLanguage(lang) },
+        onEnableKeyboard = { enableKeyboardSettings(context) },
+        onPickKeyboard = { pickKeyboard(context) },
     )
     TinyAsrTheme(darkTheme = darkTheme) {
-        SampleScreen(state, actions)
+        MainScreen(state, actions)
     }
 }

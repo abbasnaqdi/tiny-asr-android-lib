@@ -3,18 +3,14 @@ package com.tinyasr.android.internal
 import android.net.Uri
 import com.tinyasr.android.AsrEvent
 import com.tinyasr.android.AudioConfig
-import com.tinyasr.android.DownloadProgress
-import com.tinyasr.android.InstalledAsset
-import com.tinyasr.android.InstalledAsset as InstalledAssetAlias
 import com.tinyasr.android.Language
+import com.tinyasr.android.LanguageInfo
 import com.tinyasr.android.ListeningOptions
 import com.tinyasr.android.ListeningSession
-import com.tinyasr.android.ModelManager
-import com.tinyasr.android.AmbiguityPolicy
-import com.tinyasr.android.LanguageInfo
+import com.tinyasr.android.ModelFiles
 import com.tinyasr.android.PowerMode
-import com.tinyasr.android.RecognitionMode
 import com.tinyasr.android.PrepareProgress
+import com.tinyasr.android.RecognitionMode
 import com.tinyasr.android.ResolvedLanguage
 import com.tinyasr.android.Threading
 import com.tinyasr.android.TinyAsr
@@ -27,7 +23,6 @@ import com.tinyasr.android.TranscriptionResult
 import com.tinyasr.android.internal.audio.AudioCapture
 import com.tinyasr.android.internal.audio.AudioDecoder
 import com.tinyasr.android.internal.audio.DecodedAudio
-import com.tinyasr.android.internal.model.DefaultModelManager
 import com.tinyasr.android.internal.pipeline.FilePipeline
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -44,7 +39,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
 import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 
@@ -67,7 +61,6 @@ internal class LoadedPack(
 internal class EngineCoordinator(
     override val config: TinyAsrConfig,
     override val catalog: TinyAsrCatalog,
-    override val modelManager: ModelManager,
     internal val deps: EngineDeps,
     internal val worker: NativeWorker = NativeWorker(),
 ) : TinyAsr {
@@ -75,12 +68,11 @@ internal class EngineCoordinator(
     private val loadLock = Mutex()
     private val stateMonitor = Any()
     private val activeJobs: MutableSet<Job> = ConcurrentHashMap.newKeySet()
-    private val verifiedAssets: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val resolvedFiles: MutableMap<String, ModelFiles> = ConcurrentHashMap()
     @Volatile private var closed = false
     @Volatile private var activeLanguage: Language = config.language
-    @Volatile private var activePackId: String? = config.packId
     @Volatile private var preparedFlag = false
-    @Volatile private var preparedLanguageInfo: com.tinyasr.android.LanguageInfo? = null
+    @Volatile private var preparedLanguageInfo: LanguageInfo? = null
     @Volatile internal var loadedPack: LoadedPack? = null
     @Volatile private var lidHandle: Long = 0L
     @Volatile private var live: LiveSessionImpl? = null
@@ -124,71 +116,37 @@ internal class EngineCoordinator(
         }
         return config.copy(
             language = activeLanguage,
-            packId = activePackId,
             lowCpuMode = low || fast || config.lowCpuMode,
             threads = if (low) Threading.Fixed(1) else config.threads,
             beamWidth = beam,
         )
     }
 
-    /** Installed-aware, ambiguity-aware explicit language resolution (see `docs/API.md`). */
-    internal fun resolveExplicit(language: Language, packIdOverride: String? = null, ambiguityOverride: AmbiguityPolicy? = null): ResolvedLanguage {
-        if (language == Language.AUTO) throw TinyAsrException.InvalidInput("AUTO is not an explicit language")
-        val override = packIdOverride ?: activePackId
-        if (override != null) {
-            return catalog.resolve(language.code, override) ?: throw TinyAsrException.UnsupportedLanguage(language.code)
-        }
-        val candidates = catalog.packs.mapNotNull { p -> catalog.resolve(language.code, p.id) }
-        if (candidates.isEmpty()) throw TinyAsrException.UnsupportedLanguage(language.code)
-        val available = candidates.filter { modelManager.installed(it.pack.id) != null || config.modelFiles.containsKey(it.pack.id) }
-        return when {
-            available.size == 1 -> available[0]
-            available.size > 1 -> {
-                val policy = ambiguityOverride ?: config.ambiguityPolicy
-                if (policy == AmbiguityPolicy.PreferDefault) catalog.resolve(language.code, null) ?: available[0]
-                else throw TinyAsrException.AmbiguousModel(
-                    language.code,
-                    available.map { TinyAsrException.ModelCandidate(it.pack.id, it.language.code, it.language.displayName) },
-                )
-            }
-            else -> catalog.resolve(language.code, null) ?: candidates.first()
-        }
+    /** Asks the app (or direct initial files) for local model files for [language]. */
+    private suspend fun filesFor(language: Language): ModelFiles? {
+        if (language == config.language && config.models != null) return config.models
+        return config.modelSource?.resolve(language)
     }
 
-    /** AUTO-detected language resolution: uses a unique installed pack, else the canonical default (never ambiguous). */
-    internal fun resolveDetected(det: LidDetection): ResolvedLanguage {
+    /** Resolves the catalog metadata and local files for an explicit language. */
+    internal suspend fun resolveExplicit(language: Language): ResolvedLanguage {
+        if (language == Language.AUTO) throw TinyAsrException.InvalidInput("AUTO is not an explicit language")
+        val info = catalog.findLanguage(language.code) ?: throw TinyAsrException.UnsupportedLanguage(language.code)
+        val files = filesFor(language) ?: throw TinyAsrException.ModelMissing(language.code)
+        val pack = catalog.packsById[files.packId] ?: catalog.packsById[info.packId]
+            ?: throw TinyAsrException.UnsupportedLanguage(language.code)
+        resolvedFiles[language.code] = files
+        return ResolvedLanguage(info, pack)
+    }
+
+    /** AUTO-detected language resolution: asks the app's model source for local files of the detected language. */
+    internal suspend fun resolveDetected(det: LidDetection): ResolvedLanguage {
         val target = catalog.lid.toAsr[det.code] ?: throw TinyAsrException.UnsupportedDetectedLanguage(det.code, det.confidence)
         return try {
-            resolveExplicit(Language.of(target), null, AmbiguityPolicy.PreferDefault)
+            resolveExplicit(Language.of(target))
         } catch (e: TinyAsrException.UnsupportedLanguage) {
             throw TinyAsrException.UnsupportedDetectedLanguage(det.code, det.confidence)
         }
-    }
-
-    private fun installedPath(assetId: String): String =
-        modelManager.installed(assetId)?.path ?: throw TinyAsrException.CorruptAsset(assetId, "asset not installed")
-
-    private suspend fun ensureAssetHealthy(
-        assetId: String,
-        ensure: suspend ((DownloadProgress) -> Unit) -> InstalledAssetAlias,
-        onProgress: (DownloadProgress) -> Unit,
-    ): InstalledAssetAlias {
-        val mm = modelManager
-        var wasCorrupt = false
-        if (mm is DefaultModelManager && assetId !in verifiedAssets && mm.installed(assetId) != null) {
-            val ok = withContext(deps.ioDispatcher) {
-                if (mm.deepVerify(assetId)) true else { mm.delete(assetId); false }
-            }
-            if (ok) verifiedAssets.add(assetId) else wasCorrupt = true
-        }
-        val result = try {
-            ensure(onProgress)
-        } catch (e: TinyAsrException.ModelMissing) {
-            if (wasCorrupt) throw TinyAsrException.CorruptAsset(assetId, "installed file is corrupt and network is disabled")
-            throw e
-        }
-        verifiedAssets.add(assetId)
-        return result
     }
 
     private suspend fun threadsForLoad(): Int {
@@ -219,44 +177,15 @@ internal class EngineCoordinator(
         }
     }
 
-    private fun isGzip(file: File): Boolean = try {
-        file.inputStream().use { s ->
-            val h = ByteArray(2)
-            s.read(h) == 2 && h[0] == 0x1f.toByte() && h[1] == 0x8b.toByte()
-        }
-    } catch (_: java.io.IOException) { false }
-
-    private suspend fun overridePath(assetId: String, file: File, onProgress: (DownloadProgress) -> Unit): String {
-        if (!file.isFile) throw TinyAsrException.ModelMissing(assetId)
-        if (!isGzip(file)) return file.path
-        val installed = try {
-            modelManager.installFromFile(assetId, file, onProgress)
-        } catch (e: TinyAsrException.InvalidInput) {
-            throw TinyAsrException.ModelMissing(assetId)
-        }
-        verifiedAssets.add(assetId)
-        return installed.path
-    }
-
-    private suspend fun ensureAssetPath(
-        assetId: String,
-        ensure: suspend ((DownloadProgress) -> Unit) -> InstalledAssetAlias,
-        onProgress: (DownloadProgress) -> Unit,
-    ): String {
-        val override = config.modelFiles[assetId]
-        if (override != null) return overridePath(assetId, override, onProgress)
-        ensureAssetHealthy(assetId, ensure, onProgress)
-        return installedPath(assetId)
-    }
-
     internal suspend fun ensureLoaded(
         resolved: ResolvedLanguage,
         paragraphing: Boolean,
-        onDownloadProgress: (DownloadProgress) -> Unit = {},
     ): Long = loadLock.withLock {
-        val asrPath = ensureAssetPath(resolved.pack.id, { cb -> modelManager.ensurePack(resolved.pack.id, cb) }, onDownloadProgress)
-        val vadPath = ensureAssetPath("vad", { cb -> modelManager.ensureComponent("vad", cb) }, onDownloadProgress)
-        val paraPath = if (paragraphing) ensureAssetPath("tinypar", { cb -> modelManager.ensureComponent("tinypar", cb) }, onDownloadProgress) else null
+        val files = resolvedFiles[resolved.language.code] ?: filesFor(resolved.language.language)
+            ?: throw TinyAsrException.ModelMissing(resolved.language.code)
+        val asrPath = (files.asr ?: throw TinyAsrException.ModelMissing(resolved.pack.id)).path
+        val vadPath = files.vad.path
+        val paraPath = if (paragraphing) (files.paragraph ?: throw TinyAsrException.ModelMissing("tinypar")).path else null
         val existing = loadedPack
         val paths = listOf(asrPath, vadPath, paraPath)
         if (existing != null && existing.resolved.pack.id == resolved.pack.id && existing.paragraphing == paragraphing && existing.paths == paths) {
@@ -273,11 +202,12 @@ internal class EngineCoordinator(
         return@withLock handle
     }
 
-    internal suspend fun ensureLidLoaded(onDownloadProgress: (DownloadProgress) -> Unit = {}): Long = loadLock.withLock {
+    internal suspend fun ensureLidLoaded(): Long = loadLock.withLock {
         val existing = lidHandle
         if (existing != 0L) return@withLock existing
-        val lidPath = ensureAssetPath("tinylid", { cb -> modelManager.ensureComponent("tinylid", cb) }, onDownloadProgress)
-        val vadPath = ensureAssetPath("vad", { cb -> modelManager.ensureComponent("vad", cb) }, onDownloadProgress)
+        val files = if (config.language == Language.AUTO && config.models?.detector != null) config.models else config.modelSource?.resolve(Language.AUTO)
+        val lidPath = (files?.detector ?: throw TinyAsrException.ModelMissing("tinylid")).path
+        val vadPath = files.vad.path
         val threads = threadsForLoad()
         var created = 0L
         try {
@@ -310,20 +240,16 @@ internal class EngineCoordinator(
         try {
             opLock.withLock {
                 if (closed) throw TinyAsrException.EngineClosed()
-                val dl = { p: DownloadProgress -> onProgress(PrepareProgress.Downloading(p.assetId, p.bytesDownloaded, p.totalBytes, p.fraction)) }
                 val language = activeLanguage
                 if (language == Language.AUTO) {
                     onProgress(PrepareProgress.Loading(null))
-                    ensureLidLoaded(dl)
-                    if (config.paragraphing) {
-                        ensureAssetHealthy("tinypar", { cb -> modelManager.ensureComponent("tinypar", cb) }, dl)
-                    }
+                    ensureLidLoaded()
                     preparedFlag = true
                     onProgress(PrepareProgress.Ready(null))
                 } else {
-                    val resolved = resolveExplicit(language, activePackId)
+                    val resolved = resolveExplicit(language)
                     onProgress(PrepareProgress.Loading(resolved.language))
-                    ensureLoaded(resolved, config.paragraphing, dl)
+                    ensureLoaded(resolved, config.paragraphing)
                     preparedFlag = true
                     onProgress(PrepareProgress.Ready(resolved.language))
                 }
@@ -339,7 +265,7 @@ internal class EngineCoordinator(
     override suspend fun transcribe(uri: Uri, options: TranscribeOptions, onProgress: (TranscriptionProgress) -> Unit): TranscriptionResult =
         transcribePipeline({ deps.decoder.openUri(uri) }, options, onProgress)
 
-    override suspend fun transcribe(file: File, options: TranscribeOptions, onProgress: (TranscriptionProgress) -> Unit): TranscriptionResult {
+    override suspend fun transcribe(file: java.io.File, options: TranscribeOptions, onProgress: (TranscriptionProgress) -> Unit): TranscriptionResult {
         if (!file.isFile) throw TinyAsrException.InvalidInput("Audio file not found: ${file.path}")
         return transcribePipeline({ deps.decoder.openFile(file) }, options, onProgress)
     }
@@ -383,7 +309,7 @@ internal class EngineCoordinator(
                     ioDispatcher = deps.ioDispatcher,
                     decoded = opened,
                     options = options,
-                    resolveExplicit = { lang, pack -> resolveExplicit(lang, pack, eff.ambiguityPolicy) },
+                    resolveExplicit = { lang -> resolveExplicit(lang) },
                     resolveDetected = { det -> resolveDetected(det) },
                     ensurePackLoaded = { resolved, para -> ensureLoaded(resolved, para) },
                     ensureLidLoaded = { ensureLidLoaded() },
@@ -409,22 +335,22 @@ internal class EngineCoordinator(
         if (audioConfig.sampleRate <= 0) throw TinyAsrException.InvalidInput("sampleRate must be > 0")
         if (audioConfig.chunkMillis <= 0) throw TinyAsrException.InvalidInput("chunkMillis must be > 0")
         val requested = options.language ?: activeLanguage
-        val packOverride = options.packId ?: activePackId
-        val initialResolved = if (requested != Language.AUTO) {
-            resolveExplicit(requested, packOverride, eff.ambiguityPolicy)
-        } else null
+        if (requested != Language.AUTO && catalog.findLanguage(requested.code) == null) {
+            throw TinyAsrException.UnsupportedLanguage(requested.code)
+        }
+        val initialInfo = if (requested == Language.AUTO) null else catalog.findLanguage(requested.code)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val pipeline = LivePipeline(
             config = eff,
             options = options,
-            resolveExplicit = { lang, pack -> resolveExplicit(lang, pack, eff.ambiguityPolicy) },
+            resolveExplicit = { lang -> resolveExplicit(lang) },
             resolveDetected = { det -> resolveDetected(det) },
             native = deps.native,
             worker = worker,
             ioDispatcher = deps.ioDispatcher,
             captureFactory = factory,
             audioConfig = audioConfig,
-            ensurePackLoaded = { resolved, para, progress -> ensureLoaded(resolved, para, progress) },
+            ensurePackLoaded = { resolved, para -> ensureLoaded(resolved, para) },
             ensureLidLoaded = { ensureLidLoaded() },
             lidDetect = { pcm ->
                 val h = ensureLidLoaded()
@@ -434,7 +360,7 @@ internal class EngineCoordinator(
                 val h = ensureLidLoaded()
                 worker.run { deps.native.lidSpeechSeconds(h, pcm, 0, pcm.size) }.toFloat()
             },
-            initialLanguage = initialResolved?.language,
+            initialLanguage = initialInfo,
         )
         val job = scope.launch(start = CoroutineStart.LAZY) { pipeline.run() }
         var sessionRef: LiveSessionImpl? = null
@@ -458,16 +384,15 @@ internal class EngineCoordinator(
 
     // ------------------------------------------------------------------ adaptive language switching / unload
 
-    override suspend fun switchLanguage(language: Language, packId: String?, onProgress: (PrepareProgress) -> Unit): LanguageInfo? {
+    override suspend fun switchLanguage(language: Language, onProgress: (PrepareProgress) -> Unit): LanguageInfo? {
         if (closed) throw TinyAsrException.EngineClosed()
         val liveSession = synchronized(stateMonitor) { live }
         if (liveSession != null) {
             if (language == Language.AUTO) {
                 throw TinyAsrException.InvalidInput("Switching a live session to AUTO is not supported; stop it and start a new session")
             }
-            val info = liveSession.switchLanguage(language, packId, onProgress)
+            val info = liveSession.switchLanguage(language, onProgress)
             activeLanguage = language
-            activePackId = packId
             preparedLanguageInfo = info
             return info
         }
@@ -482,20 +407,17 @@ internal class EngineCoordinator(
             return opLock.withLock {
                 if (closed) throw TinyAsrException.EngineClosed()
                 activeLanguage = language
-                activePackId = packId
-                val dl = { p: DownloadProgress -> onProgress(PrepareProgress.Downloading(p.assetId, p.bytesDownloaded, p.totalBytes, p.fraction)) }
                 if (language == Language.AUTO) {
                     onProgress(PrepareProgress.Loading(null))
-                    ensureLidLoaded(dl)
-                    if (config.paragraphing) ensureAssetHealthy("tinypar", { cb -> modelManager.ensureComponent("tinypar", cb) }, dl)
+                    ensureLidLoaded()
                     preparedFlag = true
                     preparedLanguageInfo = null
                     onProgress(PrepareProgress.Ready(null))
                     return@withLock null
                 }
-                val resolved = resolveExplicit(language, packId, effectiveConfig().ambiguityPolicy)
+                val resolved = resolveExplicit(language)
                 onProgress(PrepareProgress.Loading(resolved.language))
-                ensureLoaded(resolved, config.paragraphing, dl)
+                ensureLoaded(resolved, config.paragraphing)
                 preparedFlag = true
                 preparedLanguageInfo = resolved.language
                 onProgress(PrepareProgress.Ready(resolved.language))
@@ -530,7 +452,6 @@ internal class EngineCoordinator(
                         }
                     } catch (_: Throwable) { }
                 }
-                verifiedAssets.clear()
                 preparedFlag = false
                 preparedLanguageInfo = null
             }
@@ -558,8 +479,6 @@ internal class EngineCoordinator(
         jobs.forEach { it.cancel() }
         val cleanup = Runnable {
             if (jobs.isNotEmpty()) {
-                // Jobs may still be finishing native calls / freeing their handles (worker.call). Wait for them
-                // off the caller thread so a Main-confined caller can never deadlock its own job finalizers.
                 runBlocking {
                     withTimeoutOrNull(10_000) {
                         for (j in jobs) j.join()

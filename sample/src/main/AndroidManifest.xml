@@ -27,6 +27,18 @@
                 <data android:mimeType="audio/*" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".ime.VoiceImeService"
+            android:exported="true"
+            android:label="@string/ime_service_label"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method" />
+        </service>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="com.tinyasr.sample.fileprovider"

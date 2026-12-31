@@ -35,7 +35,7 @@ class EngineFileTest {
     }
 
     @Test fun explicitPersianPrepareAndTranscribe() = runTest(timeout = 120.seconds) {
-        val engine = harness.engine(TinyAsrConfig(language = Language.PERSIAN, threads = Threading.Fixed(2)))
+        val engine = harness.engine(harness.config(language = Language.PERSIAN, threads = Threading.Fixed(2)))
         assertFalse(engine.isPrepared); assertNull(engine.preparedLanguage)
         val prep = ArrayList<PrepareProgress>()
         engine.prepare { prep.add(it) }
@@ -74,7 +74,7 @@ class EngineFileTest {
     }
 
     @Test fun languageSwitchViaOptionsAndBack() = runTest(timeout = 120.seconds) {
-        val engine = harness.engine(TinyAsrConfig(language = Language.PERSIAN, paragraphing = false))
+        val engine = harness.engine(harness.config(language = Language.PERSIAN, paragraphing = false))
         engine.prepare()
         assertEquals("fa", engine.loadedPack!!.resolved.pack.id)
         val en = TestAssets.sample("en")
@@ -94,7 +94,7 @@ class EngineFileTest {
     }
 
     @Test fun autoLidPrepareAndTranscribe() = runTest(timeout = 120.seconds) {
-        val engine = harness.engine(TinyAsrConfig(language = Language.AUTO))
+        val engine = harness.engine(harness.config(language = Language.AUTO))
         val prep = ArrayList<PrepareProgress>()
         engine.prepare { prep.add(it) }
         assertTrue(engine.isPrepared)
@@ -120,7 +120,7 @@ class EngineFileTest {
         val h = TestHarness(newTempDir("tinyasr-notinypar"))
         try {
             h.install(listOf("fa", "vad")) // no tinypar, no tinylid
-            val engine = h.engine(TinyAsrConfig(language = Language.PERSIAN, paragraphing = false))
+            val engine = h.engine(harness.config(language = Language.PERSIAN, paragraphing = false))
             engine.prepare()
             assertTrue(engine.isPrepared)
             val res = engine.transcribe(TestAssets.sample("fa").wav)
@@ -130,10 +130,10 @@ class EngineFileTest {
     }
 
     @Test fun errorsAndLifecycle() = runTest(timeout = 60.seconds) {
-        val engine = harness.engine(TinyAsrConfig(language = Language.of("xx")))
+        val engine = harness.engine(harness.config(language = Language.of("xx")))
         try { engine.prepare(); fail() } catch (e: TinyAsrException.UnsupportedLanguage) { assertEquals("xx", e.languageCode); assertEquals("UNSUPPORTED_LANGUAGE", e.code) }
         assertFalse(engine.isPrepared)
-        val ok = harness.engine(TinyAsrConfig(language = Language.PERSIAN, threads = Threading.Fixed(1)))
+        val ok = harness.engine(harness.config(language = Language.PERSIAN, threads = Threading.Fixed(1)))
         try { ok.transcribe(TestAssets.sample("fa").wav, TranscribeOptions(language = Language.of("xx"))); fail() }
         catch (e: TinyAsrException.UnsupportedLanguage) { assertEquals("xx", e.languageCode) }
         try { ok.transcribe(File("/nonexistent/audio.wav")); fail() } catch (e: TinyAsrException.InvalidInput) { assertTrue(e.message!!.contains("not found")) }
@@ -144,12 +144,12 @@ class EngineFileTest {
         assertEquals("fa", silent.language.code)
         assertTrue(silent.durationSeconds > 0.9f)
         // invalid config validation helpers
-        try { validateConfig(TinyAsrConfig(beamWidth = -1)); fail() } catch (e: TinyAsrException.InvalidInput) {}
-        try { validateConfig(TinyAsrConfig(threads = Threading.Fixed(0))); fail() } catch (e: TinyAsrException.InvalidInput) {}
-        try { validateConfig(TinyAsrConfig(audioConfig = AudioConfig(channel = 2))); fail() } catch (e: TinyAsrException.InvalidInput) {}
-        try { validateConfig(TinyAsrConfig(audioConfig = AudioConfig(sampleRate = 0))); fail() } catch (e: TinyAsrException.InvalidInput) {}
-        try { validateConfig(TinyAsrConfig(audioConfig = AudioConfig(chunkMillis = 0))); fail() } catch (e: TinyAsrException.InvalidInput) {}
-        validateConfig(TinyAsrConfig())
+        try { validateConfig(harness.config(beamWidth = -1)); fail() } catch (e: TinyAsrException.InvalidInput) {}
+        try { validateConfig(harness.config(threads = Threading.Fixed(0))); fail() } catch (e: TinyAsrException.InvalidInput) {}
+        try { validateConfig(harness.config().copy(audioConfig = AudioConfig(channel = 2))); fail() } catch (e: TinyAsrException.InvalidInput) {}
+        try { validateConfig(harness.config().copy(audioConfig = AudioConfig(sampleRate = 0))); fail() } catch (e: TinyAsrException.InvalidInput) {}
+        try { validateConfig(harness.config().copy(audioConfig = AudioConfig(chunkMillis = 0))); fail() } catch (e: TinyAsrException.InvalidInput) {}
+        validateConfig(harness.config())
         ok.close()
         try { ok.prepare(); fail() } catch (e: TinyAsrException.EngineClosed) { assertEquals("ENGINE_CLOSED", e.code) }
         try { ok.transcribe(TestAssets.sample("fa").wav); fail() } catch (e: TinyAsrException.EngineClosed) {}
@@ -160,38 +160,18 @@ class EngineFileTest {
     @Test fun missingModelOffline() = runTest(timeout = 60.seconds) {
         val h = TestHarness(newTempDir("tinyasr-missing"))
         try {
-            val engine = h.engine(TinyAsrConfig(language = Language.PERSIAN, networkAllowed = false))
+            val engine = h.engine(h.config(language = Language.PERSIAN))
             try { engine.prepare(); fail() } catch (e: TinyAsrException.ModelMissing) { assertEquals("fa", e.assetId) }
-            val auto = h.engine(TinyAsrConfig(language = Language.AUTO, networkAllowed = false))
+            val auto = h.engine(h.config(language = Language.AUTO))
             try { auto.prepare(); fail() } catch (e: TinyAsrException.ModelMissing) { assertEquals("tinylid", e.assetId) }
             engine.close(); auto.close()
         } finally { h.close() }
     }
 
 
-    @Test fun corruptInstalledAssetIsDetectedAndReportedOffline() = runTest(timeout = 120.seconds) {
-        val h = TestHarness(newTempDir("tinyasr-corrupt"))
-        try {
-            h.install(listOf("fa", "vad"))
-            val faFile = File(h.dir, "fa.tzf")
-            val original = faFile.readBytes()
-            // same size corruption keeps the shallow receipt valid; deep verification must catch it
-            java.io.RandomAccessFile(faFile, "rw").use { raf ->
-                raf.seek(original.size / 2L)
-                raf.write(original[original.size / 2].toInt() xor 0xff)
-            }
-            val engine = h.engine(TinyAsrConfig(language = Language.PERSIAN, paragraphing = false, networkAllowed = false))
-            try { engine.prepare(); fail() } catch (e: TinyAsrException.CorruptAsset) {
-                assertEquals("fa", e.assetId); assertTrue(e.message!!.contains("corrupt"))
-            }
-            assertFalse(faFile.exists())
-            engine.close()
-        } finally { h.close() }
-    }
-
     @Test fun prepareAndStartAreMutuallyExclusiveWithLiveSession() = runTest(timeout = 60.seconds) {
         val samples = FloatArray(16000 * 4)
-        val engine = harness.engine(TinyAsrConfig(language = Language.PERSIAN), { _ -> ScriptedCapture(samples, repeatSilenceAfter = true, sleepAfterMs = 5) })
+        val engine = harness.engine(harness.config(language = Language.PERSIAN), { _ -> ScriptedCapture(samples, repeatSilenceAfter = true, sleepAfterMs = 5) })
         engine.prepare()
         val live = engine.startListening()
         try { engine.prepare(); fail() } catch (e: TinyAsrException.Busy) { assertTrue(e.message!!.contains("live")) }
@@ -214,7 +194,7 @@ class EngineFileTest {
         ByteBuffer.wrap(buf).order(ByteOrder.LITTLE_ENDIAN).putInt(4, 36 + total).putInt(40, total)
         for (i in 0 until 5) System.arraycopy(pcm, 0, buf, 44 + i * pcm.size, pcm.size)
         longWav.writeBytes(buf)
-        val engine = harness.engine(TinyAsrConfig(language = Language.PERSIAN))
+        val engine = harness.engine(harness.config(language = Language.PERSIAN))
         engine.prepare()
         val seen = AtomicReference(0f)
         val job = launch(Dispatchers.Default) {

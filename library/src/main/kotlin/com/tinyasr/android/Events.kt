@@ -1,7 +1,6 @@
 package com.tinyasr.android
 
 sealed interface PrepareProgress {
-    data class Downloading(val assetId: String, val bytesDownloaded: Long, val totalBytes: Long, val fraction: Float) : PrepareProgress
     data class Loading(val language: LanguageInfo?) : PrepareProgress
     data class Ready(val language: LanguageInfo?) : PrepareProgress
 }

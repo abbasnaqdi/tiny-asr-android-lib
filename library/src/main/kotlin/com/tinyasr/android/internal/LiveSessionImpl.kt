@@ -27,8 +27,8 @@ internal class LiveSessionImpl(
         job.join()
     }
 
-    override suspend fun switchLanguage(language: Language, packId: String?, onProgress: (PrepareProgress) -> Unit): LanguageInfo? =
-        pipeline.requestSwitch(language, packId, onProgress)
+    override suspend fun switchLanguage(language: Language, onProgress: (PrepareProgress) -> Unit): LanguageInfo? =
+        pipeline.requestSwitch(language, onProgress)
 
     override fun cancel() {
         if (cancelDone.compareAndSet(false, true)) {

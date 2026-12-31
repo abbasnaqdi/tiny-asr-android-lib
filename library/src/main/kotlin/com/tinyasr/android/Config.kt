@@ -1,8 +1,5 @@
 package com.tinyasr.android
 
-import com.tinyasr.android.internal.CatalogParser
-import java.io.File
-
 sealed interface Threading {
     /** Pin the native worker to the big CPU cluster and use its core count (falls back to 1). */
     data object Auto : Threading
@@ -45,17 +42,8 @@ enum class PowerMode {
     LowPower,
 }
 
-/** How to handle a language that matches more than one installed model pack. */
-enum class AmbiguityPolicy {
-    /** Throw [TinyAsrException.AmbiguousModel] listing the installed candidates (explicit languages). */
-    Error,
-    /** Use the catalog's canonical default pack for that language. */
-    PreferDefault,
-}
-
 data class TranscribeOptions(
     val language: Language? = null,
-    val packId: String? = null,
     val beamWidth: Int? = null,
     val contextHints: ContextHints? = null,
     val paragraphing: Boolean? = null,
@@ -63,7 +51,6 @@ data class TranscribeOptions(
 
 data class ListeningOptions(
     val language: Language? = null,
-    val packId: String? = null,
     val beamWidth: Int? = null,
     val lowCpuMode: Boolean? = null,
     val audioConfig: AudioConfig? = null,
@@ -71,30 +58,27 @@ data class ListeningOptions(
     val stopOnSilence: Boolean = false,
 )
 
+/**
+ * Engine configuration. Model files are supplied by the host application via [modelSource] (or
+ * directly through [models] for the initial language); the library itself performs no network,
+ * downloading or model-storage management.
+ */
 data class TinyAsrConfig(
     val language: Language = Language.AUTO,
-    /** Force a specific model pack (otherwise installed-aware resolution chooses; see [AmbiguityPolicy]). */
-    val packId: String? = null,
+    /** App-provided source of local model files for explicit languages, switches and AUTO detection. */
+    val modelSource: ModelSource? = null,
+    /** Optional direct files for the initial [language] (takes precedence over [modelSource]). */
+    val models: ModelFiles? = null,
     /** Full-context beam width: 0 = upstream default (4), 1 = greedy. Overrides [recognitionMode]. */
     val beamWidth: Int = 0,
     val lowCpuMode: Boolean = false,
-    /** Enable the optional `tinypar` paragraph/line-break model (downloads 0.7 MB when not bundled). */
+    /** Use the optional `tinypar` paragraph model when the model files provide it. */
     val paragraphing: Boolean = true,
     val threads: Threading = Threading.Auto,
-    val modelDirectory: File? = null,
-    val downloadBaseUrl: String? = null,
     val contextHints: ContextHints = ContextHints(),
-    val networkAllowed: Boolean = true,
     val audioConfig: AudioConfig = AudioConfig(),
     val powerMode: PowerMode = PowerMode.Automatic,
-    val ambiguityPolicy: AmbiguityPolicy = AmbiguityPolicy.Error,
     val recognitionMode: RecognitionMode = RecognitionMode.Balanced,
-    /**
-     * Local runtime model files supplied by the caller, keyed by asset id (`"fa"`, `"en-fa"`, `"vad"`,
-     * `"tinylid"`, `"tinypar"`). Values may be uncompressed runtime files (`.tzf`, `silero_vad.onnx`, …)
-     * or official `.gz` distribution files (verified against the catalog SHA-256 and installed).
-     */
-    val modelFiles: Map<String, File> = emptyMap(),
 )
 
 internal fun validateConfig(config: TinyAsrConfig) {
@@ -104,4 +88,7 @@ internal fun validateConfig(config: TinyAsrConfig) {
     if (config.audioConfig.channel != 1) throw TinyAsrException.InvalidInput("Only mono capture is supported (channel = 1)")
     if (config.audioConfig.sampleRate <= 0) throw TinyAsrException.InvalidInput("sampleRate must be > 0")
     if (config.audioConfig.chunkMillis <= 0) throw TinyAsrException.InvalidInput("chunkMillis must be > 0")
+    if (config.modelSource == null && config.models == null) {
+        throw TinyAsrException.InvalidInput("Provide TinyAsrConfig.modelSource or TinyAsrConfig.models")
+    }
 }

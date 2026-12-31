@@ -1,0 +1,95 @@
+package com.tinyasr.sample.domain
+
+import com.tinyasr.android.Language
+import com.tinyasr.android.LanguageInfo
+import com.tinyasr.android.ModelPack
+import com.tinyasr.android.TinyAsrCatalog
+import kotlinx.coroutines.flow.StateFlow
+import java.io.File
+import java.io.InputStream
+
+/** A verified model asset installed by the app in its private storage. */
+data class InstalledModel(
+    val assetId: String,
+    val path: String,
+    val bytes: Long,
+    val sha256: String,
+)
+
+enum class DownloadPhase { CONNECTING, DOWNLOADING, VERIFYING, INSTALLING, DONE }
+
+data class DownloadProgress(
+    val assetId: String,
+    val bytesDownloaded: Long,
+    val totalBytes: Long,
+    val fraction: Float,
+    val phase: DownloadPhase,
+)
+
+/** Result of local/bundled model preflight for a language. */
+sealed interface ModelResolution {
+    data class Ready(val language: LanguageInfo, val pack: ModelPack, val installed: InstalledModel) : ModelResolution
+    data class Bundled(val language: LanguageInfo, val pack: ModelPack) : ModelResolution
+    data class NeedsDownload(val language: LanguageInfo, val pack: ModelPack, val gzipBytes: Long) : ModelResolution
+    data class Ambiguous(val languageCode: String, val installed: List<LanguageInfo>) : ModelResolution
+    data class Unsupported(val languageCode: String) : ModelResolution
+    data class Auto(val lidInstalled: Boolean, val vadInstalled: Boolean, val lidGzipBytes: Long) : ModelResolution
+}
+
+/** App-side model errors (the library itself never downloads or stores models). */
+sealed class ModelRepositoryException(message: String, cause: Throwable? = null) : Exception(message, cause) {
+    abstract val code: String
+
+    class InvalidInput(message: String) : ModelRepositoryException(message) {
+        override val code: String get() = "INVALID_INPUT"
+    }
+
+    class InsufficientStorage(val requiredBytes: Long, val availableBytes: Long) :
+        ModelRepositoryException("Insufficient storage: need $requiredBytes bytes, available $availableBytes") {
+        override val code: String get() = "INSUFFICIENT_STORAGE"
+    }
+
+    class ModelMissing(val assetId: String) :
+        ModelRepositoryException("Model asset not installed and network is disabled: $assetId") {
+        override val code: String get() = "MODEL_MISSING"
+    }
+
+    class Download(val assetId: String, message: String, cause: Throwable? = null) :
+        ModelRepositoryException("Download failed for $assetId: $message", cause) {
+        override val code: String get() = "MODEL_DOWNLOAD"
+    }
+
+    class CorruptAsset(val assetId: String, val reason: String) :
+        ModelRepositoryException("Corrupt asset $assetId: $reason") {
+        override val code: String get() = "CORRUPT_ASSET"
+    }
+}
+
+/**
+ * App-owned model catalog, downloading and storage. Models are downloaded from the pinned
+ * Hugging Face revision (or installed from bundled assets / files / streams) and persisted in
+ * `modelDirectory`; the library only receives the resulting local file paths through
+ * [com.tinyasr.android.ModelSource].
+ */
+interface ModelRepository {
+    val catalog: TinyAsrCatalog
+    val modelDirectory: File
+    /** Latest download progress, or null when idle. */
+    val progress: StateFlow<DownloadProgress?>
+
+    fun resolve(language: Language, packId: String? = null): ModelResolution
+    fun installed(assetId: String): InstalledModel?
+    fun installedPacks(): List<String>
+    fun cacheSizeBytes(): Long
+
+    suspend fun ensurePack(packId: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledModel
+    suspend fun ensureComponent(componentId: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledModel
+    suspend fun installFromFile(assetId: String, source: File, onProgress: (DownloadProgress) -> Unit = {}): InstalledModel
+    suspend fun installFromUrl(assetId: String, url: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledModel
+    suspend fun installFromStream(assetId: String, input: InputStream, onProgress: (DownloadProgress) -> Unit = {}): InstalledModel
+    suspend fun installFromAssets(assetPath: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledModel
+
+    fun delete(assetId: String): Boolean
+    fun deletePack(packId: String): Boolean
+    fun clearAll(): Boolean
+}

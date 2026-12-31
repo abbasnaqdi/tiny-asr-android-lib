@@ -91,7 +91,7 @@ class Components(
     val lid: LidCatalogInfo,
 )
 
-class TinyAsrCatalog internal constructor(
+class TinyAsrCatalog(
     val upstream: UpstreamInfo,
     val packs: List<ModelPack>,
     val allLanguageEntries: List<LanguageInfo>,

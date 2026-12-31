@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.test.platform.app.InstrumentationRegistry
+import com.tinyasr.sample.data.prefs.AppPrefs
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -48,6 +49,8 @@ class MainActivityTest {
         rule.onNodeWithTag("switch_lowcpu").performScrollTo().assertExists()
         rule.onNodeWithTag("cache_info").performScrollTo().assertExists()
         rule.onNodeWithTag("about_text").performScrollTo().assertExists()
+        rule.onNodeWithTag("enable_keyboard").performScrollTo().assertExists()
+        rule.onNodeWithTag("pick_keyboard").performScrollTo().assertExists()
     }
 
     @Test fun themeToggleChangesIconDescription() {

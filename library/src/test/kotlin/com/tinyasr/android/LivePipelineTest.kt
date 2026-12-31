@@ -25,7 +25,7 @@ class LivePipelineTest {
 
     @Test fun explicitLiveFeedCompletesWithRealInference() = runBlocking {
         val samples = readWavFloat(TestAssets.sample("fa").wav)
-        val engine = harness.engine(TinyAsrConfig(language = Language.PERSIAN), faucetCapture(samples, repeatSilence = false))
+        val engine = harness.engine(harness.config(language = Language.PERSIAN), faucetCapture(samples, repeatSilence = false))
         val session = engine.startListening()
         assertEquals("fa", session.language.value!!.code)
         val events = withTimeout(60_000) { session.events.toList() }
@@ -49,7 +49,7 @@ class LivePipelineTest {
 
     @Test fun stopFlushesAndEmitsCompletedAndClearsBusy() = runBlocking {
         val samples = readWavFloat(TestAssets.sample("fa").wav)
-        val engine = harness.engine(TinyAsrConfig(language = Language.PERSIAN), faucetCapture(samples, repeatSilence = true, sleepMs = 5))
+        val engine = harness.engine(harness.config(language = Language.PERSIAN), faucetCapture(samples, repeatSilence = true, sleepMs = 5))
         val session = engine.startListening()
         try { engine.startListening(); fail() } catch (e: TinyAsrException.Busy) { assertEquals("BUSY", e.code) }
         val events = CopyOnWriteArrayList<AsrEvent>()
@@ -77,7 +77,7 @@ class LivePipelineTest {
 
     @Test fun autoLiveDetectsLanguageAndTranscribes() = runBlocking {
         val samples = readWavFloat(TestAssets.sample("fa").wav)
-        val engine = harness.engine(TinyAsrConfig(language = Language.AUTO), faucetCapture(samples, repeatSilence = false))
+        val engine = harness.engine(harness.config(language = Language.AUTO), faucetCapture(samples, repeatSilence = false))
         val session = engine.startListening()
         assertNull(session.language.value)
         val events = withTimeout(60_000) { session.events.toList() }
@@ -104,14 +104,14 @@ class LivePipelineTest {
 
     @Test fun awaitResultHelperCollectsPartialsAndThrowsTypedErrors() = runBlocking {
         val samples = readWavFloat(TestAssets.sample("fa").wav)
-        val engine = harness.engine(TinyAsrConfig(language = Language.PERSIAN), faucetCapture(samples, repeatSilence = false))
+        val engine = harness.engine(harness.config(language = Language.PERSIAN), faucetCapture(samples, repeatSilence = false))
         val session = engine.startListening(Language.PERSIAN)
         val partials = CopyOnWriteArrayList<String>()
         val result = withTimeout(60_000) { session.awaitResult { partials.add(it) } }
         assertTrue(result.text.contains("سند"))
         assertTrue(partials.isNotEmpty())
         engine.close()
-        val silent = harness.engine(TinyAsrConfig(language = Language.AUTO), faucetCapture(FloatArray(16000), repeatSilence = false))
+        val silent = harness.engine(harness.config(language = Language.AUTO), faucetCapture(FloatArray(16000), repeatSilence = false))
         val s2 = silent.startListening()
         try { withTimeout(30_000) { s2.awaitResult() }; fail() } catch (e: TinyAsrException.NoSpeechDetected) {}
         silent.close()
@@ -119,7 +119,7 @@ class LivePipelineTest {
 
     @Test fun autoLiveNoSpeechEmitsNoSpeechError() = runBlocking {
         val silence = FloatArray(16000 * 2)
-        val engine = harness.engine(TinyAsrConfig(language = Language.AUTO), faucetCapture(silence, repeatSilence = false))
+        val engine = harness.engine(harness.config(language = Language.AUTO), faucetCapture(silence, repeatSilence = false))
         val session = engine.startListening()
         val events = withTimeout(30_000) { session.events.toList() }
         val err = events.filterIsInstance<AsrEvent.Error>().single()
@@ -132,7 +132,7 @@ class LivePipelineTest {
     @Test fun autoLiveUnsupportedDetectedLanguageIsExplicit() = runBlocking {
         val sample = TestAssets.sample("ca")
         val samples = readWavFloat(sample.wav)
-        val engine = harness.engine(TinyAsrConfig(language = Language.AUTO), faucetCapture(samples, repeatSilence = false))
+        val engine = harness.engine(harness.config(language = Language.AUTO), faucetCapture(samples, repeatSilence = false))
         val session = engine.startListening()
         val events = withTimeout(60_000) { session.events.toList() }
         val err = events.filterIsInstance<AsrEvent.Error>().single()
@@ -146,7 +146,7 @@ class LivePipelineTest {
         val samples = FloatArray(0)
         // permission denied
         val denied = EngineCoordinator(
-            TinyAsrConfig(language = Language.PERSIAN), harness.catalog, harness.manager,
+            harness.config(language = Language.PERSIAN), harness.catalog,
             com.tinyasr.android.internal.EngineDeps(
                 decoder = TestAudioDecoder(), captureFactory = faucetCapture(samples), hasRecordPermission = { false },
                 supportedAbis = listOf("x86_64"), native = harness.native, ioDispatcher = kotlinx.coroutines.Dispatchers.IO,
@@ -155,11 +155,11 @@ class LivePipelineTest {
         try { denied.startListening(); fail() } catch (e: TinyAsrException.PermissionRequired) { assertEquals("PERMISSION_REQUIRED", e.code); assertEquals("android.permission.RECORD_AUDIO", e.permission) }
         denied.close()
         // no capture factory
-        val noCap = harness.engine(TinyAsrConfig(language = Language.PERSIAN), null)
+        val noCap = harness.engine(harness.config(language = Language.PERSIAN), null)
         try { noCap.startListening(); fail() } catch (e: TinyAsrException.AudioDecode) { assertTrue(e.message!!.contains("not available")) }
         // invalid audio options
         noCap.close()
-        val engine = harness.engine(TinyAsrConfig(language = Language.PERSIAN), faucetCapture(samples))
+        val engine = harness.engine(harness.config(language = Language.PERSIAN), faucetCapture(samples))
         try { engine.startListening(ListeningOptions(audioConfig = AudioConfig(channel = 2))); fail() } catch (e: TinyAsrException.InvalidInput) {}
         try { engine.startListening(ListeningOptions(audioConfig = AudioConfig(sampleRate = 0))); fail() } catch (e: TinyAsrException.InvalidInput) {}
         try { engine.startListening(ListeningOptions(audioConfig = AudioConfig(chunkMillis = 0))); fail() } catch (e: TinyAsrException.InvalidInput) {}
@@ -175,14 +175,14 @@ class LivePipelineTest {
     }
 
     @Test fun captureFactoryErrorAndBadRateEmitErrorEvent() = runBlocking {
-        val engine = harness.engine(TinyAsrConfig(language = Language.PERSIAN), { throw IllegalStateException("boom") })
+        val engine = harness.engine(harness.config(language = Language.PERSIAN), { throw IllegalStateException("boom") })
         val s = engine.startListening()
         val events = withTimeout(10_000) { s.events.toList() }
         val err = events.filterIsInstance<AsrEvent.Error>().single()
         assertTrue(err.error is TinyAsrException.AudioDecode)
         assertTrue(err.error.message!!.contains("boom"))
         engine.close()
-        val badRate = harness.engine(TinyAsrConfig(language = Language.PERSIAN), { ScriptedCapture(FloatArray(0), sampleRate = 0) })
+        val badRate = harness.engine(harness.config(language = Language.PERSIAN), { ScriptedCapture(FloatArray(0), sampleRate = 0) })
         val s2 = badRate.startListening()
         val ev2 = withTimeout(10_000) { s2.events.toList() }
         assertTrue(ev2.filterIsInstance<AsrEvent.Error>().single().error is TinyAsrException.AudioDecode)
@@ -194,7 +194,7 @@ class LivePipelineTest {
         // pipeline upsamples via native resampler and still recognizes.
         val src = readWavFloat(TestAssets.sample("en").wav)
         val samples8k = FloatArray(src.size / 2) { src[it * 2] }
-        val engine = harness.engine(TinyAsrConfig(language = Language.ENGLISH), { _ -> ScriptedCapture(samples8k, sampleRate = 8000, repeatSilenceAfter = false) })
+        val engine = harness.engine(harness.config(language = Language.ENGLISH), { _ -> ScriptedCapture(samples8k, sampleRate = 8000, repeatSilenceAfter = false) })
         val session = engine.startListening()
         val events = withTimeout(60_000) { session.events.toList() }
         val res = events.filterIsInstance<AsrEvent.Completed>().single().result

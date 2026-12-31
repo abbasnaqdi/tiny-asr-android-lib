@@ -146,12 +146,7 @@ def main():
     for name, abis, models, size in outputs:
         m = ", ".join(models) if models else "— (models downloaded or supplied by the app)"
         lines.append(f"| `{name}` | {abis} | {m} | {mb(size)} |")
-    lines.append("\nBundled variants are universal (all 3 ABIs). At runtime the library checks "
-                 "`assets/models/<downloadFile>` first and installs the bundled asset offline with SHA-256 "
-                 "verification before any network download; the model-free AAR downloads from the pinned "
-                 "Hugging Face revision or accepts `ModelManager.installFromUrl/installFromFile/…` and "
-                 "`TinyAsrConfig.modelFiles`.\n")
-    lines.append(f"Checksums: `dist/{version}/SHA256SUMS`.\n")
+    lines.append("\nBundled variants are universal (all 3 ABIs) and place assets in `assets/models/`; the sample app (`DefaultModelRepository`) installs bundled assets offline with SHA-256 verification before any network download. The library itself performs no downloads or model storage.")
     open(a.out_doc, "w").write("\n".join(lines))
     print(f"\n==> Distribution artifacts in {dist}")
     for name, abis, models, size in outputs:
