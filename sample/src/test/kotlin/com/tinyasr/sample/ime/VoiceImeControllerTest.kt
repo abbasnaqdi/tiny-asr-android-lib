@@ -110,6 +110,23 @@ class VoiceImeControllerTest {
             field = field.dropLast(expected.length)
             return true
         }
+        override fun replaceBeforeCursor(expected: String, replacement: String): Boolean {
+            calls.add("replace:$expected->$replacement")
+            if (expected.isEmpty() || !field.endsWith(expected)) return false
+            field = field.dropLast(expected.length) + replacement
+            return true
+        }
+        override fun deleteWord(): Boolean {
+            calls.add("deleteWord")
+            var end = field.length
+            while (end > 0 && field[end - 1].isWhitespace()) end--
+            var start = end
+            while (start > 0 && !field[start - 1].isWhitespace()) start--
+            if (start == end) return false
+            field = field.substring(0, start)
+            return true
+        }
+        override fun moveCursor(steps: Int) { calls.add("move:$steps") }
         override fun sendSpace() { field += " "; calls.add("space") }
         var editorActionPerformed = false
         override fun sendEnter(): Boolean {
@@ -124,7 +141,9 @@ class VoiceImeControllerTest {
 
     private class FakeClipboard(var ok: Boolean = true) : ClipboardWriter {
         val copies = mutableListOf<Pair<String, String>>()
+        var readText: String? = null
         override fun copy(label: String, text: String): Boolean { if (ok) copies.add(label to text); return ok }
+        override fun read(): String? = readText
     }
 
     private class FakeStrings : ImeStrings {
@@ -183,8 +202,11 @@ class VoiceImeControllerTest {
         var kbTranslateTarget: String? = null
         var kbNumberRow = true
         var kbLayout: String? = null
+        var dict = emptySet<String>()
         override fun keyboardLayout(): String? = kbLayout
         override fun setKeyboardLayout(layout: String) { kbLayout = layout }
+        override fun userDictionary(): Set<String> = dict
+        override fun setUserDictionary(words: Set<String>) { dict = words }
         override fun themeMode(): ThemeMode = theme
         override fun setThemeMode(mode: ThemeMode) { theme = mode }
         override fun appLanguage(): AppLanguage = appLang
@@ -1323,6 +1345,106 @@ class VoiceImeControllerTest {
         assertFalse(c.state.value.permissionNeeded)
         assertEquals("idle", c.state.value.status)
         assertEquals(rev + 1, c.state.value.presentationRevision)
+        c.dispose()
+    }
+
+    @Test fun suggestionsLearningSuggestionApplyAndAutoCorrect() = runTest {
+        val pref = FakePrefs(keyboardLang = "en").apply { kbLayout = "english" }
+        val input = FakeInput()
+        val c = VoiceImeController(
+            repository = FakeRepository(catalog),
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = nullTranslateSource,
+            engineFactory = { cfg -> FakeEngine(cfg) },
+            translatorFactory = { FakeTranslator(loadTinyTranslateCatalog()) },
+            preferences = pref,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            input = input,
+            scope = newScope(),
+            hasMicPermission = { true },
+        )
+        assertTrue(c.state.value.suggestions.isNotEmpty())
+        // Typing a prefix filters suggestions and learning persists the completed word.
+        for (ch in "tim") c.type(ch.toString())
+        assertTrue(c.state.value.suggestions.contains("time"))
+        c.space()
+        assertTrue("tim" in pref.dict)
+        // Tapping a suggestion chip replaces the current word and appends a space.
+        input.field = ""
+        c.type("h"); c.type("e"); c.type("l")
+        assertTrue(c.state.value.suggestions.any { it.startsWith("hel") })
+        input.editorActionPerformed = false
+        c.applySuggestion("hello")
+        assertEquals("hello ", input.field)
+        assertTrue(input.calls.any { it.startsWith("replace:hel->hello ") })
+        assertTrue("hello" in pref.dict)
+        // Space applies conservative typo correction before committing the space.
+        for (ch in "teh") c.type(ch.toString())
+        c.space()
+        assertTrue(input.calls.any { it == "replace:teh->the" })
+        assertTrue(input.field.endsWith("the "))
+        // Persian layout switches suggestions and Persian typo correction.
+        input.field = ""
+        c.selectLanguage(Language.PERSIAN)
+        assertTrue(c.state.value.suggestions.any { it == "سلام" })
+        for (ch in "سلاام") c.type(ch.toString())
+        c.space()
+        assertTrue(input.calls.any { it == "replace:سلاام->سلام" })
+        assertTrue(input.field.endsWith("سلام "))
+        // Backspace edits the active word and refresh suggestions; Enter/clear reset word state.
+        input.field = ""
+        for (ch in "سلا") c.type(ch.toString())
+        c.backspace()
+        assertTrue(c.state.value.suggestions.isNotEmpty())
+        c.enter()
+        c.clear()
+        assertTrue(c.state.value.suggestions.isNotEmpty())
+        c.dispose()
+    }
+
+    @Test fun pasteDeleteWordMoveCursorAndCycleLanguage() = runTest {
+        val pref = FakePrefs(keyboardLang = "en").apply { kbLayout = "english" }
+        val input = FakeInput()
+        val clipboard = FakeClipboard().apply { readText = "  pasted text  " }
+        val engines = mutableListOf<FakeEngine>()
+        val c = VoiceImeController(
+            repository = FakeRepository(catalog),
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = nullTranslateSource,
+            engineFactory = { cfg -> FakeEngine(cfg).also { engines.add(it) } },
+            translatorFactory = { FakeTranslator(loadTinyTranslateCatalog()) },
+            preferences = pref,
+            clipboard = clipboard,
+            strings = FakeStrings(),
+            input = input,
+            scope = newScope(),
+            hasMicPermission = { true },
+        )
+        c.paste()
+        assertEquals("pasted text", input.field)
+        clipboard.readText = "   "
+        c.paste()
+        assertEquals("pasted text", input.field)
+        // Word deletion updates field, inserted span tracking and transcript state.
+        input.field = "hello brave world"
+        c.deleteWord()
+        assertEquals("hello brave ", input.field)
+        // Fallback to backspace when the real input cannot delete a word.
+        input.field = "a"
+        c.deleteWord()
+        assertEquals("", input.field)
+        // Cursor movement is forwarded to the input connection.
+        c.moveCursor(-3)
+        c.moveCursor(2)
+        assertTrue(input.calls.containsAll(listOf("move:-3", "move:2")))
+        // Cycling voice language updates persisted language, layout and suggestions.
+        val before = c.state.value.language
+        c.cycleLanguage()
+        assertNotEquals(before, c.state.value.language)
+        assertEquals("fa", pref.keyboardLang)
+        assertEquals(Language.PERSIAN, c.state.value.language)
+        assertTrue(c.state.value.suggestions.isNotEmpty())
         c.dispose()
     }
 }

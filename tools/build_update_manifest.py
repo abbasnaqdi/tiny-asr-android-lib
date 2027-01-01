@@ -15,6 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASR_CATALOG = os.path.join(ROOT, "catalog", "tinyasr-catalog.json")
 TR_CATALOG = os.path.join(ROOT, "catalog", "tinytranslate-catalog.json")
 OUT = os.path.join(ROOT, "catalog", "model-update-manifest.json")
+BETA_OUT = os.path.join(ROOT, "catalog", "model-update-manifest-beta.json")
 SCHEMA = 1
 EPOCH = 1
 
@@ -66,11 +67,17 @@ def main():
     if a.check:
         if existing is None:
             print("missing update manifest", file=sys.stderr); sys.exit(1)
-        ver = existing.get("manifestVersion", 0)
-        exp = build(ver)
-        if existing != exp:
-            print("model-update-manifest.json is out of date; run tools/build_update_manifest.py --version N", file=sys.stderr); sys.exit(1)
-        print(f"update manifest OK (version {ver}, {len(exp['speech']['assets'])} speech + {len(exp['translation']['assets'])} translation assets)")
+        checks = [(a.out, existing)]
+        if os.path.abspath(a.out) == os.path.abspath(OUT):
+            if not os.path.exists(BETA_OUT):
+                print("missing beta update manifest", file=sys.stderr); sys.exit(1)
+            checks.append((BETA_OUT, json.load(open(BETA_OUT, encoding="utf-8"))))
+        for path, data in checks:
+            ver = data.get("manifestVersion", 0)
+            exp = build(ver)
+            if data != exp:
+                print(f"{os.path.basename(path)} is out of date; run tools/build_update_manifest.py --version N", file=sys.stderr); sys.exit(1)
+            print(f"update manifest OK ({os.path.basename(path)} version {ver}, {len(exp['speech']['assets'])} speech + {len(exp['translation']['assets'])} translation assets)")
         return
     prev = existing.get("manifestVersion", 0) if existing else 0
     if a.version is None:

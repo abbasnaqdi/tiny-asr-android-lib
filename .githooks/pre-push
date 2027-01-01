@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Optional local pre-push gate: enable with: git config core.hooksPath .githooks
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+exec "$ROOT/tools/release_gate.sh" --quick

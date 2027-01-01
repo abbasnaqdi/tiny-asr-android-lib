@@ -156,6 +156,51 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
         if (!performBackspace(ic)) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
     }
 
+    override fun deleteWord(): Boolean {
+        val ic = currentInputConnection ?: return false
+        return try {
+            val extracted = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return false
+            val text = extracted.text ?: return false
+            if (extracted.selectionStart != extracted.selectionEnd) {
+                ic.commitText("", 1)
+                return true
+            }
+            val end = extracted.selectionEnd
+            if (end <= 0 || end > text.length) return false
+            var i = end
+            while (i > 0 && text[i - 1].isWhitespace()) i--
+            val wordEnd = i
+            while (i > 0 && !text[i - 1].isWhitespace()) i--
+            if (i == wordEnd) return false
+            ic.deleteSurroundingTextInCodePoints(Character.codePointCount(text, i, end), 0)
+        } catch (_: Throwable) { false }
+    }
+
+    override fun moveCursor(steps: Int) {
+        val ic = currentInputConnection ?: return
+        val key = if (steps < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+        repeat(kotlin.math.abs(steps).coerceAtMost(40)) {
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+        }
+    }
+
+    override fun replaceBeforeCursor(expected: String, replacement: String): Boolean {
+        if (expected.isEmpty()) return false
+        val ic = currentInputConnection ?: return false
+        return try {
+            val extracted = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return false
+            val text = extracted.text ?: return false
+            if (extracted.selectionStart != extracted.selectionEnd) return false
+            val end = extracted.selectionEnd
+            val start = end - expected.length
+            if (start < 0 || end > text.length || text.subSequence(start, end).toString() != expected) return false
+            if (!ic.deleteSurroundingTextInCodePoints(expected.codePointCount(0, expected.length), 0)) return false
+            ic.commitText(replacement, 1)
+            true
+        } catch (_: Throwable) { false }
+    }
+
     override fun deleteInsertedText(expected: String): Boolean {
         val ic = currentInputConnection ?: return false
         return deleteInsertedTextAtCursor(ic, expected)
@@ -222,6 +267,11 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
                         onSelectTranslateTarget = controller::setTranslateTarget,
                         onToggleNumberRow = controller::setNumberRow,
                         onSelectTypingLayout = controller::setTypingLayout,
+                        onSuggestion = controller::applySuggestion,
+                        onPaste = controller::paste,
+                        onDeleteWord = controller::deleteWord,
+                        onMoveCursor = controller::moveCursor,
+                        onCycleLanguage = controller::cycleLanguage,
                         onSwitchKeyboard = {
                             try { switchToNextInputMethod(false) } catch (_: Throwable) { }
                         },

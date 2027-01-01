@@ -49,14 +49,22 @@ interface AppPreferences {
     fun keyboardLayout(): String? = null
     fun setKeyboardLayout(layout: String) {}
 
+    /** Learned keyboard user-dictionary words (persisted locally for suggestions). */
+    fun userDictionary(): Set<String> = emptySet()
+    fun setUserDictionary(words: Set<String>) {}
+
     /** Automatically check and apply model updates on app launch (manual check is always available). */
     fun autoModelUpdates(): Boolean = true
     fun setAutoModelUpdates(enabled: Boolean) {}
+    /** Persisted model-update channel ("stable"/"beta"). */
+    fun updateChannel(): String = "stable"
+    fun setUpdateChannel(channel: String) {}
 }
 
 /** Clipboard boundary (implemented with Android ClipboardManager). */
 interface ClipboardWriter {
     fun copy(label: String, text: String): Boolean
+    fun read(): String? = null
 }
 
 /** Localized UI strings needed by the controller; implemented with Android resources. */

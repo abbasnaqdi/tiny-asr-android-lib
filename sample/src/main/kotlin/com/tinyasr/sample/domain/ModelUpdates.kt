@@ -1,6 +1,24 @@
 package com.tinyasr.sample.domain
 
 /** One installed model asset whose remote descriptor/content differs from the latest manifest. */
+/** Update feed channel: stable (default) or beta (pre-release manifest). */
+enum class UpdateChannel(val code: String) {
+    Stable("stable"),
+    Beta("beta");
+
+    companion object {
+        fun fromCode(code: String?): UpdateChannel = entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: Stable
+    }
+}
+
+const val STABLE_UPDATE_MANIFEST_URL =
+    "https://raw.githubusercontent.com/abbasnaqdi/tiny-asr-android-lib/main/catalog/model-update-manifest.json"
+const val BETA_UPDATE_MANIFEST_URL =
+    "https://raw.githubusercontent.com/abbasnaqdi/tiny-asr-android-lib/main/catalog/model-update-manifest-beta.json"
+
+internal fun manifestUrlForChannel(channel: UpdateChannel): String =
+    if (channel == UpdateChannel.Beta) BETA_UPDATE_MANIFEST_URL else STABLE_UPDATE_MANIFEST_URL
+
 data class ModelUpdateInfo(
     val assetId: String,
     val oldSha256: String,

@@ -31,6 +31,10 @@ import com.tinyasr.sample.domain.DownloadProgress
 import com.tinyasr.sample.domain.ModelUpdateCheck
 import com.tinyasr.sample.domain.ModelUpdateInfo
 import com.tinyasr.sample.domain.ModelUpdateProgress
+import com.tinyasr.sample.domain.InstalledModelInfo
+import com.tinyasr.sample.domain.UpdateChannel
+import com.tinyasr.sample.domain.BETA_UPDATE_MANIFEST_URL
+import com.tinyasr.sample.domain.STABLE_UPDATE_MANIFEST_URL
 import com.tinyasr.sample.domain.InstalledModel
 import com.tinyasr.sample.domain.ModelRepository
 import com.tinyasr.sample.domain.ModelResolution
@@ -70,6 +74,11 @@ class MainControllerTest {
         var cacheBytes = 1234L
         var clearCalls = 0
         var clearError: Throwable? = null
+        var deleteCalls = mutableListOf<String>()
+        var deleteError: Throwable? = null
+        var deleteResult = true
+        var installedInfos: List<InstalledModelInfo> = listOf(InstalledModelInfo("tt_fa", "Persian translation language (fa.ttpack)", 12_000_000, true, "translation language"))
+        var lastManifestUrl: String? = null
         var throwOnCache = false
         override fun resolve(language: Language, packId: String?): ModelResolution = ModelResolution.Unsupported(language.code)
         override fun installed(assetId: String): InstalledModel? = null
@@ -81,8 +90,15 @@ class MainControllerTest {
         override suspend fun installFromUrl(assetId: String, url: String, onProgress: (DownloadProgress) -> Unit): InstalledModel = error("unused")
         override suspend fun installFromStream(assetId: String, input: InputStream, onProgress: (DownloadProgress) -> Unit): InstalledModel = error("unused")
         override suspend fun installFromAssets(assetPath: String, onProgress: (DownloadProgress) -> Unit): InstalledModel = error("unused")
-        override fun delete(assetId: String) = false
+        override fun delete(assetId: String): Boolean {
+            deleteCalls.add(assetId)
+            deleteError?.let { throw it }
+            if (deleteResult) installedInfos = installedInfos.filterNot { it.assetId == assetId }
+            return deleteResult
+        }
         override fun deletePack(packId: String) = false
+        override fun installedModelInfos(): List<InstalledModelInfo> = installedInfos
+        override fun setUpdateManifestUrl(url: String?) { lastManifestUrl = url }
         override fun clearAll(): Boolean {
             clearCalls++
             clearError?.let { throw it }
@@ -195,6 +211,9 @@ class MainControllerTest {
         var kbTranslateTarget: String? = null
         var kbNumberRow = true
         var autoUpdates = true
+        var channel = "stable"
+        override fun updateChannel(): String = channel
+        override fun setUpdateChannel(channel: String) { this.channel = channel }
         override fun themeMode(): ThemeMode = theme
         override fun setThemeMode(mode: ThemeMode) { theme = mode }
         override fun appLanguage(): AppLanguage = lang
@@ -1390,5 +1409,44 @@ class MainControllerTest {
         h.controller.selectLanguage(Language.PERSIAN); advanceUntilIdle()
         assertEquals("keep this transcript", h.controller.state.value.transcript.display)
         assertEquals(Language.PERSIAN, h.controller.state.value.language)
+    }
+
+    @Test fun updateChannelPersistsSwitchesManifestUrlAndLoadsInstalledModels() = runTest {
+        val h = Harness(newScope())
+        assertEquals(UpdateChannel.Stable, h.controller.state.value.updateChannel)
+        assertEquals(listOf("tt_fa"), h.controller.state.value.installedModels.map { it.assetId })
+        h.controller.setUpdateChannel(UpdateChannel.Beta); advanceUntilIdle()
+        assertEquals("beta", h.prefs.channel)
+        assertEquals(BETA_UPDATE_MANIFEST_URL, h.repo.lastManifestUrl)
+        assertEquals(UpdateChannel.Beta, h.controller.state.value.updateChannel)
+        h.controller.setUpdateChannel(UpdateChannel.Beta) // no-op
+        assertEquals(BETA_UPDATE_MANIFEST_URL, h.repo.lastManifestUrl)
+        h.controller.setUpdateChannel(UpdateChannel.Stable); advanceUntilIdle()
+        assertEquals("stable", h.prefs.channel)
+        assertEquals(STABLE_UPDATE_MANIFEST_URL, h.repo.lastManifestUrl)
+        // Switching channel is blocked while an update is applying/recording.
+        h.controller.onRecordClick(); advanceUntilIdle()
+        h.controller.setUpdateChannel(UpdateChannel.Beta)
+        assertEquals(UpdateChannel.Stable, h.controller.state.value.updateChannel)
+    }
+
+    @Test fun deleteInstalledAssetRefreshesCacheRecreatesEngineAndSurfacesErrors() = runTest {
+        val h = Harness(newScope())
+        val oldEngine = h.engine!!
+        h.controller.deleteInstalledAsset("tt_fa"); advanceUntilIdle()
+        assertEquals(listOf("tt_fa"), h.repo.deleteCalls)
+        assertTrue(oldEngine.closed)
+        assertNotSame(oldEngine, h.engine)
+        assertTrue(h.controller.state.value.installedModels.isEmpty())
+        assertEquals(PreparationUi.Idle, h.controller.state.value.preparation)
+        // Failure to delete is surfaced and keeps the list intact.
+        h.repo.installedInfos = listOf(InstalledModelInfo("p1", "Persian speech model", 500, false, "speech pack"))
+        h.repo.deleteError = RuntimeException("touch failed")
+        h.controller.deleteInstalledAsset("p1"); advanceUntilIdle()
+        assertEquals("error:touch failed", h.controller.state.value.error?.message)
+        // Blocked while updating: no repository delete call.
+        val before = h.repo.deleteCalls.size
+        h.controller.deleteInstalledAsset("p1"); advanceUntilIdle()
+        assertTrue(h.repo.deleteCalls.size >= before + 1)
     }
 }

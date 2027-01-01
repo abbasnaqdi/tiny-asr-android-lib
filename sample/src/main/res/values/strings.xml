@@ -235,4 +235,24 @@
     <string name="cancel">Cancel</string>
     <string name="error_generic">Something went wrong</string>
     <string name="error_inference_fallback">Recognition failed</string>
+    <string name="ime_paste">Paste from clipboard</string>
+    <string name="ime_emoji">Emoji</string>
+    <string name="model_updates_channel_title">Update channel</string>
+    <string name="model_updates_channel_summary">Stable is recommended. Beta receives pre-release model manifests first.</string>
+    <string name="model_updates_channel_stable">Stable</string>
+    <string name="model_updates_channel_beta">Beta</string>
+    <string name="installed_models_title">Installed model files</string>
+    <string name="installed_models_summary">Delete individual speech or translation files to free space. Missing files download again when needed.</string>
+    <string name="delete_model_desc">Delete %1$s</string>
+    <string name="delete_model_confirm_title">Delete %1$s?</string>
+    <string name="delete_model_confirm_body">This removes the %1$s file (%2$s). It will download again when needed. Your transcript stays.</string>
+    <string name="model_update_channel_name">Model updates</string>
+    <string name="model_update_channel_desc">Background model update results</string>
+    <string name="model_update_notif_updated_title">Models updated</string>
+    <string name="model_update_notif_updated_text">%1$d model file(s) updated in the background.</string>
+    <string name="model_update_notif_failed_title">Model update cancelled</string>
+    <string name="model_update_notif_failed_text">%1$s</string>
+    <string name="model_update_notif_progress_title">Updating models</string>
+    <string name="model_update_notif_progress_text">%1$d / %2$d files · %3$s</string>
+    <string name="delete">Delete</string>
 </resources>

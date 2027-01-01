@@ -48,6 +48,17 @@ packs when newer versions are published. Downloading/verification/storage still 
      deletes models + saved update manifest, resets descriptors to embedded catalogs and bumps a storage epoch, so
      an in-flight download/install (including `installFromUrl`) cannot resurrect cleared files. `delete` does the
      same epoch bump for deleted assets.
+   - **Background scheduling:** `ModelUpdateWorker` (WorkManager, unique periodic work every 24 h, constraints:
+     unmetered network + charging + battery not low, exponential backoff) runs the same check/apply transaction via
+     the pure `executeModelUpdate` runner and posts a notification (channel `tinyasr_model_updates`, progress +
+     updated/failed; requires POST_NOTIFICATIONS on Android 13+). The app schedules it when automatic updates are on
+     (cancels when off) and requests notification permission when enabling the switch.
+   - **Stable/Beta channels:** Settings → Model updates → Update channel (persisted `stable`/`beta`); stable uses
+     `catalog/model-update-manifest.json`, beta uses `catalog/model-update-manifest-beta.json` (both verified by
+     `build_update_manifest.py --check`; anti-rollback stays global/monotonic across channel switches).
+   - **Per-asset deletion:** Settings → Model storage lists installed speech/translation files with kind + size
+     and a confirm dialog to delete one asset (repository bumps generation, closes/recreates warm engines, refreshes
+     cache; transcript preserved). Missing files re-download on next use.
    - **Main/IME coordination:** `MainController` defers/guards updates while recording/transcribing/preparing,
      cancels jobs safely on Clear/dispose, recreates engines after updates, and retranslates existing results;
      long-lived keyboard repositories call `refreshModelMetadata()` and invalidate only the translator mid-session,

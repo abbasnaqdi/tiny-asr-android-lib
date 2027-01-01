@@ -36,13 +36,16 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.tinyasr.android.Language
 import com.tinyasr.android.RecognitionMode
 import com.tinyasr.sample.R
 import com.tinyasr.sample.domain.AppLanguage
+import com.tinyasr.sample.domain.InstalledModelInfo
 import com.tinyasr.sample.domain.ThemeMode
+import com.tinyasr.sample.domain.UpdateChannel
 import com.tinyasr.sample.domain.Transcript
 import com.tinyasr.sample.presentation.MainActions
 import com.tinyasr.sample.presentation.MainUiState
@@ -56,6 +59,7 @@ internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
     val cs = MaterialTheme.colorScheme
     var note by remember { mutableStateOf<SettingNote?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<InstalledModelInfo?>(null) }
     val settings = state.settings
     val updating = state.modelUpdate is ModelUpdateUi.Checking || state.modelUpdate is ModelUpdateUi.Updating
     val updatingApply = state.modelUpdate is ModelUpdateUi.Updating
@@ -260,6 +264,29 @@ internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
                 onInfo = { note = SettingNote(R.string.model_updates_auto_title, R.string.model_updates_info) },
                 switchEnabled = !updatingApply,
             )
+            Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp)) {
+                Text(
+                    stringResource(R.string.model_updates_channel_title),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = cs.onSurface,
+                )
+                Spacer(Modifier.height(6.dp))
+                NeoSegmented(
+                    options = listOf(
+                        stringResource(R.string.model_updates_channel_stable) to "update_channel_stable",
+                        stringResource(R.string.model_updates_channel_beta) to "update_channel_beta",
+                    ),
+                    selectedIndex = if (state.updateChannel == UpdateChannel.Beta) 1 else 0,
+                    onSelect = { index -> actions.onSetUpdateChannel(if (index == 1) UpdateChannel.Beta else UpdateChannel.Stable) },
+                    enabled = !updatingApply,
+                )
+                Text(
+                    stringResource(R.string.model_updates_channel_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
             Hairline()
             Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                 val updating = state.modelUpdate is ModelUpdateUi.Checking || state.modelUpdate is ModelUpdateUi.Updating
@@ -293,6 +320,47 @@ internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
                 modifier = Modifier.testTag("cache_info"),
             )
             val hasCache = state.cache.bytes > 0L || state.cache.installedAssets > 0 || state.cache.installedPacks > 0
+            if (state.installedModels.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(R.string.installed_models_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = cs.onSurface,
+                    modifier = Modifier.testTag("installed_models_title"),
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    stringResource(R.string.installed_models_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
+                Column(Modifier.fillMaxWidth().testTag("installed_models_list")) {
+                    for (asset in state.installedModels) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("installed_model_${asset.assetId}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(asset.displayName, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    asset.kind + " · " + Transcript.formatBytes(asset.bytes),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant,
+                                )
+                            }
+                            GhostIconButton(
+                                icon = AppIcons.close(cs.onSurfaceVariant),
+                                tint = cs.onSurfaceVariant,
+                                contentDescription = stringResource(R.string.delete_model_desc, asset.displayName),
+                                onClick = { pendingDelete = asset },
+                                tag = "delete_model_${asset.assetId}",
+                                enabled = !clearBusy,
+                            )
+                        }
+                    }
+                }
+            }
             val canClear = hasCache && !clearBusy
             GhostTextButton(
                 text = stringResource(R.string.clear_models),
@@ -377,6 +445,48 @@ internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
                         onClick = { confirmClear = false; actions.onClearModels() },
                         color = cs.error,
                         modifier = Modifier.testTag("clear_models_confirm"),
+                    )
+                }
+            }
+        }
+    }
+
+    pendingDelete?.let { asset ->
+        Dialog(onDismissRequest = { pendingDelete = null }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(cs.surface)
+                    .padding(22.dp)
+                    .testTag("delete_model_dialog"),
+            ) {
+                Text(
+                    stringResource(R.string.delete_model_confirm_title, asset.displayName),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = cs.onSurface,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    stringResource(R.string.delete_model_confirm_body, asset.displayName, Transcript.formatBytes(asset.bytes)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier.testTag("delete_model_dialog_text"),
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    GhostTextButton(
+                        text = stringResource(R.string.cancel),
+                        onClick = { pendingDelete = null },
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.testTag("delete_model_cancel"),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    GhostTextButton(
+                        text = stringResource(R.string.delete),
+                        onClick = { val id = asset.assetId; pendingDelete = null; actions.onDeleteInstalledAsset(id) },
+                        color = cs.error,
+                        modifier = Modifier.testTag("delete_model_confirm"),
                     )
                 }
             }
@@ -528,4 +638,5 @@ private fun StepperRow(
         }
         Text(summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, end = 8.dp))
     }
+
 }

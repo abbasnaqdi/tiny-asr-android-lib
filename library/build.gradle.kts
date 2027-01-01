@@ -129,7 +129,7 @@ afterEvaluate {
             create<MavenPublication>("release") {
                 groupId = (project.findProperty("GROUP") as String?) ?: "com.github.abbasnaqdi"
                 artifactId = "tinyasr-android"
-                version = (project.findProperty("VERSION_NAME") as String?) ?: "1.6.0"
+                version = (project.findProperty("VERSION_NAME") as String?) ?: "1.7.0"
                 from(components["release"])
                 pom {
                     name.set("tinyasr-android")

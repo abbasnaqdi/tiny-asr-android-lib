@@ -28,6 +28,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -219,7 +221,8 @@ internal fun NeoSegmented(
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (selected) cs.primaryContainer else Color.Transparent)
                     .clickable(enabled = enabled, role = Role.Tab) { onSelect(index) }
-                    .then(if (tag != null) Modifier.testTag(tag) else Modifier),
+                    .then(if (tag != null) Modifier.testTag(tag) else Modifier)
+                    .semantics { this.selected = selected }, 
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

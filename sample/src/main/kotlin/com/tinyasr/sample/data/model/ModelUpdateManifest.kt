@@ -12,8 +12,8 @@ internal const val UPDATE_MANIFEST_SCHEMA = 1
 internal const val UPDATE_MANIFEST_CATALOG_EPOCH = 1
 internal const val UPDATE_MANIFEST_MAX_BYTES = 2 * 1024 * 1024
 internal const val UPDATE_MANIFEST_MAX_ASSETS = 600
-const val DEFAULT_UPDATE_MANIFEST_URL =
-    "https://raw.githubusercontent.com/abbasnaqdi/tiny-asr-android-lib/main/catalog/model-update-manifest.json"
+const val DEFAULT_UPDATE_MANIFEST_URL = com.tinyasr.sample.domain.STABLE_UPDATE_MANIFEST_URL
+const val BETA_UPDATE_MANIFEST_URL = com.tinyasr.sample.domain.BETA_UPDATE_MANIFEST_URL
 
 internal class ManifestException(
     message: String,

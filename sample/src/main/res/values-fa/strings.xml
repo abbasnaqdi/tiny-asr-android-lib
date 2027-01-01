@@ -235,4 +235,24 @@
     <string name="cancel">لغو</string>
     <string name="error_generic">Something went wrong</string>
     <string name="error_inference_fallback">Recognition failed</string>
+    <string name="ime_paste">چسباندن از کلیپ‌بورد</string>
+    <string name="ime_emoji">ایموجی</string>
+    <string name="model_updates_channel_title">کانال به‌روزرسانی</string>
+    <string name="model_updates_channel_summary">پایدار پیشنهاد می‌شود. بتا مانیفست‌های پیش‌انتشار را زودتر دریافت می‌کند.</string>
+    <string name="model_updates_channel_stable">پایدار</string>
+    <string name="model_updates_channel_beta">بتا</string>
+    <string name="installed_models_title">فایل‌های مدل نصب‌شده</string>
+    <string name="installed_models_summary">برای آزادسازی فضا فایل‌های گفتار یا ترجمه را تک‌تک حذف کنید. فایل‌های حذف‌شده در صورت نیاز دوباره دانلود می‌شوند.</string>
+    <string name="delete_model_desc">حذف %1$s</string>
+    <string name="delete_model_confirm_title">%1$s حذف شود؟</string>
+    <string name="delete_model_confirm_body">این کار فایل %1$s (%2$s) را حذف می‌کند و در صورت نیاز دوباره دانلود می‌شود. متن شما باقی می‌ماند.</string>
+    <string name="model_update_channel_name">به‌روزرسانی مدل‌ها</string>
+    <string name="model_update_channel_desc">نتیجهٔ به‌روزرسانی مدل‌ها در پس‌زمینه</string>
+    <string name="model_update_notif_updated_title">مدل‌ها به‌روز شدند</string>
+    <string name="model_update_notif_updated_text">%1$d فایل مدل در پس‌زمینه به‌روز شد.</string>
+    <string name="model_update_notif_failed_title">به‌روزرسانی مدل ناموفق بود</string>
+    <string name="model_update_notif_failed_text">%1$s</string>
+    <string name="model_update_notif_progress_title">در حال به‌روزرسانی مدل‌ها</string>
+    <string name="model_update_notif_progress_text">%1$d / %2$d فایل · %3$s</string>
+    <string name="delete">حذف</string>
 </resources>

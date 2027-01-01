@@ -19,6 +19,9 @@ import com.tinyasr.sample.domain.ThemeMode
 import com.tinyasr.sample.presentation.MainUiState
 import com.tinyasr.sample.presentation.PreparationUi
 import org.junit.Assert.*
+import androidx.work.NetworkType
+import androidx.work.WorkManager
+import com.tinyasr.sample.data.model.ModelUpdateScheduler
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -251,4 +254,32 @@ class MainViewModelInstrumentedTest {
         }
     }
 
+
+    @Test fun workManagerSchedulesUnmeteredChargingPeriodicModelUpdates() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        runCatching { WorkManager.getInstance(ctx).cancelUniqueWork(ModelUpdateScheduler.UNIQUE_WORK).result.get() }
+        try {
+            ModelUpdateScheduler.schedule(ctx)
+            val deadline = System.currentTimeMillis() + 5_000
+            var infos = emptyList<androidx.work.WorkInfo>()
+            while (System.currentTimeMillis() < deadline) {
+                infos = WorkManager.getInstance(ctx).getWorkInfosForUniqueWork(ModelUpdateScheduler.UNIQUE_WORK).get(2, java.util.concurrent.TimeUnit.SECONDS)
+                if (infos.isNotEmpty()) break
+                Thread.sleep(100)
+            }
+            assertEquals(1, infos.size)
+            val wi = infos[0]
+            assertEquals(NetworkType.UNMETERED, wi.constraints.requiredNetworkType)
+            assertTrue(wi.constraints.requiresCharging())
+            assertTrue(wi.constraints.requiresBatteryNotLow())
+            assertFalse(wi.state.isFinished)
+            // Re-scheduling with UPDATE policy keeps a single unique periodic work item.
+            ModelUpdateScheduler.schedule(ctx)
+            val again = WorkManager.getInstance(ctx).getWorkInfosForUniqueWork(ModelUpdateScheduler.UNIQUE_WORK).get(2, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals(1, again.size)
+        } finally {
+            ModelUpdateScheduler.cancel(ctx)
+            runCatching { WorkManager.getInstance(ctx).cancelUniqueWork(ModelUpdateScheduler.UNIQUE_WORK).result.get(2, java.util.concurrent.TimeUnit.SECONDS) }
+        }
+    }
 }

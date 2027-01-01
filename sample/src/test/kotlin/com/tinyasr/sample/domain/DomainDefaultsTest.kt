@@ -121,6 +121,8 @@ class DomainDefaultsTest {
         assertNull(p.keyboardLayout()); p.setKeyboardLayout("persian")
         assertTrue(p.autoModelUpdates()); p.setAutoModelUpdates(false)
         assertEquals("auto", p.recognitionLanguage()); p.setRecognitionLanguage("fa")
+        assertEquals("stable", p.updateChannel()); p.setUpdateChannel("beta")
+        assertTrue(p.userDictionary().isEmpty()); p.setUserDictionary(setOf("hello"))
     }
 
     @Test fun imeStringDefaultsAreNonBlankFallbacks() {
@@ -129,7 +131,7 @@ class DomainDefaultsTest {
         val values = listOf(
             s.translationSameLanguage(), s.close(), s.noLanguagesFound(), s.done(), s.zwnj(),
             s.actionSearch(), s.actionSend(), s.actionNext(), s.actionDone(), s.actionGo(),
-            s.actionPrevious(), s.switchKeyboard(), s.localizedName("fa-IR") ?: "none",
+            s.actionPrevious(), s.switchKeyboard(), s.paste(), s.emoji(), s.localizedName("fa-IR") ?: "none",
         )
         assertTrue(values.all { it.isNotBlank() })
         assertNull(s.localizedName("fa-IR"))

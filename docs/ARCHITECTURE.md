@@ -91,3 +91,24 @@ Example with the sample keyboard: tapping a letter calls `ImePanelActions.onKey(
   transcript; recognition language persists; translation card shows resolved auto target; transcription Share
   shares the transcript; transcript auto-scrolls; status-bar icons follow app dark theme; live AUTO download events
   are emitted before model resolution; options/plain errors are localized without raw engine messages.
+
+
+## v1.7.0 additions (2026-01-01)
+
+- **Keyboard:** `SuggestionEngine` (pure Kotlin, curated EN/FA vocabulary + bounded persistent user dictionary in
+  `AppPreferences.userDictionary`, prefix/empty suggestions, conservative typo map) drives a 40dp suggestion strip;
+  controller tracks the active word (`type/space/backspace`) and replaces it via `ImeInput.replaceBeforeCursor`
+  (selection-safe) for suggestion chips/auto-correct. Added Emoji page, clipboard paste via `ClipboardWriter.read()`
+  + options row, long-press alternate popups (`ImeKey` alternates with `Popup`), swipe-left word delete on backspace
+  (`ImeInput.deleteWord`), spacebar horizontal drag cursor movement (`ImeInput.moveCursor` sends DPAD key events),
+  and long-press toolbar language cycling.
+- **Updates/background:** `ModelUpdateScheduler` enqueues unique periodic `ModelUpdateWorker` (WorkManager 2.12,
+  unmetered + charging + battery-not-low, exponential backoff) calling pure `executeModelUpdate`; notifications via
+  `ModelUpdateNotifications` channel (POST_NOTIFICATIONS requested on enabling auto on Android 13+). Stable/Beta
+  channels map to `catalog/model-update-manifest.json` / `catalog/model-update-manifest-beta.json` (both checked by
+  `build_update_manifest.py --check`); repository manifest URL is switchable (`setUpdateManifestUrl`) with global
+  monotonic anti-rollback. Settings lists installed assets (`installedModelInfos`) with per-asset delete confirm
+  (`deleteInstalledAsset`); MainController closes/recreates engines and refreshes cache while preserving transcript.
+- **Quality:** `tools/release_gate.sh` + `.githooks/pre-push`, golden-image `ScreenshotRegressionTest` (assets under
+  `sample/src/androidTest/assets/goldens/`), new unit/instrumented coverage for installer bounds, installFromUrl
+  clear race, resolve/deepVerify branches, worker runner, scheduler constraints, and keyboard gestures.

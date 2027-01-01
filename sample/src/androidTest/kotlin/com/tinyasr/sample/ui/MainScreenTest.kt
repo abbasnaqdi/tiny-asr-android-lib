@@ -11,6 +11,8 @@ import com.tinyasr.android.LanguageInfo
 import com.tinyasr.android.RecognitionMode
 import com.tinyasr.android.loadTinyTranslateCatalog
 import com.tinyasr.sample.domain.DownloadPhase
+import com.tinyasr.sample.domain.InstalledModelInfo
+import com.tinyasr.sample.domain.UpdateChannel
 import com.tinyasr.sample.domain.ModelUpdateProgress
 import com.tinyasr.sample.presentation.CacheInfo
 import com.tinyasr.sample.domain.AppLanguage
@@ -587,4 +589,41 @@ class MainScreenTest {
         assertEquals(1, dismissed)
     }
 
+
+    @Test fun updateChannelSelectorAndPerAssetDeleteConfirmation() {
+        var selectedChannel: UpdateChannel? = null
+        val deleted = mutableListOf<String>()
+        val models = listOf(
+            InstalledModelInfo("p1", "Persian speech model", 32_000_000, false, "speech pack"),
+            InstalledModelInfo("tt_fa", "Persian translation language (fa.ttpack)", 12_000_000, true, "translation language"),
+        )
+        setState(
+            MainUiState(
+                settingsSheetOpen = true,
+                updateChannel = UpdateChannel.Stable,
+                cache = CacheInfo(2, 44_000_000, 2),
+                installedModels = models,
+            ),
+            MainActions(
+                onSetUpdateChannel = { selectedChannel = it },
+                onDeleteInstalledAsset = { deleted.add(it) },
+            ),
+        )
+        rule.onNodeWithTag("update_channel_stable").performScrollTo().assertIsSelected()
+        rule.onNodeWithTag("update_channel_beta").performScrollTo().performClick()
+        assertEquals(UpdateChannel.Beta, selectedChannel)
+        rule.onNodeWithTag("installed_models_title").performScrollTo().assertExists()
+        rule.onNodeWithTag("installed_model_p1").assertExists()
+        rule.onNodeWithTag("installed_model_tt_fa").assertExists()
+        rule.onNodeWithTag("delete_model_p1").performScrollTo().performClick()
+        rule.onNodeWithTag("delete_model_dialog").assertExists()
+        rule.onNodeWithTag("delete_model_dialog_text").assertTextContains("Persian speech model", substring = true)
+        rule.onNodeWithTag("delete_model_cancel").performClick()
+        rule.onNodeWithTag("delete_model_dialog").assertDoesNotExist()
+        assertTrue(deleted.isEmpty())
+        rule.onNodeWithTag("delete_model_tt_fa").performScrollTo().performClick()
+        rule.onNodeWithTag("delete_model_confirm").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("tt_fa"), deleted)
+    }
 }

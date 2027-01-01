@@ -36,9 +36,10 @@ class DefaultModelRepository(
     private val spaceProvider: (File) -> Long,
     private val ioDispatcher: CoroutineDispatcher,
     override val translateCatalog: TinyTranslateCatalog? = null,
-    private val manifestUrl: String? = null,
+    manifestUrl: String? = null,
     private val manifestFetcher: ManifestFetcher? = null,
 ) : ModelRepository {
+    @Volatile private var manifestUrl: String? = manifestUrl
     private val store = ModelStore(
         modelDirectory, catalog,
         translateCatalog?.assets ?: emptyMap(),
@@ -60,9 +61,49 @@ class DefaultModelRepository(
     }
 
     override val updatesConfigured: Boolean get() = manifestUrl != null && manifestFetcher != null
+    override fun setUpdateManifestUrl(url: String?) {
+        if (url != null) validateBaseUrl(url)
+        manifestUrl = url
+    }
     override fun modelGeneration(): Long = store.generation()
 
     override fun installedAssetCount(): Int = store.allAssetIds().count { store.hasInstalledContent(it) }
+
+    override fun installedModelInfos(): List<InstalledModelInfo> = store.withDirectoryLock {
+        val out = ArrayList<InstalledModelInfo>()
+        for (id in store.allAssetIds()) {
+            val receipt = store.installedReceipt(id) ?: continue
+            val translation = store.isTranslationAsset(id)
+            val bytes = if (receipt.file.isFile) receipt.file.length() else 0L
+            val (name, kind) = displayNameFor(id, receipt.asset.file)
+            out += InstalledModelInfo(id, name, bytes, translation, kind)
+        }
+        out.sortedWith(compareBy<InstalledModelInfo> { it.translation }.thenBy { it.displayName.lowercase() })
+    }
+
+    private fun displayNameFor(id: String, fileName: String): Pair<String, String> = when {
+        id == "vad" -> "Voice activity detection (VAD)" to "speech component"
+        id == "tinylid" -> "Language detection (TinyLID)" to "speech component"
+        id == "tinypar" -> "Paragraph formatting (tinypar)" to "speech component"
+        catalog.packsById.containsKey(id) -> {
+            val pack = catalog.packsById.getValue(id)
+            val names = pack.languages.mapNotNull { code -> catalog.findLanguage(code)?.displayName ?: code }.distinct()
+            (names.joinToString(", ").ifBlank { id } + " speech model") to "speech pack"
+        }
+        id == "core" -> "Translation core" to "translation core"
+        id.startsWith("tt_") -> {
+            val raw = id.removePrefix("tt_")
+            val suffix = when {
+                raw.endsWith("_in") -> "encoder"
+                raw.endsWith("_out") -> "decoder"
+                else -> "language"
+            }
+            val base = raw.removeSuffix("_in").removeSuffix("_out")
+            val lang = translateCatalog?.language(base)?.displayName ?: base
+            "$lang translation $suffix ($fileName)" to "translation $suffix"
+        }
+        else -> id to "asset"
+    }
 
     override fun refreshModelMetadata() = store.withDirectoryLock {
         store.resetOverrides()

@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
@@ -117,6 +118,7 @@ private fun MainApp(vm: MainViewModel) {
     val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) vm.onRecordClick() else vm.reportPermissionDenied()
     }
+    val notificationPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val onRecordClick: () -> Unit = {
         if (state.recording) {
             vm.onRecordClick()
@@ -136,6 +138,13 @@ private fun MainApp(vm: MainViewModel) {
         onAppLanguage = { lang: AppLanguage -> vm.setAppLanguage(lang) },
         onEnableKeyboard = { enableKeyboardSettings(context) },
         onPickKeyboard = { pickKeyboard(context) },
+        onToggleAutoModelUpdates = { enabled ->
+            vm.setAutoModelUpdates(enabled)
+            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                try { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) } catch (_: Throwable) { }
+            }
+        },
     )
     TinyAsrTheme(darkTheme = darkTheme) {
         MainScreen(state, actions)

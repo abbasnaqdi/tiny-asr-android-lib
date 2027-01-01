@@ -666,6 +666,22 @@ class ModelUpdateRepositoryTest {
         assertFalse(File(dir, ".tmp/update-batch.journal").exists())
         assertTrue(File(dir, ".tmp").listFiles()?.none { it.name.endsWith(".backup") } != false)
     }
+
+    @Test fun installedModelInfosLabelsSpeechAndTranslationAssets() = runBlocking {
+        val r = repo()
+        r.ensurePack("p1")
+        val files = r.translateFiles(Language.of("xx"), Language.of("yy"))
+        assertNotNull(files)
+        val infos = r.installedModelInfos()
+        val ids = infos.map { it.assetId }.toSet()
+        assertTrue(ids.containsAll(setOf("p1", "core", "tt_xx", "tt_xx_in", "tt_yy", "tt_yy_out")))
+        assertTrue(infos.first { it.assetId == "p1" }.displayName.contains("speech model"))
+        assertTrue(infos.first { it.assetId == "core" }.displayName.contains("Translation core"))
+        val enc = infos.first { it.assetId == "tt_xx_in" }
+        assertTrue(enc.translation && enc.kind.contains("encoder") && enc.bytes > 0)
+        val lang = infos.first { it.assetId == "tt_xx" }
+        assertTrue(lang.translation && lang.displayName.contains("Test X"))
+    }
 }
 
 private data class Blob(val raw: ByteArray, val gz: ByteArray) {

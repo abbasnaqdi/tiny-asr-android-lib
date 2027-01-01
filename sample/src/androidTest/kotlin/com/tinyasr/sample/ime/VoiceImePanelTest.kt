@@ -549,4 +549,82 @@ class VoiceImePanelTest {
         assertEquals(1, backs)
         rule.onNodeWithText("Q").assertExists()
     }
+
+    @Test fun suggestionsEmojiClipboardLongPressLanguageAndAlternates() {
+        var suggestions = mutableListOf<String>()
+        var pastes = 0
+        var cycles = 0
+        val keys = mutableListOf<String>()
+        val state = VoiceImeState(
+            status = "Ready", language = Language.ENGLISH, typingLayout = ImeTypingLayout.English,
+            numberRow = false, suggestions = listOf("hello", "help", "here"),
+        )
+        val actions = ImePanelActions(
+            onKey = { keys.add(it) },
+            onSuggestion = { suggestions.add(it) },
+            onPaste = { pastes++ },
+            onCycleLanguage = { cycles++ },
+        )
+        rule.setContent { TinyAsrTheme { VoiceImePanel(state, languages, strings(), actions) } }
+        rule.waitForIdle()
+        // Suggestion strip chips.
+        rule.onNodeWithTag("ime_suggestion_bar").assertExists()
+        rule.onNodeWithTag("ime_suggestion_0").assertTextEquals("hello").performClick()
+        rule.onNodeWithTag("ime_suggestion_2").performClick()
+        assertEquals(listOf("hello", "here"), suggestions)
+        // Long-press on the language button cycles language instead of opening the picker.
+        rule.onNodeWithTag("ime_language_button").performTouchInput { longClick() }
+        rule.waitForIdle()
+        assertEquals(1, cycles)
+        rule.onNodeWithTag("ime_language_picker").assertDoesNotExist()
+        // Options includes clipboard paste.
+        rule.onNodeWithTag("ime_options_button").performClick()
+        rule.onNodeWithTag("ime_options_paste").performClick()
+        assertEquals(1, pastes)
+        rule.onNodeWithTag("ime_options_close").performClick()
+        // Emoji page via symbols.
+        rule.onNodeWithTag("ime_page_toggle").performClick()
+        rule.onNodeWithTag("ime_page_toggle").performClick()
+        rule.onNodeWithTag("ime_emoji_button").performClick()
+        rule.onNodeWithTag("ime_emoji_😀").assertExists().performClick()
+        assertTrue(keys.contains("😀"))
+        rule.onNodeWithTag("ime_letters_key").performClick()
+        rule.onNodeWithText("q").assertExists()
+        // Long-press alternate popup on a letter key.
+        rule.onNodeWithText("q").performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_alternates_popup").assertExists()
+        rule.onNodeWithTag("ime_alt_1").performClick()
+        assertTrue(keys.contains("1"))
+    }
+
+    @Test fun swipeBackspaceDeletesWordAndSpacebarDragMovesCursor() {
+        var deleteWords = 0
+        var backs = 0
+        var spaces = 0
+        var moves = mutableListOf<Int>()
+        val state = VoiceImeState(
+            status = "Ready", language = Language.ENGLISH, typingLayout = ImeTypingLayout.English,
+            numberRow = false, suggestions = emptyList(),
+        )
+        val actions = ImePanelActions(
+            onBackspace = { backs++ },
+            onDeleteWord = { deleteWords++ },
+            onSpace = { spaces++ },
+            onMoveCursor = { moves.add(it) },
+        )
+        rule.setContent { TinyAsrTheme { VoiceImePanel(state, languages, strings(), actions) } }
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_backspace_key").performTouchInput { swipeLeft() }
+        rule.waitForIdle()
+        assertEquals(1, deleteWords)
+        rule.onNodeWithTag("ime_space_key").performTouchInput { swipeRight() }
+        rule.waitForIdle()
+        assertTrue("spacebar drag should move cursor: $moves", moves.isNotEmpty())
+        assertEquals("spacebar drag must not insert a space", 0, spaces)
+        // Plain tap still inserts a space (semantics/pointer gesture tap).
+        rule.onNodeWithTag("ime_space_key").performClick()
+        rule.waitForIdle()
+        assertEquals(1, spaces)
+    }
 }

@@ -74,6 +74,7 @@ class ImeInstrumentedTest {
                 ime.statusDownloading("core", 1, 2), ime.statusDownloading("tt_fa", 1, 2), ime.statusDownloading("tt_en_in", 1, 2),
                 ime.close(), ime.noLanguagesFound(), ime.done(), ime.zwnj(), ime.actionSearch(), ime.actionSend(),
                 ime.actionNext(), ime.actionDone(), ime.actionGo(), ime.actionPrevious(), ime.switchKeyboard(),
+                ime.paste(), ime.emoji(),
             )) assertTrue(f.isNotBlank())
             for (e in errors) assertTrue(ime.error(e).isNotBlank())
         }
@@ -249,6 +250,8 @@ class ImeInstrumentedTest {
         prefs.setKeyboardNumberRow(false)
         prefs.setKeyboardLayout("persian")
         prefs.setAutoModelUpdates(false)
+        prefs.setUpdateChannel("beta")
+        prefs.setUserDictionary(setOf("hello", "سلام"))
         prefs.setTranslationEnabled(true)
         prefs.setTranslationTarget("fa")
         val reread = AppPrefs(context)
@@ -259,6 +262,8 @@ class ImeInstrumentedTest {
         assertFalse(reread.keyboardNumberRow())
         assertEquals("persian", reread.keyboardLayout())
         assertFalse(reread.autoModelUpdates())
+        assertEquals("beta", reread.updateChannel())
+        assertEquals(setOf("hello", "سلام"), reread.userDictionary())
         assertTrue(reread.translationEnabled())
         assertEquals("fa", reread.translationTarget())
         reread.setKeyboardTranslateTarget(null)

@@ -319,3 +319,32 @@ jni 0.22.5, API 34 x86_64 emulator (`sdk_gphone64_x86_64`, Android 14).
   emulator, live auto model-update check showed “All installed models are up to date.” against the published
   HTTPS manifest, TinyASR IME bound/enabled and keyboard shown, no FATAL exceptions. JitPack still 401; ARM ABIs
   compile/ELF-verified only (no ARM device here).
+
+
+## v1.7.0 — Gboard suggestions/gestures, WorkManager updates/channels/per-model deletion, quality gate (2027-01-01)
+
+- **Keyboard (section 1):** suggestion strip + `SuggestionEngine` with user dictionary persistence and EN/FA
+  auto-correct; emoji page (48 emoji); clipboard paste from options; long-press alternate-character popup; swipe
+  Backspace word delete; spacebar horizontal drag cursor movement; long-press language cycling. Tested via
+  `SuggestionEngineTest` (2), controller suggestion/autocorrect/paste/deleteWord/moveCursor/cycle tests, and
+  `VoiceImePanelTest` (chips, emoji, options paste, long-press language, alternate popup, swipe-backspace,
+  spacebar drag).
+- **Updates (section 3):** WorkManager 2.12 periodic background updates (unmetered + charging + battery-not-low,
+  backoff, unique work) with notifications + POST_NOTIFICATIONS request; Stable/Beta channels with checked beta
+  manifest (`catalog/model-update-manifest-beta.json`); per-asset installed-model list + delete confirmation
+  preserving transcript and recreating warm engines. Tested via `ModelUpdateWorkerTest` (4), `MainControllerTest`
+  (channel persistence/URL switch, delete asset/error/cache), `MainScreenTest` (channel selector, per-asset delete
+  dialog), `MainViewModelInstrumentedTest` (WorkManager constraints/unique periodic), repository installFromUrl/
+  clear-race/resolve tests and `ModelInstallerSafetyTest`.
+- **Quality (section 5):** `tools/release_gate.sh --quick|--full` + `.githooks/pre-push`; golden screenshot
+  regression tests (3 baselines in `sample/src/androidTest/assets/goldens/`); expanded critical-path tests.
+  Deferred/documented: Macrobenchmark baseline profile, Rust handle-table registry (long-term), word-prediction
+  neural/autocorrect engine (lightweight dictionary used instead), delta model updates.
+- **Verification:** final tests — library 68 JVM / 11 instrumented, sample 116 JVM / 67 instrumented, Rust 21; all
+  green. Coverage — library **89.23% line / 67.91% branch / 87.28% method / 80.56% instruction**; sample **93.41%
+  line / 70.59% branch / 85.17% method / 90.54% instruction**; Rust **91.10% line / 90.16% function / 86.46%
+  region**; gate OK with updated sample floors; 100% target not met (gaps documented). Release **1.7.0** (versionCode
+  8) staged in `releases/` with APK/AAR/JAR/SHA256SUMS; AAR verification OK; release APK verified on API 34
+  emulator (versionName 1.7.0, IME bound/shown, installed-model list/update controls render, no FATAL; live HTTPS
+  model-update check verified on 1.6 release with the same manifest URL); raw URLs verified HTTP 200 after push,
+  1.6 files removed/404. JitPack still 401; ARM ABIs compile/ELF-verified only.

@@ -389,4 +389,70 @@ class DefaultModelRepositoryTest {
         assertEquals("p1", files!!.packId)
     }
 
+    @Test fun installFromUrlVerifiesProgressCleansTempsAndRejectsInsecureUrl() = runTest {
+        startServer()
+        val m = manager()
+        val events = mutableListOf<DownloadProgress>()
+        val installed = m.installFromUrl("p1", "http://127.0.0.1:${server.address.port}/p1.tzf.gz") { events.add(it) }
+        assertEquals("p1", installed.assetId)
+        assertArrayEquals(raw, File(installed.path).readBytes())
+        assertTrue(events.any { it.phase == DownloadPhase.DONE })
+        assertTrue((File(dir, ".tmp").listFiles() ?: emptyArray()).none { it.name.endsWith(".part") || it.name.endsWith(".part.sha256") })
+        assertTrue(m.modelGeneration() > 0)
+        // Already installed asset short-circuits before touching the network.
+        val before = requests.get()
+        val again = m.installFromUrl("p1", "http://127.0.0.1:${server.address.port}/p1.tzf.gz")
+        assertEquals(installed.path, again.path)
+        assertEquals(before, requests.get())
+        try { m.installFromUrl("vad", "http://insecure.example/vad.gz"); fail("insecure URL accepted") }
+        catch (e: Exception) { assertTrue(e is IllegalArgumentException || e is ModelRepositoryException) }
+        try { m.installFromUrl("vad", "ftp://127.0.0.1/file"); fail("ftp URL accepted") } catch (_: Exception) { }
+    }
+
+    @Test fun clearDuringInstallFromUrlDoesNotResurrectOrLeavePartial() = runTest {
+        startServer(delayPerChunkMs = 15)
+        val m = manager()
+        val job = async(Dispatchers.IO) {
+            try { m.installFromUrl("p1", "http://127.0.0.1:${server.address.port}/p1.tzf.gz"); "ok" }
+            catch (e: Throwable) { e::class.java.simpleName + ":" + (e.message ?: "") }
+        }
+        val deadline = System.currentTimeMillis() + 3_000
+        while (requests.get() == 0 && System.currentTimeMillis() < deadline) delay(5)
+        m.clearAll()
+        val outcome = job.await()
+        assertNotEquals("ok", outcome)
+        assertFalse(File(dir, "p1.tzf").exists())
+        assertFalse(File(dir, "p1.tzf.meta").exists())
+    }
+
+    @Test fun resolveBranchesDeepVerifyAndInstalledModelInfos() = runTest {
+        val m = manager(network = false)
+        val auto = m.resolve(Language.AUTO)
+        assertTrue(auto is ModelResolution.Auto)
+        assertFalse((auto as ModelResolution.Auto).lidInstalled)
+        val explicit = m.resolve(Language.of("xx"), "p1")
+        assertTrue(explicit is ModelResolution.NeedsDownload)
+        assertFalse(m.deepVerify("does-not-exist"))
+        assertTrue(m.installedModelInfos().isEmpty())
+    }
+
+    @Test fun installedModelInfosListsInstalledSpeechPackWithSize() = runTest {
+        startServer()
+        val m = manager()
+        m.ensurePack("p1")
+        val infos = m.installedModelInfos()
+        assertEquals(1, infos.size)
+        val info = infos.single()
+        assertEquals("p1", info.assetId)
+        assertFalse(info.translation)
+        assertEquals(raw.size.toLong(), info.bytes)
+        assertTrue(info.displayName.contains("speech model"))
+        // Deleting a single asset bumps generation and removes it from cache/infos.
+        val genBefore = m.modelGeneration()
+        assertTrue(m.delete("p1"))
+        assertTrue(m.modelGeneration() > genBefore)
+        assertTrue(m.installedModelInfos().isEmpty())
+        assertFalse(m.delete("unknown"))
+    }
+
 }

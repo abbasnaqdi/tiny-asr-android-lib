@@ -33,11 +33,11 @@ python3 tools/coverage_summary.py --gate --modules library,sample,rust
 tools/rust-coverage.sh
 
 # Release AARs / dist variants (universal, per-ABI, bundled fa/en/auto) + sizes doc
-./build.sh --version 1.6.0
+./build.sh --version 1.7.0
 
 # Sample release APK (debug-key signed, directly installable) and stage releases/ files
 ./gradlew :sample:assembleRelease
-tools/stage_release_assets.sh 1.6.0
+tools/stage_release_assets.sh 1.7.0
 (cd releases && sha256sum -c SHA256SUMS)
 ```
 
@@ -65,4 +65,11 @@ adb shell ime list -s
 
 ## Release without GitHub Actions
 
-`.github/workflows/` was removed (account billing lock; no Actions/payment used). Release files are committed under `releases/` for direct download; a GitHub Release object can be created manually in the web UI or with `GH_TOKEN=... tools/publish_github_release.sh 1.6.0 v1.6.0` (free fine-grained PAT, Contents: Read and write). See `docs/PUBLISHING.md`.
+`.github/workflows/` was removed (account billing lock; no Actions/payment used). Release files are committed under `releases/` for direct download; a GitHub Release object can be created manually in the web UI or with `GH_TOKEN=... tools/publish_github_release.sh 1.7.0 v1.7.0` (free fine-grained PAT, Contents: Read and write). See `docs/PUBLISHING.md`.
+
+
+## Local verification gate
+
+`tools/release_gate.sh --quick` runs manifest/catalog checks, Rust + Kotlin unit tests and release checksums.
+`tools/release_gate.sh --full` adds connected tests (both modules), merged JaCoCo + Rust coverage gate, and
+native/AAR verification. Enable the optional pre-push hook with `git config core.hooksPath .githooks`.

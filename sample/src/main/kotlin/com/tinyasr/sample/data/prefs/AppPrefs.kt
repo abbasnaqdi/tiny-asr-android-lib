@@ -99,9 +99,22 @@ class AppPrefs(context: Context) : AppPreferences {
         prefs.edit().putBoolean(KEY_AUTO_MODEL_UPDATES, enabled).apply()
     }
 
+    override fun updateChannel(): String = prefs.getString(KEY_UPDATE_CHANNEL, "stable") ?: "stable"
+
+    override fun setUpdateChannel(channel: String) {
+        prefs.edit().putString(KEY_UPDATE_CHANNEL, channel).apply()
+    }
+
     override fun keyboardLayout(): String? = prefs.getString(KEY_KB_LAYOUT, null)
     override fun setKeyboardLayout(layout: String) {
         prefs.edit().putString(KEY_KB_LAYOUT, layout).apply()
+    }
+
+    override fun userDictionary(): Set<String> =
+        prefs.getStringSet(KEY_KB_USER_DICT, emptySet())?.toSet() ?: emptySet()
+
+    override fun setUserDictionary(words: Set<String>) {
+        prefs.edit().putStringSet(KEY_KB_USER_DICT, words.toSet()).apply()
     }
 
     companion object {
@@ -121,7 +134,9 @@ class AppPrefs(context: Context) : AppPreferences {
         private const val KEY_KB_TRANSLATE_TARGET = "keyboard_translate_target"
         private const val KEY_KB_NUMBER_ROW = "keyboard_number_row"
         private const val KEY_KB_LAYOUT = "keyboard_typing_layout"
+        private const val KEY_KB_USER_DICT = "keyboard_user_dictionary"
         private const val KEY_AUTO_MODEL_UPDATES = "auto_model_updates"
+        private const val KEY_UPDATE_CHANNEL = "update_channel"
 
         fun clear(context: Context) {
             context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().clear().apply()

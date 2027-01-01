@@ -20,6 +20,15 @@ data class InstalledModel(
 
 enum class DownloadPhase { CONNECTING, DOWNLOADING, VERIFYING, INSTALLING, DONE }
 
+/** User-visible installed model asset entry for per-asset management. */
+data class InstalledModelInfo(
+    val assetId: String,
+    val displayName: String,
+    val bytes: Long,
+    val translation: Boolean,
+    val kind: String = "asset",
+)
+
 data class DownloadProgress(
     val assetId: String,
     val bytesDownloaded: Long,
@@ -106,6 +115,10 @@ interface ModelRepository {
     fun delete(assetId: String): Boolean
     fun deletePack(packId: String): Boolean
     fun clearAll(): Boolean
+    /** Installed assets with localized-ish display labels and sizes for per-model management UI. */
+    fun installedModelInfos(): List<InstalledModelInfo> = emptyList()
+    /** Updates the manifest URL when the user switches update channel (no-op if unconfigured). */
+    fun setUpdateManifestUrl(url: String?) {}
 
     /** Optional app-owned TinyTranslate catalog; null when translation isn't configured. */
     val translateCatalog: TinyTranslateCatalog? get() = null

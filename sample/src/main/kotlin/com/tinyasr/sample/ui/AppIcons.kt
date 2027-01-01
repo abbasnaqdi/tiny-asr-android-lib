@@ -206,6 +206,19 @@ internal object AppIcons {
         }
     }
 
+    fun emoji(color: Color): ImageVector = strokeIcon("Emoji") {
+        line(color) {
+            moveTo(12f, 3.5f)
+            curveTo(7.3f, 3.5f, 3.5f, 7.3f, 3.5f, 12f)
+            curveTo(3.5f, 16.7f, 7.3f, 20.5f, 12f, 20.5f)
+            curveTo(16.7f, 20.5f, 20.5f, 16.7f, 20.5f, 12f)
+            curveTo(20.5f, 7.3f, 16.7f, 3.5f, 12f, 3.5f); close()
+            moveTo(9f, 9.5f); lineTo(9.01f, 9.5f)
+            moveTo(15f, 9.5f); lineTo(15.01f, 9.5f)
+            moveTo(8.5f, 14f); curveTo(9.8f, 15.8f, 14.2f, 15.8f, 15.5f, 14f)
+        }
+    }
+
     fun shift(color: Color): ImageVector = strokeIcon("Shift") {
         line(color) {
             moveTo(12f, 4f); lineTo(4.5f, 12.5f); lineTo(9f, 12.5f); lineTo(9f, 19f)

@@ -16,8 +16,10 @@ import com.tinyasr.android.TinyAsr
 import com.tinyasr.android.TinyTranslate
 import com.tinyasr.android.create
 import com.tinyasr.sample.data.AndroidClipboard
+import com.tinyasr.sample.data.model.BETA_UPDATE_MANIFEST_URL
 import com.tinyasr.sample.data.model.DEFAULT_UPDATE_MANIFEST_URL
 import com.tinyasr.sample.data.model.HttpManifestFetcher
+import com.tinyasr.sample.data.model.ModelUpdateScheduler
 import com.tinyasr.sample.data.model.ManifestFetcher
 import com.tinyasr.sample.data.model.ModelRepositoryFactory
 import com.tinyasr.sample.data.model.RepositoryModelSource
@@ -26,6 +28,7 @@ import com.tinyasr.sample.domain.AppLanguage
 import com.tinyasr.sample.domain.AudioSource
 import com.tinyasr.sample.domain.ClipboardWriter
 import com.tinyasr.sample.domain.ThemeMode
+import com.tinyasr.sample.domain.UpdateChannel
 import com.tinyasr.sample.domain.TinyAsrEngineAdapter
 import com.tinyasr.sample.domain.TinyTranslateEngineAdapter
 import com.tinyasr.sample.presentation.MainActions
@@ -40,10 +43,11 @@ class MainViewModelFactory(
     private val updateManifestUrl: String? = DEFAULT_UPDATE_MANIFEST_URL,
     private val manifestFetcher: ManifestFetcher? = HttpManifestFetcher(),
     private val allowAutoUpdate: (() -> Boolean)? = null,
+    private val betaUpdateManifestUrl: String? = BETA_UPDATE_MANIFEST_URL,
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T =
-        MainViewModel(app, modelDirectory, updateManifestUrl, manifestFetcher, allowAutoUpdate) as T
+        MainViewModel(app, modelDirectory, updateManifestUrl, manifestFetcher, allowAutoUpdate, betaUpdateManifestUrl) as T
 }
 
 /**
@@ -56,10 +60,20 @@ class MainViewModel(
     updateManifestUrl: String? = DEFAULT_UPDATE_MANIFEST_URL,
     manifestFetcher: ManifestFetcher? = HttpManifestFetcher(),
     allowAutoUpdate: (() -> Boolean)? = null,
+    betaUpdateManifestUrl: String? = BETA_UPDATE_MANIFEST_URL,
 ) : AndroidViewModel(application) {
     private val app = application.applicationContext
     private val prefs = AppPrefs(app)
-    private val repository = ModelRepositoryFactory.create(app, modelDirectory, updateManifestUrl, manifestFetcher)
+    private val savedChannel = UpdateChannel.fromCode(prefs.updateChannel())
+    private val initialManifestUrl: String? = when {
+        updateManifestUrl == null -> null
+        savedChannel == UpdateChannel.Beta -> betaUpdateManifestUrl
+        else -> updateManifestUrl
+    }
+    private val productionUpdateConfig: Boolean =
+        manifestFetcher is HttpManifestFetcher &&
+            (updateManifestUrl == DEFAULT_UPDATE_MANIFEST_URL || updateManifestUrl == BETA_UPDATE_MANIFEST_URL)
+    private val repository = ModelRepositoryFactory.create(app, modelDirectory, initialManifestUrl, manifestFetcher)
     private val controller = MainController(
         repository = repository,
         modelSource = RepositoryModelSource(repository),
@@ -71,7 +85,20 @@ class MainViewModel(
         translateModelSource = RepositoryModelSource(repository),
         translatorFactory = { config -> TinyTranslateEngineAdapter(TinyTranslate.create(app, config)) },
         allowAutoModelUpdate = allowAutoUpdate ?: { isUnmeteredNetwork(app) },
+        manifestUrlFor = { channel ->
+            when {
+                updateManifestUrl == null -> null
+                channel == UpdateChannel.Beta -> betaUpdateManifestUrl
+                else -> updateManifestUrl
+            }
+        },
     )
+
+    init {
+        if (productionUpdateConfig && prefs.autoModelUpdates()) {
+            try { ModelUpdateScheduler.schedule(app) } catch (_: Throwable) { }
+        }
+    }
 
     val state: StateFlow<MainUiState> = controller.state
 
@@ -103,7 +130,22 @@ class MainViewModel(
     fun copyTranslation() = controller.copyTranslation()
     fun setKeyboardNumberRow(value: Boolean) = controller.setKeyboardNumberRow(value)
     fun checkForModelUpdates() = controller.checkForModelUpdates()
-    fun setAutoModelUpdates(value: Boolean) = controller.setAutoModelUpdates(value)
+    fun setAutoModelUpdates(value: Boolean) {
+        controller.setAutoModelUpdates(value)
+        if (!productionUpdateConfig) return
+        try {
+            if (value && prefs.autoModelUpdates()) ModelUpdateScheduler.schedule(app) else ModelUpdateScheduler.cancel(app)
+        } catch (_: Throwable) { }
+    }
+
+    fun setUpdateChannel(channel: UpdateChannel) {
+        controller.setUpdateChannel(channel)
+        if (productionUpdateConfig && prefs.autoModelUpdates()) {
+            try { ModelUpdateScheduler.schedule(app) } catch (_: Throwable) { }
+        }
+    }
+
+    fun deleteInstalledAsset(assetId: String) = controller.deleteInstalledAsset(assetId)
     fun clearModels() = controller.clearModels()
     fun dismissModelUpdateBanner() = controller.dismissModelUpdateBanner()
 
@@ -124,7 +166,7 @@ class MainViewModel(
 }
 
 /** Builds the action record passed to the main screen. */
-fun buildActions(vm: MainViewModel, context: android.content.Context, onToggleTheme: (Boolean) -> Unit, onOpenFile: () -> Unit, onRecord: () -> Unit, onShare: () -> Unit, onAppLanguage: (AppLanguage) -> Unit, onEnableKeyboard: () -> Unit, onPickKeyboard: () -> Unit): MainActions {
+fun buildActions(vm: MainViewModel, context: android.content.Context, onToggleTheme: (Boolean) -> Unit, onOpenFile: () -> Unit, onRecord: () -> Unit, onShare: () -> Unit, onAppLanguage: (AppLanguage) -> Unit, onEnableKeyboard: () -> Unit, onPickKeyboard: () -> Unit, onToggleAutoModelUpdates: ((Boolean) -> Unit)? = null): MainActions {
     val activity = context as? android.app.Activity
     return MainActions(
         onLanguageClick = vm::openLanguageSheet,
@@ -158,8 +200,10 @@ fun buildActions(vm: MainViewModel, context: android.content.Context, onToggleTh
         onCopyTranslation = vm::copyTranslation,
         onToggleKeyboardNumberRow = vm::setKeyboardNumberRow,
         onCheckModelUpdates = vm::checkForModelUpdates,
-        onToggleAutoModelUpdates = vm::setAutoModelUpdates,
+        onToggleAutoModelUpdates = onToggleAutoModelUpdates ?: vm::setAutoModelUpdates,
         onDismissModelUpdateBanner = vm::dismissModelUpdateBanner,
+        onSetUpdateChannel = vm::setUpdateChannel,
+        onDeleteInstalledAsset = vm::deleteInstalledAsset,
     )
 }
 

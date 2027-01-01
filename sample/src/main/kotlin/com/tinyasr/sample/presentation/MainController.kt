@@ -17,6 +17,8 @@ import com.tinyasr.android.TranslateModelSource
 import com.tinyasr.android.TranslateOptions
 import com.tinyasr.android.Threading
 import com.tinyasr.sample.domain.AppLanguage
+import com.tinyasr.sample.domain.UpdateChannel
+import com.tinyasr.sample.domain.manifestUrlForChannel
 import com.tinyasr.sample.domain.AppPreferences
 import com.tinyasr.sample.domain.AsrEngine
 import com.tinyasr.sample.domain.AudioSource
@@ -59,6 +61,7 @@ class MainController(
     private val translateModelSource: TranslateModelSource? = null,
     private val translatorFactory: (TranslateConfig) -> TranslatorEngine = { error("Translation engine not configured") },
     private val allowAutoModelUpdate: () -> Boolean = { true },
+    private val manifestUrlFor: (UpdateChannel) -> String? = { manifestUrlForChannel(it) },
 ) {
     val catalog: TinyAsrCatalog get() = repository.catalog
 
@@ -88,6 +91,7 @@ class MainController(
             translationLanguages = translateCatalog?.languages ?: emptyList(),
             keyboardNumberRow = preferences.keyboardNumberRow(),
             autoModelUpdates = preferences.autoModelUpdates(),
+            updateChannel = UpdateChannel.fromCode(preferences.updateChannel()),
         )
     )
     val state: StateFlow<MainUiState> = _state.asStateFlow()
@@ -173,6 +177,7 @@ class MainController(
                 it.copy(
                     installedPacks = packs.toSet(),
                     cache = CacheInfo(packs.size, repository.cacheSizeBytes(), repository.installedAssetCount()),
+                    installedModels = repository.installedModelInfos(),
                     packSizes = repository.catalog.packs.associate { p -> p.id to p.gzipBytes },
                 )
             }
@@ -279,6 +284,53 @@ class MainController(
         _state.update {
             if (it.modelUpdate is ModelUpdateUi.Updated || it.modelUpdate is ModelUpdateUi.Failed) it.copy(modelUpdate = ModelUpdateUi.Idle)
             else it
+        }
+    }
+
+    /** Switches the update feed (stable/beta), persists it and updates the repository manifest URL. */
+    fun setUpdateChannel(channel: UpdateChannel) {
+        if (_state.value.updateChannel == channel) return
+        if (_state.value.modelUpdate is ModelUpdateUi.Updating || _state.value.recording || _state.value.transcribingFile) return
+        preferences.setUpdateChannel(channel.code)
+        updateJob?.cancel(); updateJob = null
+        repository.setUpdateManifestUrl(manifestUrlFor(channel))
+        _state.update { it.copy(updateChannel = channel, modelUpdate = ModelUpdateUi.Idle, error = null) }
+        maybeAutoUpdate()
+    }
+
+    /** Deletes a single installed model asset after confirmation in Settings and refreshes cache/engines. */
+    fun deleteInstalledAsset(assetId: String) {
+        if (_state.value.modelUpdate is ModelUpdateUi.Updating || _state.value.recording || _state.value.transcribingFile) return
+        cancelLive()
+        cancelTranscribe()
+        startJob?.cancel(); startJob = null
+        prepareJob?.cancel(); prepareJob = null
+        copyJob?.cancel(); copyJob = null
+        copyTranslationJob?.cancel(); copyTranslationJob = null
+        translationJob?.cancel(); translationJob = null
+        try { translator?.close() } catch (_: Throwable) { }
+        translator = null
+        val deleted = try { repository.delete(assetId) } catch (e: Throwable) {
+            _state.update { it.copy(error = UiError(strings.error(e))) }
+            false
+        }
+        if (deleted) {
+            try { engine?.close() } catch (_: Throwable) { }
+            engine = null
+            cachedModelGeneration = repository.modelGeneration()
+            refreshCache()
+            _state.update {
+                it.copy(
+                    preparation = PreparationUi.Idle,
+                    translatedText = "",
+                    translating = false,
+                    translationProgress = null,
+                    copiedTranslation = false,
+                    modelUpdate = ModelUpdateUi.Idle,
+                    error = null,
+                )
+            }
+            recreateEngine(keepPrepared = true, prepare = false)
         }
     }
     fun retryPrepare() {

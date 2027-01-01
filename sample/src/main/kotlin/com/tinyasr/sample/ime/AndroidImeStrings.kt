@@ -104,6 +104,8 @@ class AndroidImeStrings(context: Context) : ImeStrings {
     override fun actionGo(): String = s(R.string.ime_action_go)
     override fun actionPrevious(): String = s(R.string.ime_action_previous)
     override fun switchKeyboard(): String = s(R.string.ime_switch_keyboard)
+    override fun paste(): String = s(R.string.ime_paste)
+    override fun emoji(): String = s(R.string.ime_emoji)
     override fun localizedName(bcp47: String): String? = runCatching {
         java.util.Locale.forLanguageTag(bcp47).getDisplayName(ctx.resources.configuration.locales[0])
     }.getOrNull()?.takeIf { it.isNotBlank() }

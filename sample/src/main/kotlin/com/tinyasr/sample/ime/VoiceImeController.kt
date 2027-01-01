@@ -39,6 +39,12 @@ interface ImeInput {
     fun finishComposing()
     fun commitText(text: String)
     fun deleteBackward()
+    /** Replaces [expected] immediately before a collapsed cursor with [replacement] when it matches. */
+    fun replaceBeforeCursor(expected: String, replacement: String): Boolean = false
+    /** Deletes the word before the cursor (used by swipe-backspace); falls back to backspace when false. */
+    fun deleteWord(): Boolean = false
+    /** Moves the cursor by [steps] characters (negative left) for spacebar cursor drag. */
+    fun moveCursor(steps: Int) {}
     /** Deletes [expected] immediately before the cursor iff it still matches (keyboard-inserted span). */
     fun deleteInsertedText(expected: String): Boolean = false
     fun sendSpace()
@@ -106,6 +112,8 @@ interface ImeStrings {
     fun actionGo(): String = "Go"
     fun actionPrevious(): String = "Previous"
     fun switchKeyboard(): String = "Switch keyboard"
+    fun paste(): String = "Paste from clipboard"
+    fun emoji(): String = "Emoji"
     fun localizedName(bcp47: String): String? = null
 }
 
@@ -131,6 +139,7 @@ data class VoiceImeState(
     val typingLayout: ImeTypingLayout = ImeTypingLayout.English,
     val editorAction: ImeEditorAction = ImeEditorAction.Default,
     val inputKind: ImeInputKind = ImeInputKind.Text,
+    val suggestions: List<String> = emptyList(),
 )
 
 /** Visual typing layout of the keyboard (independent from the recognition language). */
@@ -220,8 +229,11 @@ class VoiceImeController(
     private var metadataGeneration: Long = cachedAsrGeneration
     private var insertedText = ""
     private var sessionInsertedBase = ""
+    private var currentWord = ""
+    private val suggestionEngine = SuggestionEngine(preferences.userDictionary())
 
     init {
+        refreshSuggestions()
         scope.launch {
             repository.progress.collect { p ->
                 if (p != null && (_state.value.preparing || _state.value.listening || _state.value.translating)) {
@@ -229,6 +241,26 @@ class VoiceImeController(
                 }
             }
         }
+    }
+
+    private fun isPersianTyping(): Boolean =
+        _state.value.typingLayout == ImeTypingLayout.Persian || _state.value.language == Language.PERSIAN
+
+    private fun refreshSuggestions() {
+        val list = suggestionEngine.suggestions(currentWord, isPersianTyping(), 3)
+        if (_state.value.suggestions != list) _state.update { it.copy(suggestions = list) }
+    }
+
+    private fun learnCurrentWord() {
+        if (currentWord.isNotEmpty() && suggestionEngine.learn(currentWord, isPersianTyping())) {
+            preferences.setUserDictionary(suggestionEngine.exportUserWords())
+        }
+    }
+
+    private fun resetWord(learn: Boolean = true) {
+        if (learn) learnCurrentWord()
+        currentWord = ""
+        refreshSuggestions()
     }
 
     private fun effectiveSource(s: VoiceImeState = _state.value): Language? {
@@ -580,6 +612,8 @@ class VoiceImeController(
         sessionInsertedBase = ""
         committed = ""
         partial = ""
+        currentWord = ""
+        refreshSuggestions()
         _state.update { it.copy(transcript = "", copied = false, listening = false, preparing = false, translating = false, status = strings.statusIdle(), statusIsError = false, detectedLanguage = null) }
     }
 
@@ -616,6 +650,7 @@ class VoiceImeController(
                 status = strings.statusIdle(), statusIsError = false,
             ))
         }
+        refreshSuggestions()
     }
 
     /** Persists the user's explicit typing layout (Latin/Persian) independent from auto-detected speech language. */
@@ -623,6 +658,7 @@ class VoiceImeController(
         if (disposed) return
         preferences.setKeyboardLayout(if (layout == ImeTypingLayout.Persian) "persian" else "english")
         _state.update { it.copy(typingLayout = layout) }
+        refreshSuggestions()
     }
 
     /** Advertises the focused field's editor action/input type so Enter and default pages can adapt. */
@@ -683,6 +719,80 @@ class VoiceImeController(
         input.commitText(text)
         insertedText += text
         sessionInsertedBase = insertedText
+        if (text.length == 1 && Character.isLetter(text[0])) {
+            currentWord += text
+        } else if (text.isNotEmpty() && text.all { Character.isLetter(it) }) {
+            currentWord = text
+        } else {
+            resetWord(learn = true)
+        }
+        refreshSuggestions()
+    }
+
+    /** Pastes the current primary clipboard text at the cursor (cancelling active dictation). */
+    fun paste() {
+        if (disposed) return
+        val text = clipboard.read()?.trim()?.take(20_000) ?: return
+        if (text.isEmpty()) return
+        abortDictationForEdit()
+        input.commitText(text)
+        insertedText += text
+        sessionInsertedBase = insertedText
+        currentWord = ""
+        refreshSuggestions()
+    }
+
+    /** Deletes the word before the cursor (swipe-backspace gesture); falls back to backspace. */
+    fun deleteWord() {
+        if (disposed) return
+        abortDictationForEdit()
+        if (input.deleteWord()) {
+            currentWord = ""
+            insertedText = dropLastWord(insertedText)
+            sessionInsertedBase = insertedText
+            val cur = _state.value.transcript
+            if (cur.isNotEmpty()) _state.update { it.copy(transcript = dropLastWord(cur), copied = false) }
+            refreshSuggestions()
+        } else {
+            backspace()
+        }
+    }
+
+    /** Moves the field cursor by [steps] characters (negative = left) for the spacebar drag gesture. */
+    fun moveCursor(steps: Int) {
+        if (disposed || steps == 0) return
+        abortDictationForEdit()
+        input.moveCursor(steps)
+        currentWord = ""
+        refreshSuggestions()
+    }
+
+    private fun dropLastWord(text: String): String {
+        var end = text.length
+        while (end > 0 && text[end - 1].isWhitespace()) end--
+        var start = end
+        while (start > 0 && !text[start - 1].isWhitespace()) start--
+        return if (start == end) text.substring(0, end) else text.substring(0, start)
+    }
+
+    /** Replaces the current word with [word] (suggestion chip) and appends a space. */
+    fun applySuggestion(word: String) {
+        if (disposed || word.isBlank()) return
+        abortDictationForEdit()
+        val suffix = word.trim() + " "
+        val replaced = currentWord.isNotEmpty() && input.replaceBeforeCursor(currentWord, suffix)
+        if (replaced) {
+            insertedText = insertedText.dropLast(currentWord.length) + suffix
+        } else {
+            input.commitText(suffix)
+            insertedText += suffix
+        }
+        sessionInsertedBase = insertedText
+        if (suggestionEngine.learn(word, isPersianTyping())) {
+            preferences.setUserDictionary(suggestionEngine.exportUserWords())
+        }
+        currentWord = ""
+        refreshSuggestions()
     }
 
     /** Backspace always works: cancels live dictation/translation first, finishes composing, then deletes one char. */
@@ -690,6 +800,10 @@ class VoiceImeController(
         if (disposed) return
         abortDictationForEdit()
         input.deleteBackward()
+        if (currentWord.isNotEmpty()) {
+            val drop = if (currentWord.length >= 2 && Character.isLowSurrogate(currentWord.last()) && Character.isHighSurrogate(currentWord[currentWord.length - 2])) 2 else 1
+            currentWord = currentWord.dropLast(drop)
+        }
         if (insertedText.isNotEmpty()) {
             val drop = if (insertedText.length >= 2 && Character.isLowSurrogate(insertedText.last()) && Character.isHighSurrogate(insertedText[insertedText.length - 2])) 2 else 1
             insertedText = insertedText.dropLast(drop)
@@ -700,19 +814,30 @@ class VoiceImeController(
             val drop = if (cur.length >= 2 && Character.isLowSurrogate(cur.last()) && Character.isHighSurrogate(cur[cur.length - 2])) 2 else 1
             _state.update { it.copy(transcript = cur.dropLast(drop), copied = false) }
         }
+        refreshSuggestions()
     }
 
     fun space() {
         if (disposed) return
         abortDictationForEdit()
+        if (currentWord.isNotEmpty()) {
+            val correction = suggestionEngine.autoCorrect(currentWord, isPersianTyping())
+            if (correction != null && correction != currentWord && input.replaceBeforeCursor(currentWord, correction)) {
+                insertedText = insertedText.dropLast(currentWord.length) + correction
+                currentWord = correction
+            }
+        }
+        resetWord(learn = true)
         input.sendSpace()
         insertedText += " "
         sessionInsertedBase = insertedText
+        refreshSuggestions()
     }
 
     fun enter() {
         if (disposed) return
         abortDictationForEdit()
+        resetWord(learn = true)
         val performed = input.sendEnter()
         if (performed) {
             // Editor action submitted/navigated; don't track a phantom newline span.
@@ -776,10 +901,12 @@ class VoiceImeController(
         sessionInsertedBase = ""
         committed = ""
         partial = ""
+        currentWord = ""
         _state.update {
             it.copy(
                 listening = false, preparing = false, translating = false,
                 transcript = "", copied = false,
+                suggestions = suggestionEngine.suggestions("", isPersianTyping(), 3),
                 status = if (it.permissionNeeded) strings.statusPermission() else strings.statusIdle(),
                 statusIsError = false,
             )

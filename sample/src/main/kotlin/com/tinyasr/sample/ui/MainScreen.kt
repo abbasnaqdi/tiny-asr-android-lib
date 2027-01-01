@@ -78,6 +78,7 @@ fun MainScreen(state: MainUiState, actions: MainActions) {
         Modifier
             .fillMaxSize()
             .background(cs.background)
+            .testTag("main_screen")
             .semantics { }
     ) {
         CompositionLocalProvider(LocalContentColor provides cs.onBackground) {

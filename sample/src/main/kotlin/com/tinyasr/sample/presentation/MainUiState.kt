@@ -4,7 +4,9 @@ import com.tinyasr.android.Language
 import com.tinyasr.android.LanguageInfo
 import com.tinyasr.android.TranslateLanguageInfo
 import com.tinyasr.sample.domain.AppLanguage
+import com.tinyasr.sample.domain.InstalledModelInfo
 import com.tinyasr.sample.domain.ModelUpdateProgress
+import com.tinyasr.sample.domain.UpdateChannel
 import com.tinyasr.sample.domain.RecognitionSettings
 import com.tinyasr.sample.domain.ThemeMode
 import com.tinyasr.sample.domain.Transcript
@@ -54,6 +56,7 @@ data class MainUiState(
     val settings: RecognitionSettings = RecognitionSettings(),
     val cache: CacheInfo = CacheInfo.EMPTY,
     val installedPacks: Set<String> = emptySet(),
+    val installedModels: List<InstalledModelInfo> = emptyList(),
     val packSizes: Map<String, Long> = emptyMap(),
     val languageSheetOpen: Boolean = false,
     val settingsSheetOpen: Boolean = false,
@@ -73,6 +76,7 @@ data class MainUiState(
     val keyboardNumberRow: Boolean = true,
     // Model updates (remote manifest; installed speech + translation packs)
     val autoModelUpdates: Boolean = true,
+    val updateChannel: UpdateChannel = UpdateChannel.Stable,
     val modelUpdate: ModelUpdateUi = ModelUpdateUi.Idle,
 )
 
@@ -110,4 +114,6 @@ class MainActions(
     val onCheckModelUpdates: () -> Unit = {},
     val onToggleAutoModelUpdates: (Boolean) -> Unit = {},
     val onDismissModelUpdateBanner: () -> Unit = {},
+    val onSetUpdateChannel: (UpdateChannel) -> Unit = {},
+    val onDeleteInstalledAsset: (String) -> Unit = {},
 )

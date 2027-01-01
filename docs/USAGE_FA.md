@@ -10,13 +10,13 @@
 (`DefaultModelRepository`) است و کتابخانه فقط فایل‌های محلی را از طریق `ModelSource` / `TranslateModelSource`
 می‌گیرد. کتابخانه هیچ مجوز اینترنت یا کد شبکه ندارد.
 
-## ۱) فایل‌های آماده (نسخهٔ 1.6.0)
+## ۱) فایل‌های آماده (نسخهٔ 1.7.0)
 
 در پوشهٔ `releases/` مخزن:
 
-- APK سمپل: `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.6.0.apk`
-- AAR یونیورسال: `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.6.0.aar`
-- JAR کلاس‌ها/کاتالوگ‌ها: `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.6.0.jar`
+- APK سمپل: `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.7.0.apk`
+- AAR یونیورسال: `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.7.0.aar`
+- JAR کلاس‌ها/کاتالوگ‌ها: `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.7.0.jar`
 - چک‌سام‌ها: `releases/SHA256SUMS`
 
 ## ۲) استفاده در کاتلین — تشخیص گفتار
@@ -194,6 +194,15 @@ translator.close()
   (مترجم را بدون بستن نشست ASR فعال) رها می‌کند.
 - مانیفست فقط از HTTPS (یا localhost برای تست) با محدودیت حجم ۲MB، مهلت کلی، ریدایرکت محدود، اعتبارسنجی
   سخت‌گیرانهٔ نام فایل/شناسه/هش/namespace/تکراری‌نبودن و اپوک کاتالوگ پذیرفته می‌شود. جزئیات کامل: `docs/MODEL_UPDATES.md`.
+
+## ۶.۵) افزوده‌های نسخهٔ 1.7.0
+
+- **نوار پیشنهاد و تصحیح خودکار سبک:** بالای کیبورد سه پیشنهاد واژه نمایش داده می‌شود (واژگان پایهٔ فارسی/انگلیسی + دیکشنری شخصی که از تایپ شما یاد گرفته و ذخیره می‌شود)؛ با لمس پیشنهاد، واژهٔ فعلی جایگزین و فاصله اضافه می‌شود و چند غلط رایج انگلیسی/فارسی هنگام Space تصحیح می‌شوند.
+- **ایموجی:** از صفحهٔ نمادها دکمهٔ ایموجی، صفحهٔ ۴۸ ایموجی رایج را باز می‌کند.
+- **چسباندن از کلیپ‌بورد:** در Options گزینهٔ «Paste from clipboard» متن فعلی کلیپ‌بورد را در فیلد درج می‌کند.
+- **ژست‌ها و لمس طولانی:** لمس طولانی حروف، پاپ‌آپ جایگزین (اعداد/نمادها/حروف فارسی) نشان می‌دهد؛ کشیدن انگشت روی Backspace یک کلمه را حذف می‌کند؛ کشیدن افقی روی Space مکان‌نما را جابه‌جا می‌کند؛ لمس طولانی دکمهٔ زبان بین Auto/EN/FA می‌چرخد.
+- **به‌روزرسانی پس‌زمینه:** WorkManager روزانه با قیود Wi-Fi/شارژ/باتری کافی مدل‌ها را بررسی/به‌روزرسانی و اعلان می‌دهد؛ کانال Stable/Beta در تنظیمات؛ حذف تک‌تک فایل‌های مدل با تأیید در بخش Model storage.
+- **کیفیت:** `tools/release_gate.sh` و هوک اختیاری `.githooks/pre-push`، تست‌های رگرسیون تصویری (Golden) برای کیبورد فارسی/انگلیسی و صفحهٔ اصلی، و تست‌های بیشتر ریپازیتوری/نصب‌کننده/ورکر.
 
 ## ۷) آزمایش‌ها و محدودیت‌ها
 
