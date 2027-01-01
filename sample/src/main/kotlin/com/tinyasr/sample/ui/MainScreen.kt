@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -65,6 +66,7 @@ import com.tinyasr.sample.presentation.MainUiState
 import com.tinyasr.sample.presentation.ModelUpdateUi
 import com.tinyasr.sample.presentation.PreparationUi
 import com.tinyasr.sample.presentation.TranscriptUi
+import kotlinx.coroutines.delay
 import com.tinyasr.sample.presentation.UiError
 import com.tinyasr.sample.presentation.CacheInfo
 
@@ -197,6 +199,12 @@ private fun ModelUpdateBanner(state: MainUiState, actions: MainActions) {
     if (update is ModelUpdateUi.Idle || update is ModelUpdateUi.UpToDate) return
     val text = modelUpdateStatusText(update) ?: return
     val busy = update is ModelUpdateUi.Checking || update is ModelUpdateUi.Updating
+    LaunchedEffect(update) {
+        if (update is ModelUpdateUi.Updated) {
+            delay(6_000)
+            actions.onDismissModelUpdateBanner()
+        }
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -225,6 +233,15 @@ private fun ModelUpdateBanner(state: MainUiState, actions: MainActions) {
                     onClick = actions.onCheckModelUpdates,
                     color = cs.primary,
                     modifier = Modifier.testTag("model_update_banner_action"),
+                )
+            }
+            if (!busy && (update is ModelUpdateUi.Updated || update is ModelUpdateUi.Failed)) {
+                GhostIconButton(
+                    icon = AppIcons.close(cs.onSurfaceVariant),
+                    tint = cs.onSurfaceVariant,
+                    contentDescription = stringResource(R.string.cancel),
+                    onClick = actions.onDismissModelUpdateBanner,
+                    tag = "model_update_banner_dismiss",
                 )
             }
         }
@@ -350,6 +367,9 @@ private fun TranscriptArea(state: MainUiState, actions: MainActions) {
     val partial = state.transcript.partial
     val full = Transcript.join(committed, partial)
     val direction = if (Transcript.isRtl(full)) LayoutDirection.Rtl else LayoutDirection.Ltr
+    LaunchedEffect(full) {
+        if (full.isNotEmpty()) scroll.animateScrollTo(scroll.maxValue)
+    }
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(top = 12.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.transcript_label), style = MaterialTheme.typography.labelMedium, color = cs.primary)
@@ -425,9 +445,10 @@ private fun TranscriptArea(state: MainUiState, actions: MainActions) {
 @Composable
 private fun TranslationCard(state: MainUiState, actions: MainActions) {
     val cs = MaterialTheme.colorScheme
-    val targetInfo = state.translationLanguages.firstOrNull { it.code == state.translationTarget.code }
-    val targetLabel = if (state.translationTarget == Language.AUTO) stringResource(R.string.translation_auto_label)
-        else targetInfo?.nativeName ?: state.translationTarget.code.uppercase()
+    val shownTarget = if (state.translationTarget == Language.AUTO) state.resolvedTranslationTarget else state.translationTarget
+    val targetInfo = shownTarget?.let { t -> state.translationLanguages.firstOrNull { it.code == t.code } }
+    val targetLabel = if (shownTarget == null) stringResource(R.string.translation_auto_label)
+        else targetInfo?.nativeName ?: shownTarget.code.uppercase()
     Column(
         Modifier
             .fillMaxWidth()
@@ -452,7 +473,6 @@ private fun TranslationCard(state: MainUiState, actions: MainActions) {
                     contentDescription = stringResource(if (state.copiedTranslation) R.string.copied else R.string.copy_translation),
                     onClick = actions.onCopyTranslation,
                     tag = "copy_translation",
-                    modifier = Modifier.size(40.dp),
                 )
             }
         }
@@ -535,7 +555,6 @@ private fun ErrorBanner(error: UiError, state: MainUiState, actions: MainActions
             contentDescription = stringResource(R.string.dismiss_error_desc),
             onClick = actions.onDismissError,
             tag = "error_dismiss",
-            modifier = Modifier.size(32.dp),
         )
     }
 }

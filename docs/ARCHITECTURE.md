@@ -58,3 +58,36 @@ Example with the sample keyboard: tapping a letter calls `ImePanelActions.onKey(
 
 - Native calls run on a single dedicated `NativeWorker`; coroutine operations serialize through `opLock`/`loadLock`; live/file/prepare are mutually exclusive (`Busy`); `close()` cancels jobs and frees native handles off the caller thread when needed.
 - Sample controller owns jobs in `viewModelScope`; `MainViewModel.onCleared()` calls `MainController.dispose()`. IME service owns its own `SupervisorJob` scope and disposes on `onDestroy`.
+
+
+## v1.6.0 review-council hardening notes (2026-01-01)
+
+- **Native lifecycle ordering:** `LiveSessionImpl.cancel()` no longer clears the engine's `live` slot; the slot is
+  cleared only when the pipeline job completes (after freeing native session/resampler handles). `EngineCoordinator`
+  exposes `awaitLiveSessionClosed()` (joined by `MainController.ensurePrepared` / `VoiceImeController.startJob`
+  before model switch/unload/new session), `unload()` takes `loadLock`, and `close()` joins all active jobs before
+  acquiring engine locks, freeing models/LID and closing the native worker. `LivePipeline` frees any previous
+  session before creating a new one, and treats an explicit session-level switch before AUTO lock as locked while
+  preserving/flushing the pre-roll. `TranslateCoordinator` loads new pairs before swapping (failed switches keep the
+  old pair usable), guards handles created during cancellation with `NonCancellable` + active check, frees them
+  exactly once, and performs close cleanup on a background thread after the current op releases the lock.
+- **Model updates:** all-or-nothing batch uses a directory-wide batch lock, an active journal + atomic committed
+  marker, tracked rollback list, generation bump before commit, and startup journal recovery; anti-rollback is
+  re-validated against the persisted manifest under the shared directory lock. `installFromUrl` honors the storage
+  epoch; bundled streams are closed on early cancellation; meta backup copy precedes raw move so failures leave the
+  old pair intact. Auto updates are gated to unmetered networks; `MainController` cancels `startJob` on language/file
+  transitions and guards `collectLive` finally on the active session.
+- **Keyboard:** full-panel options/picker overlays replace the toolbar (fit within the IME window; options rows
+  scroll when short), language/target pickers start in browse mode and switch to a compact 3-row search keypad with
+  live results when the search bar is tapped; search keypad supports English/Persian layouts and backspace, clear
+  exits browse. Key grids force LTR layout direction even on RTL system locales. The keyboard adds editor-action
+  icons/descriptions (Search/Send/Go/Next/Done/Previous) and performs `performEditorAction`; numeric/phone fields
+  open numbers page by default, email/URI fields swap the quick key for `@`/`/`; Persian ?123/symbols pages use
+  Persian digits, ؟؛،«»٪ and a ZWNJ key; sentence auto-capitalization and double-space → period are applied for
+  text fields; keys provide system haptic feedback and backspace shows pressed state; Shift exposes a caps dot and
+  state description; typing layout persists (`keyboard_typing_layout`); options include Switch keyboard; sound/emoji
+  pickers and long-press alternates are not implemented.
+- **Main app:** preparation failures can be retried from Record or banner dismiss; Clear models confirms and keeps
+  transcript; recognition language persists; translation card shows resolved auto target; transcription Share
+  shares the transcript; transcript auto-scrolls; status-bar icons follow app dark theme; live AUTO download events
+  are emitted before model resolution; options/plain errors are localized without raw engine messages.

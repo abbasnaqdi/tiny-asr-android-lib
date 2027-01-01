@@ -7,7 +7,7 @@ test tar.gz so only a few megabytes are transferred per language.
 
 Usage:
   tools/fetch_test_assets.py models en-ru-uk fa tinylid vad tinypar
-  tools/fetch_test_assets.py samples en fa ja zh de ar hi
+  tools/fetch_test_assets.py samples en fa ca ja zh de ar hi
   tools/fetch_test_assets.py translate fa en      # TinyTranslate core + packs for both directions
   tools/fetch_test_assets.py smoke                 # models + samples used by default tests
 Options: --dest DIR (default ~/.cache/tinyasr-android), --max-samples N (default 2),
@@ -294,7 +294,7 @@ def main():
     cat = load_catalog()
     if a.kind == "smoke":
         fetch_models(a.dest, ["en-ru-uk", "fa", "vad", "tinylid", "tinypar"], cat)
-        fetch_samples(a.dest, ["en", "fa"], a.max_samples, a.max_seconds, a.range_bytes)
+        fetch_samples(a.dest, ["en", "fa", "ca"], a.max_samples, a.max_seconds, a.range_bytes)
     elif a.kind == "models":
         fetch_models(a.dest, a.items or ["en-ru-uk", "fa", "vad", "tinylid", "tinypar"], cat)
     elif a.kind == "translate":

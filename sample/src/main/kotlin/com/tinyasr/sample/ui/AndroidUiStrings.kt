@@ -38,7 +38,7 @@ class AndroidUiStrings(context: Context, language: AppLanguage) : UiStrings {
     override fun error(throwable: Throwable): String = when (throwable) {
         is TinyAsrException -> tinyAsrError(throwable)
         is ModelRepositoryException -> repositoryError(throwable)
-        else -> throwable.message ?: str(R.string.error_inference).format("unknown error")
+        else -> str(R.string.error_generic)
     }
 
     private fun tinyAsrError(e: TinyAsrException): String = when (e) {
@@ -50,9 +50,9 @@ class AndroidUiStrings(context: Context, language: AppLanguage) : UiStrings {
         is TinyAsrException.ModelMissing -> str(R.string.error_model_missing)
         is TinyAsrException.ModelIncompatible -> str(R.string.error_incompatible)
         is TinyAsrException.AudioDecode -> str(R.string.error_audio_decode)
-        is TinyAsrException.InvalidInput -> e.message ?: str(R.string.error_invalid_input_generic)
+        is TinyAsrException.InvalidInput -> str(R.string.error_invalid_input_generic)
         is TinyAsrException.PermissionRequired -> str(R.string.error_permission)
-        is TinyAsrException.Inference -> ctx.getString(R.string.error_inference, e.message ?: "unknown error")
+        is TinyAsrException.Inference -> e.message?.takeIf { it.isNotBlank() }?.let { ctx.getString(R.string.error_inference, it) } ?: str(R.string.error_inference_fallback)
         is TinyAsrException.EngineClosed -> str(R.string.error_closed)
         is TinyAsrException.Busy -> str(R.string.error_busy)
     }

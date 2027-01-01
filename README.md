@@ -22,40 +22,46 @@ app side. No cloud service; audio, transcripts and translated text stay on the d
   beam/low-CPU/paragraphing options and battery-aware `PowerMode`.
 - **Audio:** WAV decoder in Kotlin; AAC/M4A, MP3, Opus/OGG, FLAC, Vorbis, AMR via `MediaExtractor`/`MediaCodec`;
   native Kaiser-sinc resampler; bounded-memory streaming/file pipelines.
-- **Model updates:** automatic (on launch, default on + persisted) and manual **Check & update models** in
-  Settings → Model updates. A pinned HTTPS manifest (`catalog/model-update-manifest.json`) reports newer
+- **Model updates:** automatic (on launch, default on + persisted, gated to unmetered networks by default) and
+  manual **Check & update models** in Settings → Model updates (disabled with a hint while recording/transcribing;
+  the Updated/Failed banner is dismissible/auto-hides; clearing models asks for confirmation and preserves the
+  transcript). A fixed HTTPS manifest URL on `main` (`catalog/model-update-manifest.json`) reports newer
   speech/translation packs for already-installed assets; updates verify double SHA-256 and apply as an
-  **all-or-nothing batch** with backups/crash recovery (a failed/cancelled/partial update rolls back every asset
-  and keeps old models usable offline), reject manifest rollbacks/same-version mutations/unsafe names/stale plans,
-  cancel safely when storage is cleared, and invalidate warm ASR/translator engines (including long-lived IME
-  repositories via `refreshModelMetadata`/generation). Uninstalled packs are fetched at the latest version when
-  first used. See [`docs/MODEL_UPDATES.md`](docs/MODEL_UPDATES.md).
+  **all-or-nothing transaction** with a crash journal/commit marker, backups, a directory-wide batch lock, and
+  startup recovery (a failed/cancelled/partial update or process death rolls back every tracked asset and keeps
+  old models usable offline). Anti-rollback is re-validated against the persisted on-disk manifest under the shared
+  lock, so a stale second repository (app + keyboard) cannot roll back a newer accepted manifest; same-version
+  mutations/unsafe names/stale plans are rejected, clears bump a storage epoch, and warm ASR/translator engines
+  are invalidated (including long-lived IME repositories via `refreshModelMetadata`/generation). Uninstalled packs
+  are fetched at the latest version when first used. See [`docs/MODEL_UPDATES.md`](docs/MODEL_UPDATES.md).
 - **ABIs:** prebuilt `arm64-v8a`, `armeabi-v7a` (NEON), `x86_64`; minSdk 26, target/compileSdk 37.1.
 
 | Empty (Google/Gboard light) | Translation result (Auto → Persian→English) | Clean Gboard keyboard | Language sheet (EN/FA pinned) |
 | --- | --- | --- | --- |
 | ![empty](docs/screenshots/01_empty_light.png) | ![translate](docs/screenshots/16_translation_result_light.png) | ![keyboard](docs/screenshots/12_voice_keyboard_light.png) | ![lang](docs/screenshots/02_language_sheet_light.png) |
 | ![persian](docs/screenshots/06_persian_result_light.png) | ![dark](docs/screenshots/07_persian_result_dark.png) | ![options](docs/screenshots/15_voice_keyboard_options_light.png) | ![persian keyboard](docs/screenshots/17_voice_keyboard_persian_light.png) |
-| Persian result (RTL) | Dark theme | Keyboard options (number row / translate / target / language) | Persian Gboard-style layout |
+| Persian result (RTL) | Dark theme | Keyboard options (full-height panel, number row / translate / target / language / switch keyboard) | Persian Gboard-style layout (digits, all 32 letters incl. ژ) |
+| ![search](docs/screenshots/19_voice_keyboard_language_search_light.png) | ![translate kb](docs/screenshots/14_voice_keyboard_translate_light.png) | ![settings updates](docs/screenshots/18_settings_model_updates_light.png) | ![settings](docs/screenshots/04_settings_light.png) |
+| In-keyboard language search (3-row keypad + live results) | Translation toggle + target chip | Model updates + storage (`All installed models are up to date`) | Settings (updated paragraphing copy) |
 
-More screenshots: `docs/screenshots/` (`04_settings_light.png`, `05_empty_dark.png`,
-`10_persian_ui_light.png`, `11_persian_settings_light.png`, `13_settings_keyboard_light.png`,
-`14_voice_keyboard_translate_light.png`, `08_english_result_light.png`, `09_recording_light.png`).
+More screenshots: `docs/screenshots/` (`05_empty_dark.png`, `10_persian_ui_light.png`,
+`11_persian_settings_light.png`, `13_settings_keyboard_light.png`, `08_english_result_light.png`,
+`09_recording_light.png`, `16_translation_result_light.png`).
 
-## Direct downloads (v1.5.0, no GitHub Actions needed)
+## Direct downloads (v1.6.0, no GitHub Actions needed)
 
 Committed under [`releases/`](releases/README.md); raw base URL:
 `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/`
 
 | File | Size | Description |
 | --- | --- | --- |
-| [`tinyasr-sample-1.5.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.5.0.apk) | 16.1 MB | Installable sample APK (debug-key signed; speech + translation models downloaded in-app) |
-| [`tinyasr-android-1.5.0.aar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.5.0.aar) | 3.51 MB | Universal engine AAR (all 3 ABIs + static catalogs for speech & translation) |
-| [`tinyasr-android-1.5.0.jar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.5.0.jar) | 439 KB | Classes + catalog resources (`classes.jar` extracted from AAR) |
+| [`tinyasr-sample-1.6.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.6.0.apk) | 16.1 MB | Installable sample APK (debug-key signed; speech + translation models downloaded in-app) |
+| [`tinyasr-android-1.6.0.aar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.6.0.aar) | 3.54 MB | Universal engine AAR (all 3 ABIs + static catalogs for speech & translation) |
+| [`tinyasr-android-1.6.0.jar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.6.0.jar) | 460 KB | Classes + catalog resources (`classes.jar` extracted from AAR) |
 | [`SHA256SUMS`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/SHA256SUMS) | — | Checksums (`sha256sum -c` passes) |
 
 GitHub Actions were removed (account billing lock; no Actions/payment used). A GitHub Release object can be
-created manually via the web UI or with `GH_TOKEN=... tools/publish_github_release.sh 1.5.0 v1.5.0` (free
+created manually via the web UI or with `GH_TOKEN=... tools/publish_github_release.sh 1.6.0 v1.6.0` (free
 fine-grained PAT). JitPack still returns 401 for this public repo; use the direct files or local Maven.
 
 ## Quick start (library)
@@ -200,8 +206,12 @@ tools/    catalog/fixtures/tests/coverage/build/release scripts
   fast custom bottom sheets (170 ms slide/fade instead of slow platform sheet animation). Transcript and
   translation cards with large Copy/Share/Clear icons and one-tap copy of the translation. English/Persian UI
   (persisted, RTL), theme toggle, searchable language sheets (EN/FA pinned + all 94 ASR or 82 translation
-  languages), info dialogs and recommended defaults. Every setting (recognition, translation, keyboard,
-  appearance) is persisted in SharedPreferences and survives restarts/updates.
+  languages), info dialogs and recommended defaults. Every setting (recognition, translation, keyboard language/typing
+  layout/translation/number row, appearance) is persisted in SharedPreferences and survives restarts/updates.
+  Dark-theme status/navigation bar icon contrast is applied explicitly; Transcript auto-follows new text; the
+  transcription Share button shares the transcript (not the translation); clearing models asks for confirmation
+  and keeps the transcript; switching language preserves existing transcript work; localized error mapping covers
+  all engine/repository exceptions without raw English leaks.
 - **Optional translation (main app):** Settings → **Translate transcripts** (default off). Target defaults to
   **Automatic (opposite language)** (fa↔en; English fallback), or any of the 82 languages; finished transcripts are
   translated on-device with TinyTranslate (beam 4) and shown in a translation card with its own Copy button.
@@ -214,24 +224,38 @@ tools/    catalog/fixtures/tests/coverage/build/release scripts
   `VoiceImePanel`):
   1. Open the sample app → Settings → **Voice typing keyboard** → **Enable keyboard**.
   2. Tap **Choose keyboard** (or the keyboard switcher in any text field) and pick **TinyASR Voice**.
-  3. **Gboard-style ergonomics:** large 50dp keys, English QWERTY + Shift/Caps, full 32-letter Persian layout
-     (incl. ژ) with Persian digit number row, optional top number row (on by default, toggle in keyboard options or
-     app settings), numbers/symbols pages, comma/period, Space with language label, Enter, Blue mic key,
-     hold-to-delete backspace. **Backspace always works while recording** — it cancels live dictation, commits the
-     composing span and deletes text; manual keys/space/enter do the same. **Clear removes the keyboard-inserted
-     text from the field** (verified by cursor-adjacent suffix check so unrelated user text is never deleted).
-     Hiding cancels preparing/translation so the mic can never start in the background. The responsive toolbar
-     keeps all controls reachable on narrow screens; locale/theme refresh on keyboard show. No brand text and no
-     duplicated transcript preview: text goes only into the focused field.
+  3. **Gboard-style ergonomics:** large 50dp keys, English QWERTY + Shift/Caps (with caps-lock dot), sentence
+     auto-capitalization and double-space → period, full 32-letter Persian layout (incl. ژ) with Persian digit
+     number row, **Persian-localized ?123/symbols pages with ؟ ؛ ، « » ٪ and ZWNJ**, optional top number row (on
+     by default), numbers/symbols pages, comma/period, Space with language label, editor-action-aware Enter
+     (Search/Send/Go/Next/Done/Previous icons+descriptions; performs `performEditorAction` when the field declares
+     one), Blue mic key, hold-to-delete backspace with haptic/pressed feedback. Numeric/phone fields open the
+     numbers page by default; email/URI fields swap the quick key for `@`/`/`. **Physical key order is forced LTR
+     even on RTL system locales** so QWERTY/Persian/numbers are never mirrored. **Backspace always works while
+     recording** and deletes selections first (code-point safe); **Clear removes only the keyboard-inserted suffix
+     when a collapsed cursor is still adjacent to it** (and resets tracking on field changes/`onStartInput`, so
+     unrelated user text is never deleted). Hiding/window-hidden cancels preparing/translation and awaits native
+     teardown so the mic can never start in the background. The responsive toolbar keeps all controls reachable
+     (40dp/22dp icons on phones; compact only on <360dp); locale/theme refresh on keyboard show; typing layout is
+     persisted; keyboard options include **Switch keyboard**; options/pickers replace the toolbar with full-height
+     panels (scrollable, close buttons). No brand text and no duplicated transcript preview: text goes only into
+     the focused field.
   4. **Voice language picker** for all 94 ASR catalog languages + Auto (persisted); Auto shows the detected
-     language in the toolbar and switches keyboard layout; faster LID thresholds improve short utterances.
+     language in the toolbar and detected updates are announced; faster VAD-based LID thresholds improve short
+     utterances while never flipping the manual typing layout. Tapping the search bar switches to a compact 3-row
+     in-keyboard search keypad (English/Persian, backspace, clear) with live results; localized names are
+     searchable too. Auto detection announces the detected language and download phase before resolving models.
   5. **Toolbar translation toggle** (`A文` icon): speak Persian (or English) and the finished utterance is
      translated on-device to the opposite/selected target and replaces the composing span in the field. Target
-     picker supports **all 82 TinyTranslate languages + Auto (opposite)** and is persisted; `beam 4` high
-     accuracy by default. Toolbar options panel toggles number row / translation and opens language/target pickers.
+     picker supports **all 82 TinyTranslate languages + Auto (opposite)**, filters out the source language, has
+     the same searchable panel and is persisted; `beam 4` high accuracy by default. Toolbar options panel toggles
+     number row / translation and opens language/target pickers; when translation is on the target chip shows the
+     resolved target; the main translation card header shows the resolved target name too.
   Microphone permission is granted once in the TinyASR app; speech and translation models share
   `filesDir/models`. Performance: one warm Fast-preset ASR engine + lazy warm translator engine reused between
-  sessions, event-driven text updates, minimal recomposition.
+  sessions, event-driven text updates; native model/session lifetime is strictly ordered (`cancel` → pipeline
+  teardown → `awaitLiveSessionClosed()` before unload/switch/new session; `close()` joins active jobs before
+  freeing native models; translate load/close free handles exactly once).
 - **Lightweight text-correction model (research only, not shipped):** a separate review found no permissive
   ≤40 MB Persian spelling/grammar model; the closest English-only option is `rabden/t5-tiny-gec-hone`
   (MIT, ~34.84 MB q8 ONNX, returns empty on Persian). Persian normalization/colloquial→formal rules or a new
@@ -243,26 +267,38 @@ tools/    catalog/fixtures/tests/coverage/build/release scripts
 export PATH="$HOME/.cargo/bin:$PATH"
 python3 tools/fetch_test_assets.py smoke
 python3 tools/fetch_test_assets.py translate fa en
-./build.sh --version 1.5.0                 # native verify, tests, AAR, dist variants, sizes doc
+./build.sh --version 1.6.0                 # native verify, tests, AAR, dist variants, sizes doc
 ./gradlew :sample:assembleRelease          # sample APK
-tools/stage_release_assets.sh 1.5.0        # stage releases/ (APK, universal AAR, JAR, SHA256SUMS)
+tools/stage_release_assets.sh 1.6.0        # stage releases/ (APK, universal AAR, JAR, SHA256SUMS)
 TASKS=":library:connectedDebugAndroidTest :sample:connectedDebugAndroidTest" tools/run-instrumented-tests.sh
 ```
 
-- Tests (all passing locally): **61** library JVM, **11** library instrumented, **83** sample JVM, **51**
-  sample instrumented (Compose UI, translation UI incl. auto target, Gboard keyboard panel/pages/target picker/
-  options/compact toolbar/Persian letters + digits, model-update settings/banner/FastSheet, ViewModel end-to-end
-  with real ASR + TinyTranslate + manifest persistence), **21** Rust wrapper unit tests.
-- Coverage measured (unit + instrumentation merged, JaCoCo 0.8.16): library **89.90% line / 70.15% branch /
-  87.76% method / 82.60% instruction**; sample **93.15% line / 71.41% branch / 85.17% method / 90.45%
-  instruction**; Rust wrapper (`native/src`, llvm-cov) **90.88% line / 90.16% function / 86.03% region**.
+- Tests (all passing locally): **68** library JVM, **11** library instrumented, **100** sample JVM, **60**
+  sample instrumented (Compose UI, translation UI incl. auto target, Gboard keyboard panel/search keypad/editor
+  actions/auto-cap/double-space/RTL order/Persian symbols+ZWNJ/options/minimal-compact toolbar, real
+  `InputConnection` helper tests, model-update settings/banner/confirmation/FastSheet, ViewModel end-to-end with
+  real ASR + TinyTranslate + manifest persistence), **21** Rust wrapper unit tests.
+- Coverage measured (unit + instrumentation merged, JaCoCo 0.8.16): library **89.23% line / 67.97% branch /
+  87.28% method / 80.56% instruction**; sample **93.98% line / 71.60% branch / 87.01% method /
+  90.49% instruction**; Rust wrapper (`native/src`, llvm-cov) **91.10% line / 90.16% function / 86.46% region**.
   **The 100% coverage target is not yet met**; gaps are documented in [`docs/TESTING.md`](docs/TESTING.md)
   and regression floors in `tools/coverage-policy.json` pass. No files are excluded.
-- Release APK 1.5.0 verified on the API 34 x86_64 emulator: Auto detected Persian and TinyTranslate produced
-  English on-device, Gboard keyboard typing/number row/translation toggle/target options/Persian layout,
-  settings persistence across recreation, live model-update check against the published HTTPS manifest, and
-  transactional update/rollback tests with a real local HTTP server. ARM ABIs are compiled and ELF-verified
-  (35 JNI exports, 16 KB aligned) but not run on physical ARM hardware here.
+- Release APK 1.6.0 verified on the API 34 x86_64 emulator: Auto detected Persian and TinyTranslate produced
+  English on-device, Gboard keyboard typing/number row/translation toggle/target options/Persian layout/in-keyboard
+  language search, settings persistence across recreation, live model-update check against the published HTTPS
+  manifest, and transactional update/rollback/journal/recovery tests with a real local HTTP server. ARM ABIs are
+  compiled and ELF-verified (35 JNI exports, 16 KB aligned) but not run on physical ARM hardware here.
+- **v1.6.0 full-codebase council review:** a four-specialist review council (Gboard UX, codebase security/
+  correctness, QA/coverage, product/UI) audited the entire repository; all High/Medium findings were fixed:
+  native model/session lifetime ordering + `awaitLiveSessionClosed`, AUTO switch-before-lock fix, canonical
+  language/files handling, persisted-manifest anti-rollback under shared lock, batch journal/commit-marker crash
+  atomicity + batch lock, TranslateCoordinator handle guards/double-free/load-failure rollback, JNI void-export
+  error checks, storage-epoch for `installFromUrl`, bundled stream/meta-backup ordering, main-controller job
+  races, external `file://` URI restriction + cache temp sweep + option bounds validation, Gboard search keypad/
+  editor actions/RTL/Persian symbols/ZWNJ/auto-cap/haptics/options, status-bar contrast, prep-failure retry,
+  clear confirmation, main-language/layout persistence, resolved translation label, transcript auto-scroll,
+  unmetered auto-update gate, and docs/screenshot/test-count/coverage consistency. Remaining limitations are
+  listed honestly in [`docs/TESTING.md`](docs/TESTING.md) and [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
 
 ## Docs & license
 

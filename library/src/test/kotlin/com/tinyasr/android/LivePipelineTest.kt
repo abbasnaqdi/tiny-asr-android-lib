@@ -230,4 +230,38 @@ class LivePipelineTest {
         } finally { h.close() }
     }
 
+
+    @Test fun cancelAwaitTeardownThenUnloadAndRestartWorks() = runBlocking {
+        val samples = readWavFloat(TestAssets.sample("fa").wav)
+        val engine = harness.engine(harness.config(language = Language.PERSIAN), faucetCapture(samples, repeatSilence = true))
+        val session = engine.startListening()
+        delay(150)
+        session.cancel()
+        // Native session teardown is awaited before unloading/switching models or starting again.
+        engine.awaitLiveSessionClosed()
+        engine.unload()
+        assertFalse(engine.isPrepared)
+        val again = engine.startListening(ListeningOptions(language = Language.PERSIAN))
+        delay(100)
+        again.cancel()
+        engine.awaitLiveSessionClosed()
+        engine.close()
+    }
+
+    @Test fun closeDuringActiveLiveSessionCancelsAndWaitsForNativeTeardown() = runBlocking {
+        val samples = readWavFloat(TestAssets.sample("fa").wav)
+        val engine = harness.engine(harness.config(language = Language.PERSIAN), faucetCapture(samples, repeatSilence = true))
+        val session = engine.startListening()
+        delay(100)
+        engine.close()
+        engine.awaitLiveSessionClosed()
+        assertFalse(engine.isPrepared)
+        assertNull(engine.preparedLanguage)
+        // Operations after close fail cleanly with EngineClosed.
+        try { engine.prepare(); fail("expected EngineClosed") } catch (e: TinyAsrException.EngineClosed) {}
+        try { engine.unload(); fail("expected EngineClosed") } catch (e: TinyAsrException.EngineClosed) {}
+        try { engine.startListening(); fail("expected EngineClosed") } catch (e: TinyAsrException.EngineClosed) {}
+        engine.close() // idempotent
+        session.cancel() // idempotent after engine close
+    }
 }

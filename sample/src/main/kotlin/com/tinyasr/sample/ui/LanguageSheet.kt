@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -57,12 +58,19 @@ internal fun LanguageSheet(state: MainUiState, actions: MainActions) {
     val preferred = remember(catalog) {
         listOfNotNull(catalog.firstOrNull { it.code == "en" }, catalog.firstOrNull { it.code == "fa" })
     }
-    val filtered = remember(query, catalog) {
+    val appLocale = LocalConfiguration.current.locales[0]
+    val localizedNames = remember(appLocale, catalog) {
+        catalog.associate { info ->
+            info.code to runCatching { java.util.Locale.forLanguageTag(info.bcp47).getDisplayName(appLocale) }.getOrDefault("")
+        }
+    }
+    val filtered = remember(query, catalog, localizedNames) {
         val q = query.trim().lowercase()
         if (q.isEmpty()) catalog
         else catalog.filter {
             it.displayName.lowercase().contains(q) || it.nativeName.lowercase().contains(q) ||
-                it.code.lowercase().contains(q) || it.bcp47.lowercase().contains(q) || it.baseCode.lowercase().contains(q)
+                it.code.lowercase().contains(q) || it.bcp47.lowercase().contains(q) || it.baseCode.lowercase().contains(q) ||
+                localizedNames[it.code].orEmpty().lowercase().contains(q)
         }
     }
     val preferredCodes = remember(preferred) { preferred.map { it.code }.toSet() }
@@ -122,13 +130,20 @@ internal fun TranslateLanguageSheet(state: MainUiState, actions: MainActions) {
     val preferred = remember(catalog) {
         listOfNotNull(catalog.firstOrNull { it.code == "en" }, catalog.firstOrNull { it.code == "fa" })
     }
-    val filtered = remember(query, catalog) {
+    val appLocale = LocalConfiguration.current.locales[0]
+    val localizedNames = remember(appLocale, catalog) {
+        catalog.associate { info ->
+            info.code to runCatching { java.util.Locale.forLanguageTag(info.bcp47).getDisplayName(appLocale) }.getOrDefault("")
+        }
+    }
+    val filtered = remember(query, catalog, localizedNames) {
         val q = query.trim().lowercase()
         if (q.isEmpty()) catalog
         else catalog.filter {
             it.displayName.lowercase().contains(q) || it.nativeName.lowercase().contains(q) ||
                 it.code.lowercase().contains(q) || it.bcp47.lowercase().contains(q) ||
-                it.aliases.any { a -> a.lowercase().contains(q) }
+                it.aliases.any { a -> a.lowercase().contains(q) } ||
+                localizedNames[it.code].orEmpty().lowercase().contains(q)
         }
     }
     val preferredCodes = remember(preferred) { preferred.map { it.code }.toSet() }

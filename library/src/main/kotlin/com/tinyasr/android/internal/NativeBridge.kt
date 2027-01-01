@@ -141,9 +141,20 @@ internal object JniNativeBridge : NativeBridge {
     override fun fileNew(models: Long, lang: String, beam: Int, hints: ContextHints): Long =
         checkHandle(nativeFileNew(models, lang, beam, hints.title, hints.description, hints.caption, hints.phrases.toTypedArray(), hints.boost), "fileNew")
 
-    override fun filePush(handle: Long, pcm: FloatArray, offset: Int, count: Int) = nativeFilePush(handle, pcm, offset, count)
+    override fun filePush(handle: Long, pcm: FloatArray, offset: Int, count: Int) {
+        // Void JNI exports report failures via thread-local LAST_ERROR; ensure it is fresh and checked.
+        nativeLastError()
+        nativeFilePush(handle, pcm, offset, count)
+        val err = nativeLastError()
+        if (err.isNotEmpty()) throw NativeFailure(err)
+    }
 
-    override fun fileFinish(handle: Long) = nativeFileFinish(handle)
+    override fun fileFinish(handle: Long) {
+        nativeLastError()
+        nativeFileFinish(handle)
+        val err = nativeLastError()
+        if (err.isNotEmpty()) throw NativeFailure(err)
+    }
 
     override fun fileNext(handle: Long): String? = checkNullable(nativeFileNext(handle))
 

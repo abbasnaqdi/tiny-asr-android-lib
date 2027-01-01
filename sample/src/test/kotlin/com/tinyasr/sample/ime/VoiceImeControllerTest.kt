@@ -111,7 +111,13 @@ class VoiceImeControllerTest {
             return true
         }
         override fun sendSpace() { field += " "; calls.add("space") }
-        override fun sendEnter() { field += "\n"; calls.add("enter") }
+        var editorActionPerformed = false
+        override fun sendEnter(): Boolean {
+            calls.add("enter")
+            if (editorActionPerformed) { calls.add("editorAction"); return true }
+            field += "\n"
+            return false
+        }
         override fun hideKeyboard() { calls.add("hide") }
         override fun openApp() { calls.add("openApp") }
     }
@@ -122,7 +128,8 @@ class VoiceImeControllerTest {
     }
 
     private class FakeStrings : ImeStrings {
-        override fun statusIdle() = "idle"
+        var idle = "idle"
+        override fun statusIdle() = idle
         override fun statusListening() = "listening"
         override fun statusPreparing() = "preparing"
         override fun statusTranslating() = "translating"
@@ -175,6 +182,9 @@ class VoiceImeControllerTest {
         var kbTranslate = false
         var kbTranslateTarget: String? = null
         var kbNumberRow = true
+        var kbLayout: String? = null
+        override fun keyboardLayout(): String? = kbLayout
+        override fun setKeyboardLayout(layout: String) { kbLayout = layout }
         override fun themeMode(): ThemeMode = theme
         override fun setThemeMode(mode: ThemeMode) { theme = mode }
         override fun appLanguage(): AppLanguage = appLang
@@ -197,9 +207,15 @@ class VoiceImeControllerTest {
         var stopped = false
         var cancelled = false
         var stopError: Throwable? = null
+        var stopBlock: (suspend () -> Unit)? = null
         fun emit(e: AsrEvent) { ch.trySend(e) }
         fun finish() { ch.close() }
-        override suspend fun stop() { stopped = true; ch.close(); stopError?.let { throw it } }
+        override suspend fun stop() {
+            stopped = true
+            stopBlock?.invoke()
+            ch.close()
+            stopError?.let { throw it }
+        }
         override suspend fun switchLanguage(language: Language, onProgress: (PrepareProgress) -> Unit): LanguageInfo? = null
         override fun cancel() { cancelled = true; ch.close() }
     }
@@ -1079,6 +1095,48 @@ class VoiceImeControllerTest {
         c.dispose()
     }
 
+    @Test fun inputTargetChangeResetsComposingSpanTrackingAndRefreshUpdatesStatus() = runTest {
+        val pref = FakePrefs(keyboardLang = "fa")
+        val repo = FakeRepository(catalog)
+        val input = FakeInput()
+        val strings = FakeStrings()
+        val engines = mutableListOf<FakeEngine>()
+        val c = VoiceImeController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = nullTranslateSource,
+            engineFactory = { cfg -> FakeEngine(cfg).also { engines.add(it) } },
+            translatorFactory = { FakeTranslator(loadTinyTranslateCatalog()) },
+            preferences = pref,
+            clipboard = FakeClipboard(),
+            strings = strings,
+            input = input,
+            scope = newScope(),
+            hasMicPermission = { true },
+        )
+        c.onMicClick(); advanceUntilIdle()
+        assertTrue(c.state.value.listening)
+        engines.single().session.emit(AsrEvent.Partial(emptyList(), emptyList(), "", "", "سلام"))
+        advanceUntilIdle()
+        assertTrue(c.state.value.transcript.contains("سلام"))
+        // Switching fields cancels dictation, drops stale span tracking, and moves to idle.
+        c.onInputTargetChanged(); advanceUntilIdle()
+        assertFalse(c.state.value.listening)
+        assertEquals("", c.state.value.transcript)
+        // Simulate new field content that happens to look like previous output; Clear must only drop
+        // text typed after the switch.
+        input.field = "old field text"
+        c.type("x")
+        assertEquals("old field textx", input.field)
+        c.clear()
+        assertEquals("old field text", input.field)
+        // Locale refresh also relocalizes transient status text.
+        strings.idle = "آماده"
+        c.refreshPreferences()
+        assertEquals("آماده", c.state.value.status)
+        c.dispose()
+    }
+
     @Test fun generationChangeDuringTranslationInvalidatesOnlyTranslatorThenAsrAtNextSession() = runTest {
         val pref = FakePrefs(keyboardLang = "fa").apply { kbTranslate = true; kbTranslateTarget = "en" }
         val repo = FakeRepository(catalog)
@@ -1128,4 +1186,143 @@ class VoiceImeControllerTest {
         c.dispose()
     }
 
+
+    @Test fun cancelOrHideDuringNonCooperativePrepareNeverStartsCapture() = runTest {
+        var gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val engines = mutableListOf<FakeEngine>()
+        val input = FakeInput()
+        val c = VoiceImeController(
+            repository = FakeRepository(catalog),
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = nullTranslateSource,
+            engineFactory = { cfg ->
+                FakeEngine(cfg).apply {
+                    prepareBlock = { runCatching { gate.await() }; isPrepared = true }
+                }.also { engines.add(it) }
+            },
+            translatorFactory = { FakeTranslator(loadTinyTranslateCatalog()) },
+            preferences = FakePrefs(keyboardLang = "fa"),
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            input = input,
+            scope = newScope(),
+            hasMicPermission = { true },
+        )
+        c.onMicClick()
+        advanceUntilIdle()
+        assertTrue(c.state.value.preparing)
+        assertEquals(1, engines.size)
+        c.onMicClick() // cancel preparation
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(c.state.value.preparing)
+        assertFalse(c.state.value.listening)
+        assertEquals("startListening must not run after cancel during prepare", 0, engines.single().startCalls)
+        // Hide during preparation (window hidden path) also must never start capture.
+        engines.single().isPrepared = false
+        gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        c.onMicClick()
+        advanceUntilIdle()
+        assertTrue(c.state.value.preparing)
+        c.hide()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(c.state.value.listening)
+        assertEquals(0, engines.single().startCalls)
+        assertTrue(input.calls.contains("hide"))
+        c.dispose()
+    }
+
+    @Test fun stopThenQuickStartIgnoresStaleSessionEvents() = runTest {
+        val h = Harness(newScope(), FakeRepository(catalog), catalog)
+        h.controller.onMicClick(); advanceUntilIdle()
+        val first = h.engine!!.session
+        val stopGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        first.stopBlock = { stopGate.await() }
+        first.emit(AsrEvent.Partial(emptyList(), emptyList(), "", "", "one"))
+        advanceUntilIdle()
+        h.controller.onMicClick() // stop(commit=true), now waiting inside session.stop()
+        advanceUntilIdle()
+        assertFalse(h.controller.state.value.listening)
+        h.controller.onMicClick() // quick start while old stop is in flight
+        advanceUntilIdle()
+        assertTrue(h.controller.state.value.listening)
+        val second = h.engine!!.session
+        assertNotSame(first, second)
+        // A late completion from the superseded session must not overwrite the new session.
+        first.emit(AsrEvent.Completed(TranscriptionResult("stale", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertEquals("listening", h.controller.state.value.status)
+        second.emit(AsrEvent.Partial(emptyList(), emptyList(), "", "", "two"))
+        advanceUntilIdle()
+        assertEquals("two", h.controller.state.value.transcript)
+        assertTrue(h.controller.state.value.listening)
+        second.emit(AsrEvent.Completed(TranscriptionResult("final", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertEquals("final", h.controller.state.value.transcript)
+        assertTrue(h.input.field.endsWith("final"))
+        stopGate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(h.controller.state.value.transcript == "final")
+        h.controller.dispose()
+    }
+
+    @Test fun typingLayoutPersistsEditorActionsAndPermissionRefresh() = runTest {
+        val pref = FakePrefs(keyboardLang = "fa").apply { kbLayout = "persian" }
+        val input = FakeInput()
+        val strings = FakeStrings()
+        var permitted = false
+        val c = VoiceImeController(
+            repository = FakeRepository(catalog),
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = nullTranslateSource,
+            engineFactory = { cfg -> FakeEngine(cfg) },
+            translatorFactory = { FakeTranslator(loadTinyTranslateCatalog()) },
+            preferences = pref,
+            clipboard = FakeClipboard(),
+            strings = strings,
+            input = input,
+            scope = newScope(),
+            hasMicPermission = { permitted },
+        )
+        assertEquals(ImeTypingLayout.Persian, c.state.value.typingLayout)
+        c.setTypingLayout(ImeTypingLayout.English)
+        assertEquals("english", pref.kbLayout)
+        assertEquals(ImeTypingLayout.English, c.state.value.typingLayout)
+        c.selectLanguage(Language.PERSIAN)
+        assertEquals("persian", pref.kbLayout)
+        assertEquals(ImeTypingLayout.Persian, c.state.value.typingLayout)
+        c.selectLanguage(Language.of("de"))
+        assertEquals("english", pref.kbLayout)
+        assertEquals(ImeTypingLayout.English, c.state.value.typingLayout)
+        // Editor action: non-default action clears span tracking so Clear won't delete host text.
+        c.setEditorInfo(ImeEditorAction.Search, ImeInputKind.Number)
+        assertEquals(ImeEditorAction.Search, c.state.value.editorAction)
+        assertEquals(ImeInputKind.Number, c.state.value.inputKind)
+        c.type("abc")
+        input.editorActionPerformed = true
+        c.enter()
+        assertTrue(input.calls.contains("editorAction"))
+        c.clear()
+        assertEquals("abc", input.field) // submitted field content left untouched
+        input.editorActionPerformed = false
+        c.onInputTargetChanged()
+        input.field = ""
+        c.setEditorInfo(ImeEditorAction.Default, ImeInputKind.Text)
+        c.type("xy")
+        c.enter()
+        c.clear()
+        assertEquals("", input.field) // newline span from default Enter is tracked/deleted
+        // Permission state clears when grant is observed on reopen.
+        assertEquals("idle", c.state.value.status)
+        c.onMicClick(); advanceUntilIdle()
+        assertTrue(c.state.value.permissionNeeded)
+        permitted = true
+        val rev = c.state.value.presentationRevision
+        c.refreshPreferences()
+        assertFalse(c.state.value.permissionNeeded)
+        assertEquals("idle", c.state.value.status)
+        assertEquals(rev + 1, c.state.value.presentationRevision)
+        c.dispose()
+    }
 }

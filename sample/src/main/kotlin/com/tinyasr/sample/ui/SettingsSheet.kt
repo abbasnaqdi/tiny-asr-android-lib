@@ -47,6 +47,7 @@ import com.tinyasr.sample.domain.Transcript
 import com.tinyasr.sample.presentation.MainActions
 import com.tinyasr.sample.presentation.MainUiState
 import com.tinyasr.sample.presentation.ModelUpdateUi
+import com.tinyasr.sample.presentation.PreparationUi
 
 private data class SettingNote(val titleRes: Int, val bodyRes: Int)
 
@@ -54,8 +55,12 @@ private data class SettingNote(val titleRes: Int, val bodyRes: Int)
 internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
     val cs = MaterialTheme.colorScheme
     var note by remember { mutableStateOf<SettingNote?>(null) }
+    var confirmClear by remember { mutableStateOf(false) }
     val settings = state.settings
     val updating = state.modelUpdate is ModelUpdateUi.Checking || state.modelUpdate is ModelUpdateUi.Updating
+    val updatingApply = state.modelUpdate is ModelUpdateUi.Updating
+    val updateBusy = state.recording || state.transcribingFile || state.translating || state.preparation is PreparationUi.Preparing
+    val clearBusy = state.recording || state.transcribingFile || updatingApply
     val targetInfo = state.translationLanguages.firstOrNull { it.code == state.translationTarget.code }
     val targetLabel = if (state.translationTarget == Language.AUTO) stringResource(R.string.translation_target_auto)
         else targetInfo?.nativeName ?: state.translationTarget.code.uppercase()
@@ -253,6 +258,7 @@ internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
                 switchTag = "switch_auto_model_updates",
                 infoTag = "info_model_updates",
                 onInfo = { note = SettingNote(R.string.model_updates_auto_title, R.string.model_updates_info) },
+                switchEnabled = !updatingApply,
             )
             Hairline()
             Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
@@ -261,9 +267,18 @@ internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
                     text = stringResource(R.string.model_updates_check),
                     icon = null,
                     onClick = actions.onCheckModelUpdates,
-                    enabled = !updating,
+                    enabled = !updating && !updateBusy,
                     tag = "check_model_updates",
                 )
+                if (updateBusy && !updating) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        stringResource(R.string.model_updates_busy),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.testTag("model_updates_busy_hint"),
+                    )
+                }
                 ModelUpdateStatus(state.modelUpdate)
             }
             Hairline()
@@ -278,11 +293,12 @@ internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
                 modifier = Modifier.testTag("cache_info"),
             )
             val hasCache = state.cache.bytes > 0L || state.cache.installedAssets > 0 || state.cache.installedPacks > 0
+            val canClear = hasCache && !clearBusy
             GhostTextButton(
                 text = stringResource(R.string.clear_models),
-                onClick = actions.onClearModels,
-                enabled = hasCache,
-                color = if (hasCache) cs.error else cs.onSurfaceVariant,
+                onClick = { confirmClear = true },
+                enabled = canClear,
+                color = if (canClear) cs.error else cs.onSurfaceVariant,
                 modifier = Modifier.testTag("clear_models").padding(top = 2.dp),
             )
             Spacer(Modifier.height(10.dp))
@@ -323,6 +339,44 @@ internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
                         onClick = { note = null },
                         color = cs.primary,
                         modifier = Modifier.testTag("setting_info_confirm"),
+                    )
+                }
+            }
+        }
+    }
+    if (confirmClear) {
+        val count = if (state.cache.installedAssets > 0) state.cache.installedAssets else state.cache.installedPacks
+        Dialog(onDismissRequest = { confirmClear = false }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(cs.surface)
+                    .padding(22.dp)
+                    .testTag("clear_models_dialog"),
+            ) {
+                Text(stringResource(R.string.clear_models_confirm_title), style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    stringResource(R.string.clear_models_confirm_body, count, Transcript.formatBytes(state.cache.bytes)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier.testTag("clear_models_dialog_text"),
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    GhostTextButton(
+                        text = stringResource(R.string.cancel),
+                        onClick = { confirmClear = false },
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.testTag("clear_models_cancel"),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    GhostTextButton(
+                        text = stringResource(R.string.clear_models),
+                        onClick = { confirmClear = false; actions.onClearModels() },
+                        color = cs.error,
+                        modifier = Modifier.testTag("clear_models_confirm"),
                     )
                 }
             }
@@ -382,7 +436,6 @@ private fun SettingRow(
                 contentDescription = "$infoDesc: $title",
                 onClick = onInfo,
                 tag = infoTag,
-                modifier = Modifier.size(38.dp),
             )
         }
         Text(summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
@@ -413,7 +466,6 @@ private fun SwitchRow(
                 contentDescription = "$infoDesc: $title",
                 onClick = onInfo,
                 tag = infoTag,
-                modifier = Modifier.size(38.dp),
             )
             NeoSwitch(checked = checked, onCheckedChange = onChange, modifier = Modifier.testTag(switchTag), enabled = switchEnabled)
         }
@@ -447,7 +499,6 @@ private fun StepperRow(
                 contentDescription = "$infoDesc: $title",
                 onClick = onInfo,
                 tag = infoTag,
-                modifier = Modifier.size(38.dp),
             )
             GhostIconButton(
                 icon = AppIcons.minus(if (canMinus) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.35f)),

@@ -16,9 +16,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.core.content.ContextCompat
 import com.tinyasr.sample.data.prefs.AppPrefs
 import com.tinyasr.sample.data.prefs.withAppLocale
@@ -42,6 +45,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) {
             handleIncomingIntent(intent)
+            if (intent?.getBooleanExtra(EXTRA_OPEN_SETTINGS, false) == true) vm.openSettingsSheet()
         }
         setContent { MainApp(vm) }
     }
@@ -50,13 +54,20 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncomingIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_OPEN_SETTINGS, false)) vm.openSettingsSheet()
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_VIEW) {
             val uri = intent.data
-            if (uri != null) vm.onFilePicked(uri)
+            // Exported launcher/VIEW activity: only accept content:// URIs from other apps, never
+            // arbitrary process-readable file:// paths.
+            if (uri != null && uri.scheme == "content") vm.onFilePicked(uri)
         }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_SETTINGS = "open_settings"
     }
 }
 
@@ -93,6 +104,13 @@ private fun MainApp(vm: MainViewModel) {
         ThemeMode.Light -> false
         ThemeMode.Dark -> true
     }
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        val controller = WindowCompat.getInsetsController(window, view)
+        controller.isAppearanceLightStatusBars = !darkTheme
+        controller.isAppearanceLightNavigationBars = !darkTheme
+    }
     val filePicker = androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.onFilePicked(uri)
     }
@@ -114,7 +132,7 @@ private fun MainApp(vm: MainViewModel) {
         onToggleTheme = vm::toggleTheme,
         onOpenFile = { filePicker.launch(arrayOf("audio/*")) },
         onRecord = onRecordClick,
-        onShare = { shareTranscript(context, state.translatedText.ifBlank { state.transcript.display }) },
+        onShare = { shareTranscript(context, state.transcript.display) },
         onAppLanguage = { lang: AppLanguage -> vm.setAppLanguage(lang) },
         onEnableKeyboard = { enableKeyboardSettings(context) },
         onPickKeyboard = { pickKeyboard(context) },

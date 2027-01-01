@@ -61,6 +61,8 @@ interface TinyAsr : Closeable {
     suspend fun transcribe(file: File, options: TranscribeOptions = TranscribeOptions(), onProgress: (TranscriptionProgress) -> Unit = {}): TranscriptionResult
     suspend fun transcribe(input: InputStream, options: TranscribeOptions = TranscribeOptions(), onProgress: (TranscriptionProgress) -> Unit = {}): TranscriptionResult
     fun startListening(options: ListeningOptions = ListeningOptions()): ListeningSession
+    /** Wait for a cancelled/stopping live session to finish native teardown before unloading/switching/reloading models. */
+    suspend fun awaitLiveSessionClosed() {}
     override fun close()
 }
 ```
@@ -71,8 +73,15 @@ interface TinyAsr : Closeable {
 - `RecognitionMode`: `Fast` (beam 1 + low CPU live), `Balanced` (default beam 4), `Accurate` (beam 8 full-context). Explicit `beamWidth` overrides the preset.
 - `PowerMode.LowPower` (or `Automatic` when Android battery saver is on): 1 worker thread, low-CPU live decoding, greedy default beam.
 - `switchLanguage`: asks `modelSource` (or `config.models` for the initial language) for the target language, loads/switches native models, verifies the model supports the language and marks prepared; `Language.AUTO` loads TinyLID. Live sessions delegate the switch to `ListeningSession.switchLanguage` (explicit targets only).
-- `unload()` frees native models/LID without closing the engine; next call reloads.
-- `startListening` validates permission/options synchronously (unsupported language codes throw `UnsupportedLanguage` immediately) and runs the pipeline asynchronously.
+- `unload()` frees native models/LID without closing the engine; next call reloads. It is serialized with model
+  loading and rejects while a live session (including a cancelled one still tearing down) is active; callers
+  should `cancel()` then `awaitLiveSessionClosed()` before unloading/switching/reloading.
+- `startListening` validates permission/options synchronously (unsupported language codes, out-of-range
+  `beamWidth`/audio config throw typed exceptions immediately) and runs the pipeline asynchronously. Live session
+  cancellation keeps the engine busy until the pipeline job finishes releasing native session/resampler handles;
+  `close()` joins all active jobs before freeing native models and closing the worker.
+- `TranscribeOptions.beamWidth` / `ListeningOptions.beamWidth` are validated to `0..8`; `AudioConfig.sampleRate`
+  must be in `8000..192000` and `chunkMillis` in `1..2000` (mono only).
 
 ## `ListeningSession`
 

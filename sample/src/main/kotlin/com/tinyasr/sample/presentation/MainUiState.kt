@@ -66,6 +66,7 @@ data class MainUiState(
     val translationProgress: Float? = null,
     val translationEnabled: Boolean = false,
     val translationTarget: Language = Language.ENGLISH,
+    val resolvedTranslationTarget: Language? = null,
     val translationLanguages: List<TranslateLanguageInfo> = emptyList(),
     val translateLanguageSheetOpen: Boolean = false,
     val copiedTranslation: Boolean = false,
@@ -108,4 +109,5 @@ class MainActions(
     val onToggleKeyboardNumberRow: (Boolean) -> Unit = {},
     val onCheckModelUpdates: () -> Unit = {},
     val onToggleAutoModelUpdates: (Boolean) -> Unit = {},
+    val onDismissModelUpdateBanner: () -> Unit = {},
 )

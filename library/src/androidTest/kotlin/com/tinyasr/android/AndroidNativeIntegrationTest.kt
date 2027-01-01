@@ -241,6 +241,7 @@ class AndroidNativeIntegrationTest {
             }
             kotlinx.coroutines.delay(300)
             live.cancel()
+            engine.awaitLiveSessionClosed()
             collector.join()
             val live2 = engine.startListening()
             live2.cancel()

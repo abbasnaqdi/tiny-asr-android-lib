@@ -82,6 +82,20 @@ data class TinyAsrConfig(
     val recognitionMode: RecognitionMode = RecognitionMode.Balanced,
 )
 
+internal fun validateTranscribeOptions(options: TranscribeOptions) {
+    options.beamWidth?.let { if (it !in 0..8) throw TinyAsrException.InvalidInput("beamWidth must be in 0..8") }
+}
+
+internal fun validateListeningOptions(options: ListeningOptions) {
+    options.beamWidth?.let { if (it !in 0..8) throw TinyAsrException.InvalidInput("beamWidth must be in 0..8") }
+    val audio = options.audioConfig
+    if (audio != null) {
+        if (audio.channel != 1) throw TinyAsrException.InvalidInput("Only mono capture is supported (channel = 1)")
+        if (audio.sampleRate !in 8_000..192_000) throw TinyAsrException.InvalidInput("sampleRate must be in 8000..192000")
+        if (audio.chunkMillis !in 1..2_000) throw TinyAsrException.InvalidInput("chunkMillis must be in 1..2000")
+    }
+}
+
 internal fun validateConfig(config: TinyAsrConfig) {
     if (config.beamWidth < 0) throw TinyAsrException.InvalidInput("beamWidth must be >= 0 (0 = default)")
     val t = config.threads

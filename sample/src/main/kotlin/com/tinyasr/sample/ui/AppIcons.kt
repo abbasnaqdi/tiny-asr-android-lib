@@ -199,6 +199,13 @@ internal object AppIcons {
         }
     }
 
+    fun send(color: Color): ImageVector = strokeIcon("Send") {
+        line(color) {
+            moveTo(4f, 11.5f); lineTo(20f, 4f); lineTo(16.5f, 20f); lineTo(12.5f, 13.2f); close()
+            moveTo(12.5f, 13.2f); lineTo(20f, 4f)
+        }
+    }
+
     fun shift(color: Color): ImageVector = strokeIcon("Shift") {
         line(color) {
             moveTo(12f, 4f); lineTo(4.5f, 12.5f); lineTo(9f, 12.5f); lineTo(9f, 19f)

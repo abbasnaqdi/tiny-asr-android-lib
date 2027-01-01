@@ -25,6 +25,12 @@ class AppPrefs(context: Context) : AppPreferences {
         prefs.edit().putString(KEY_LANGUAGE, language.code).apply()
     }
 
+    override fun recognitionLanguage(): String = prefs.getString(KEY_RECOGNITION_LANGUAGE, "auto") ?: "auto"
+
+    override fun setRecognitionLanguage(code: String) {
+        prefs.edit().putString(KEY_RECOGNITION_LANGUAGE, code).apply()
+    }
+
     override fun keyboardLanguage(): String? = prefs.getString(KEY_KEYBOARD_LANGUAGE, null)
 
     override fun setKeyboardLanguage(code: String) {
@@ -93,10 +99,16 @@ class AppPrefs(context: Context) : AppPreferences {
         prefs.edit().putBoolean(KEY_AUTO_MODEL_UPDATES, enabled).apply()
     }
 
+    override fun keyboardLayout(): String? = prefs.getString(KEY_KB_LAYOUT, null)
+    override fun setKeyboardLayout(layout: String) {
+        prefs.edit().putString(KEY_KB_LAYOUT, layout).apply()
+    }
+
     companion object {
         private const val FILE = "tinyasr_sample_prefs"
         private const val KEY_LANGUAGE = "app_language"
         private const val KEY_THEME = "theme_mode"
+        private const val KEY_RECOGNITION_LANGUAGE = "recognition_language"
         private const val KEY_KEYBOARD_LANGUAGE = "keyboard_language"
         private const val KEY_REC_PARAGRAPHING = "rec_paragraphing"
         private const val KEY_REC_LOW_CPU = "rec_low_cpu"
@@ -108,10 +120,12 @@ class AppPrefs(context: Context) : AppPreferences {
         private const val KEY_KB_TRANSLATE_ENABLED = "keyboard_translate_enabled"
         private const val KEY_KB_TRANSLATE_TARGET = "keyboard_translate_target"
         private const val KEY_KB_NUMBER_ROW = "keyboard_number_row"
+        private const val KEY_KB_LAYOUT = "keyboard_typing_layout"
         private const val KEY_AUTO_MODEL_UPDATES = "auto_model_updates"
 
         fun clear(context: Context) {
             context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().clear().apply()
         }
     }
+
 }

@@ -33,6 +33,8 @@ interface AsrEngine : Closeable {
     ): TranscriptionResult
     fun startListening(options: ListeningOptions = ListeningOptions()): ListeningSession
     suspend fun unload()
+    /** Waits for a cancelled live session to finish native teardown before reusing/switching models. */
+    suspend fun awaitSessionClosed() {}
 }
 
 class TinyAsrEngineAdapter(private val engine: TinyAsr) : AsrEngine {
@@ -52,5 +54,6 @@ class TinyAsrEngineAdapter(private val engine: TinyAsr) : AsrEngine {
     }
     override fun startListening(options: ListeningOptions): ListeningSession = engine.startListening(options)
     override suspend fun unload() = engine.unload()
+    override suspend fun awaitSessionClosed() = engine.awaitLiveSessionClosed()
     override fun close() = engine.close()
 }

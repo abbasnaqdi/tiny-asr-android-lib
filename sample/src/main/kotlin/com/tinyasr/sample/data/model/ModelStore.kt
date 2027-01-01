@@ -10,6 +10,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 
 internal fun atomicMove(from: File, to: File) {
@@ -71,6 +72,45 @@ internal class ModelStore(
 
     /** Serializes model-file mutations for one model directory across all repository instances in-process. */
     fun ensureLock(assetId: String): Mutex = ensureLock(directory, assetId)
+
+    /** Marks an all-or-nothing batch with live backups so another repository instance won't roll them back mid-batch. */
+    fun beginBatch() {
+        activeBatches.computeIfAbsent(keyFor(directory)) { AtomicInteger() }.incrementAndGet()
+    }
+
+    fun endBatch() {
+        activeBatches.compute(keyFor(directory)) { _, v ->
+            if (v == null) null else {
+                val next = v.decrementAndGet()
+                if (next <= 0) null else v
+            }
+        }
+    }
+
+    /** Serializes a whole multi-asset update batch against other repositories' model resolution. */
+    fun batchMutex(): Mutex = batchMutex(directory)
+
+    private val journalFile: File get() = File(tmpDir, BATCH_JOURNAL)
+    private val committedFile: File get() = File(tmpDir, BATCH_COMMITTED)
+
+    fun writeBatchJournal(fileNames: List<String>) = withDirectoryLock {
+        tmpDir.mkdirs()
+        writeAtomicText(journalFile, fileNames.filter { it.isNotBlank() }.joinToString("\n"), tmpDir)
+        runCatching { if (committedFile.exists()) committedFile.delete() }
+    }
+
+    fun markBatchCommitted() = withDirectoryLock {
+        if (journalFile.isFile) atomicMove(journalFile, committedFile)
+    }
+
+    fun clearBatchJournal() = withDirectoryLock {
+        runCatching { if (journalFile.exists()) journalFile.delete() }
+        runCatching { if (committedFile.exists()) committedFile.delete() }
+    }
+
+    private fun journalNames(file: File): List<String> = try {
+        file.readLines(Charsets.UTF_8).map { it.trim() }.filter { it.isNotEmpty() && !it.contains('/') && !it.contains('\\') && it != "." && it != ".." }
+    } catch (_: Throwable) { emptyList() }
 
     fun <T> withDirectoryLock(block: () -> T): T {
         val lock = dirLock
@@ -276,7 +316,43 @@ internal class ModelStore(
      * `.meta.backup`) to the previous consistent raw+meta pair. Called at repository startup.
      */
     private fun recoverBackups() = withDirectoryLock {
+        if ((activeBatches[keyFor(directory)]?.get() ?: 0) > 0) return@withDirectoryLock
         val tmp = tmpDir
+        if (!tmp.isDirectory) return@withDirectoryLock
+        // A committed batch marker means all replacements succeeded; finish by dropping backups.
+        if (committedFile.isFile) {
+            tmp.listFiles()?.forEach { if (it.name.endsWith(".backup")) runCatching { it.delete() } }
+            runCatching { committedFile.delete() }
+            runCatching { journalFile.delete() }
+            return@withDirectoryLock
+        }
+        // An active (uncommitted) journal means the process died mid-batch: restore every tracked
+        // asset so the set is never left half old/half new.
+        if (journalFile.isFile) {
+            for (rawName in journalNames(journalFile)) {
+                val final = File(directory, rawName)
+                val meta = File(directory, rawName + ".meta")
+                val rawBackup = File(tmp, rawName + ".backup")
+                val metaBackup = File(tmp, rawName + ".meta.backup")
+                try {
+                    if (rawBackup.isFile) {
+                        runCatching { if (final.exists()) final.delete() }
+                        atomicMove(rawBackup, final)
+                        if (metaBackup.isFile) {
+                            runCatching { if (meta.exists()) meta.delete() }
+                            atomicMove(metaBackup, meta)
+                        } else runCatching { if (meta.exists()) meta.delete() }
+                    } else if (metaBackup.isFile) {
+                        runCatching { if (meta.exists()) meta.delete() }
+                        atomicMove(metaBackup, meta)
+                    }
+                } catch (_: Throwable) { }
+            }
+            tmp.listFiles()?.forEach { if (it.name.endsWith(".backup")) runCatching { it.delete() } }
+            runCatching { journalFile.delete() }
+            return@withDirectoryLock
+        }
+        // Legacy fallback: stray single-asset backups from before journals existed.
         val files = tmp.listFiles() ?: return@withDirectoryLock
         for (b in files) {
             if (!b.name.endsWith(".backup")) continue
@@ -300,8 +376,13 @@ internal class ModelStore(
     companion object {
         const val GENERATION_FILE = ".model-generation"
         const val STORAGE_EPOCH_FILE = ".model-storage-epoch"
+        private const val BATCH_JOURNAL = "update-batch.journal"
+        private const val BATCH_COMMITTED = "update-batch.committed"
         private val dirLocks = ConcurrentHashMap<String, ReentrantLock>()
         private val assetLocks = ConcurrentHashMap<String, Mutex>()
+        private val activeBatches = ConcurrentHashMap<String, AtomicInteger>()
+        private val batchLocks = ConcurrentHashMap<String, Mutex>()
+        private fun batchMutex(dir: File): Mutex = batchLocks.computeIfAbsent(keyFor(dir)) { Mutex() }
         private fun keyFor(dir: File): String = try { dir.canonicalPath } catch (_: IOException) { dir.absolutePath }
         private fun lockFor(dir: File): ReentrantLock = dirLocks.computeIfAbsent(keyFor(dir)) { ReentrantLock() }
         /** Shared per-directory+asset suspend mutex so multiple repositories never download the same asset concurrently. */

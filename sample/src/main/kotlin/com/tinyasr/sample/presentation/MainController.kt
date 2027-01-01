@@ -58,11 +58,19 @@ class MainController(
     private val scope: CoroutineScope,
     private val translateModelSource: TranslateModelSource? = null,
     private val translatorFactory: (TranslateConfig) -> TranslatorEngine = { error("Translation engine not configured") },
+    private val allowAutoModelUpdate: () -> Boolean = { true },
 ) {
     val catalog: TinyAsrCatalog get() = repository.catalog
 
     private val appLanguage = preferences.appLanguage()
     private val translateCatalog: com.tinyasr.android.TinyTranslateCatalog? get() = repository.translateCatalog
+    private val initialRecognitionLanguage: Language = run {
+        val code = preferences.recognitionLanguage()
+        if (code.equals("auto", ignoreCase = true)) Language.AUTO
+        else repository.catalog.findLanguage(code)?.let { Language.of(it.code) } ?: Language.AUTO
+    }
+    private val initialRecognitionInfo: LanguageInfo? =
+        if (initialRecognitionLanguage == Language.AUTO) null else repository.catalog.findLanguage(initialRecognitionLanguage.code)
     private val initialTranslationTarget: Language = run {
         val code = preferences.translationTarget()
         if (code.equals("auto", ignoreCase = true)) Language.AUTO
@@ -70,6 +78,8 @@ class MainController(
     }
     private val _state = MutableStateFlow(
         MainUiState(
+            language = initialRecognitionLanguage,
+            languageInfo = initialRecognitionInfo,
             themeMode = preferences.themeMode(),
             appLanguage = appLanguage,
             settings = preferences.recognitionSettings(),
@@ -105,12 +115,15 @@ class MainController(
         cachedModelGeneration = repository.modelGeneration()
         progressJob = scope.launch {
             repository.progress.collect { p ->
-                if (p != null && _state.value.preparation is PreparationUi.Preparing) {
+                if (p != null && (_state.value.preparation is PreparationUi.Preparing || _state.value.recording ||
+                        _state.value.transcribingFile || _state.value.translating)) {
                     _state.update {
-                        it.copy(preparation = PreparationUi.Preparing(
-                            strings.downloading(p.assetId, p.bytesDownloaded, p.totalBytes),
-                            p.fraction,
-                        ))
+                        if (it.recording || it.transcribingFile || it.preparation is PreparationUi.Preparing) {
+                            it.copy(preparation = PreparationUi.Preparing(
+                                strings.downloading(p.assetId, p.bytesDownloaded, p.totalBytes),
+                                p.fraction,
+                            ))
+                        } else it
                     }
                 }
                 if (p != null && _state.value.translating) {
@@ -123,7 +136,7 @@ class MainController(
 
     private fun maybeAutoUpdate() {
         if (preferences.autoModelUpdates() && repository.updatesConfigured &&
-            repository.cacheSizeBytes() > 0L && !isBusyForModelUpdate()) {
+            repository.cacheSizeBytes() > 0L && !isBusyForModelUpdate() && allowAutoModelUpdate()) {
             startModelUpdates(manual = false)
         }
     }
@@ -227,8 +240,8 @@ class MainController(
         invalidateIfModelsChanged()
         val eng = engine ?: return false
         prepareJob?.join()
+        eng.awaitSessionClosed()
         if (eng.isPrepared && _state.value.preparation is PreparationUi.Ready) return true
-        if (_state.value.preparation is PreparationUi.Failed) return false
         _state.update { it.copy(preparation = PreparationUi.Preparing(strings.preparing(), null), error = null) }
         return try {
             eng.prepare { p ->
@@ -253,7 +266,21 @@ class MainController(
     fun closeLanguageSheet() { _state.update { it.copy(languageSheetOpen = false) } }
     fun openSettingsSheet() { _state.update { it.copy(settingsSheetOpen = true) } }
     fun closeSettingsSheet() { _state.update { it.copy(settingsSheetOpen = false) } }
-    fun dismissError() { _state.update { it.copy(error = null) } }
+    fun dismissError() {
+        _state.update {
+            it.copy(
+                error = null,
+                preparation = if (it.preparation is PreparationUi.Failed) PreparationUi.Idle else it.preparation,
+            )
+        }
+    }
+
+    fun dismissModelUpdateBanner() {
+        _state.update {
+            if (it.modelUpdate is ModelUpdateUi.Updated || it.modelUpdate is ModelUpdateUi.Failed) it.copy(modelUpdate = ModelUpdateUi.Idle)
+            else it
+        }
+    }
     fun retryPrepare() {
         if (_state.value.modelUpdate is ModelUpdateUi.Updating) return
         invalidateIfModelsChanged()
@@ -268,18 +295,18 @@ class MainController(
         if (_state.value.modelUpdate is ModelUpdateUi.Updating) return
         cancelLive()
         cancelTranscribe()
+        startJob?.cancel(); startJob = null
         prepareJob?.cancel()
         copyJob?.cancel()
         cancelTranslation()
         val info = if (language == Language.AUTO) null else repository.catalog.findLanguage(language.code)
+        preferences.setRecognitionLanguage(if (language == Language.AUTO) "auto" else language.code)
         _state.update {
             it.copy(
                 language = language,
                 languageInfo = info,
                 detectedLanguage = null,
                 languageSheetOpen = false,
-                transcript = TranscriptUi(),
-                copied = false,
                 error = null,
                 transcribingFile = false,
                 fileProgress = null,
@@ -356,7 +383,7 @@ class MainController(
         preferences.setTranslationEnabled(enabled)
         if (!enabled) {
             cancelTranslationJobOnly()
-            _state.update { it.copy(translationEnabled = false, translatedText = "", translating = false, translationProgress = null, copiedTranslation = false) }
+            _state.update { it.copy(translationEnabled = false, resolvedTranslationTarget = null, translatedText = "", translating = false, translationProgress = null, copiedTranslation = false) }
         } else {
             _state.update { it.copy(translationEnabled = true) }
             retranslateCurrent()
@@ -415,6 +442,7 @@ class MainController(
         if (source.code == target.code) {
             _state.update {
                 it.copy(
+                    resolvedTranslationTarget = target,
                     translatedText = "", translating = false, translationProgress = null, copiedTranslation = false,
                     error = UiError(strings.translationSameLanguage()),
                 )
@@ -424,13 +452,14 @@ class MainController(
         if (translateCatalog?.resolvePair(source, target) == null) {
             _state.update {
                 it.copy(
+                    resolvedTranslationTarget = target,
                     translatedText = "", translating = false, translationProgress = null, copiedTranslation = false,
                     error = UiError(strings.error(TinyAsrException.UnsupportedLanguage(source.code))),
                 )
             }
             return
         }
-        _state.update { it.copy(translating = true, translationProgress = null, translatedText = "", copiedTranslation = false, error = null) }
+        _state.update { it.copy(resolvedTranslationTarget = target, translating = true, translationProgress = null, translatedText = "", copiedTranslation = false, error = null) }
         translationJob = scope.launch {
             try {
                 val tr = translator ?: translatorFactory(
@@ -489,7 +518,8 @@ class MainController(
             }
             return
         }
-        if (repository.updatesConfigured && repository.cacheSizeBytes() > 0L && updateJob?.isActive != true && !isBusyForModelUpdate()) {
+        if (repository.updatesConfigured && repository.cacheSizeBytes() > 0L && updateJob?.isActive != true &&
+            !isBusyForModelUpdate() && allowAutoModelUpdate()) {
             startModelUpdates(manual = false)
         }
     }
@@ -589,6 +619,7 @@ class MainController(
             it.copy(
                 appLanguage = language,
                 error = null,
+                preparation = if (it.preparation is PreparationUi.Failed) PreparationUi.Idle else it.preparation,
                 modelUpdate = if (it.modelUpdate is ModelUpdateUi.Failed) ModelUpdateUi.Idle else it.modelUpdate,
             )
         }
@@ -690,10 +721,12 @@ class MainController(
         } catch (e: Throwable) {
             _state.update { it.copy(error = UiError(e.message ?: strings.liveFailed())) }
         } finally {
-            if (live === session) live = null
-            _state.update {
-                it.copy(recording = false,
-                    preparation = if (it.preparation is PreparationUi.Preparing) PreparationUi.Ready else it.preparation)
+            if (live === session) {
+                live = null
+                _state.update {
+                    it.copy(recording = false,
+                        preparation = if (it.preparation is PreparationUi.Preparing) PreparationUi.Ready else it.preparation)
+                }
             }
         }
     }
@@ -702,6 +735,7 @@ class MainController(
         if (_state.value.modelUpdate is ModelUpdateUi.Updating) return
         invalidateIfModelsChanged()
         cancelLive()
+        startJob?.cancel(); startJob = null
         transcribeJob?.cancel()
         copyJob?.cancel()
         copyTranslationJob?.cancel(); copyTranslationJob = null
@@ -786,6 +820,7 @@ class MainController(
         if (threadsChanged) {
             // Thread count is baked into native model loading; rebuild lazily without starting a visible prepare.
             cancelLive()
+            startJob?.cancel(); startJob = null
             prepareJob?.cancel()
             recreateEngine(keepPrepared = false, prepare = false)
         }
@@ -811,22 +846,19 @@ class MainController(
         try { translator?.close() } catch (_: Throwable) { }
         translator = null
         lastResultLanguage = null
-        try { repository.clearAll() } catch (_: Throwable) { }
+        var clearError: Throwable? = null
+        try { repository.clearAll() } catch (e: Throwable) { clearError = e }
         cachedModelGeneration = repository.modelGeneration()
+        refreshCache()
         _state.update {
             it.copy(
                 preparation = PreparationUi.Idle,
-                cache = CacheInfo.EMPTY,
-                installedPacks = emptySet(),
-                error = null,
-                detectedLanguage = null,
+                error = clearError?.let { e -> UiError(strings.error(e)) },
                 translatedText = "",
                 translating = false,
                 translationProgress = null,
                 copiedTranslation = false,
                 modelUpdate = ModelUpdateUi.Idle,
-                transcript = TranscriptUi(),
-                copied = false,
                 transcribingFile = false,
                 fileProgress = null,
             )

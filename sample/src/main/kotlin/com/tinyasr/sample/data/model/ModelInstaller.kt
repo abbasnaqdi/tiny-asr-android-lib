@@ -80,10 +80,16 @@ internal class ModelInstaller(private val store: ModelStore) {
                 metaBackup.delete()
                 val hadOldRaw = finalFile.isFile
                 val hadOldMeta = metaFile.isFile
-                if (hadOldRaw) atomicMove(finalFile, rawBackup)
-                if (hadOldMeta) {
-                    metaBackup.parentFile?.mkdirs()
-                    metaFile.copyTo(metaBackup, overwrite = true)
+                try {
+                    if (hadOldMeta) {
+                        metaBackup.parentFile?.mkdirs()
+                        metaFile.copyTo(metaBackup, overwrite = true)
+                    }
+                    if (hadOldRaw) atomicMove(finalFile, rawBackup)
+                } catch (e: Throwable) {
+                    runCatching { metaBackup.delete() }
+                    if (e is IOException) throw ModelRepositoryException.CorruptAsset(asset.id, "backup failed: ${e.message}")
+                    throw e
                 }
                 var committed = false
                 try {

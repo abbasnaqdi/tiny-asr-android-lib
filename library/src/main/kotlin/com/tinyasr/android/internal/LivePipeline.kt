@@ -15,6 +15,8 @@ import com.tinyasr.android.TranscriptionSegment
 import com.tinyasr.android.TranscriptionWord
 import com.tinyasr.android.internal.audio.AudioCapture
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineStart
@@ -49,6 +51,8 @@ internal class LivePipeline(
     private val audioConfig: AudioConfig,
     private val resolveExplicit: suspend (Language) -> ResolvedLanguage,
     private val resolveDetected: suspend (LidDetection) -> ResolvedLanguage,
+    private val detectedLanguageInfo: (LidDetection) -> LanguageInfo? = { null },
+    private val onActiveLanguage: (LanguageInfo) -> Unit = {},
     private val ensurePackLoaded: suspend (ResolvedLanguage, Boolean) -> Long,
     private val ensureLidLoaded: suspend () -> Long,
     private val lidDetect: suspend (FloatArray) -> LidDetection?,
@@ -75,7 +79,14 @@ internal class LivePipeline(
     suspend fun requestSwitch(language: Language, onProgress: (PrepareProgress) -> Unit): LanguageInfo? {
         if (stopRequested.get() || cancelRequested.get() || finished.get()) throw TinyAsrException.EngineClosed()
         val reply = CompletableDeferred<Result<LanguageInfo?>>()
-        switchCommands.send(SwitchRequest(language, onProgress, reply))
+        try {
+            switchCommands.send(SwitchRequest(language, onProgress, reply))
+        } catch (_: kotlinx.coroutines.channels.ClosedSendChannelException) {
+            throw TinyAsrException.EngineClosed()
+        }
+        if (finished.get() || stopRequested.get() || cancelRequested.get()) {
+            reply.complete(Result.failure(TinyAsrException.EngineClosed()))
+        }
         return reply.await().getOrThrow()
     }
 
@@ -136,15 +147,30 @@ internal class LivePipeline(
 
         suspend fun openResampler(sourceRate: Int) {
             if (sourceRate == 16_000) return
-            resamplerHandle = try {
-                worker.run { native.resamplerNew(sourceRate) }
-            } catch (e: NativeFailure) {
-                throw TinyAsrException.AudioDecode("Unsupported sample rate $sourceRate: ${e.detail}")
+            var created = 0L
+            try {
+                val h = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    worker.run { val x = native.resamplerNew(sourceRate); created = x; x }
+                }
+                try { currentCoroutineContext().ensureActive() } catch (e: kotlinx.coroutines.CancellationException) {
+                    if (created != 0L) { val c = created; created = 0L; worker.submit { native.resamplerFree(c) } }
+                    throw e
+                }
+                resamplerHandle = h
+            } catch (e: Throwable) {
+                if (created != 0L) { val c = created; created = 0L; worker.submit { native.resamplerFree(c) } }
+                if (e is NativeFailure) throw TinyAsrException.AudioDecode("Unsupported sample rate $sourceRate: ${e.detail}")
+                throw e
             }
         }
 
         suspend fun createSession(modelsHandle: Long, langCode: String) {
             var created = 0L
+            val oldSession = sessionHandle
+            if (oldSession != 0L) {
+                sessionHandle = 0L
+                try { worker.call { native.sessionFree(oldSession) } } catch (_: Throwable) { }
+            }
             try {
                 sessionHandle = worker.run {
                     val h = native.sessionNew(modelsHandle, langCode, beam, lowCpu, hints)
@@ -225,14 +251,29 @@ internal class LivePipeline(
          * session and pushes pre-roll audio in order.
          */
         suspend fun lockAndPrepare(det: LidDetection, snapshot: FloatArray, confidence: Float, remainder: FloatArray?, drain: Boolean) {
+            // Announce the detected language and download phase BEFORE resolving files so apps can
+            // surface download progress and allow cancellation while the pack is fetched.
+            val infoHint = detectedLanguageInfo(det)
+            if (infoHint != null) {
+                languageFlow.value = infoHint
+                send(AsrEvent.LanguageDetected(infoHint, confidence))
+                eventChannel.trySend(AsrEvent.ModelPreparing(infoHint, PrepareProgress.Loading(infoHint)))
+            }
             val res = resolveDetected(det)
             resolved = res
             detectedConfidence = confidence
-            languageFlow.value = res.language
-            send(AsrEvent.LanguageDetected(res.language, confidence))
+            onActiveLanguage(res.language)
+            if (infoHint == null) {
+                languageFlow.value = res.language
+                send(AsrEvent.LanguageDetected(res.language, confidence))
+                eventChannel.trySend(AsrEvent.ModelPreparing(res.language, PrepareProgress.Loading(res.language)))
+            } else if (infoHint.code != res.language.code) {
+                languageFlow.value = res.language
+                send(AsrEvent.LanguageDetected(res.language, confidence))
+                eventChannel.trySend(AsrEvent.ModelPreparing(res.language, PrepareProgress.Loading(res.language)))
+            }
             val overflow = FloatBuffer(MAX_PREROLL_SAMPLES)
             val models: Long
-            eventChannel.trySend(AsrEvent.ModelPreparing(res.language, PrepareProgress.Loading(res.language)))
             if (drain) {
                 coroutineScope {
                     val loadDeferred = async { ensurePackLoaded(res, paragraphing) }
@@ -281,10 +322,16 @@ internal class LivePipeline(
             modelsHandle = models
             send(AsrEvent.ModelPreparing(target.language, PrepareProgress.Ready(target.language)))
             try { onProgress(PrepareProgress.Ready(target.language)) } catch (_: Throwable) { }
+            val buffered = preRoll?.takeIf { it.size > 0 }?.toArray()
             resolved = target
             detectedConfidence = null
             languageFlow.value = target.language
+            onActiveLanguage(target.language)
             createSession(models, target.language.code)
+            if (buffered != null) {
+                preRoll?.clear()
+                pushPcm(buffered)
+            }
             send(AsrEvent.LanguageChanged(target.language))
             return target.language
         }
@@ -312,11 +359,14 @@ internal class LivePipeline(
             }
         }
 
-        private suspend fun processPendingSwitches() {
+        private suspend fun processPendingSwitches(): Boolean {
+            var switched = false
             while (true) {
                 val cmd = switchCommands.tryReceive().getOrNull() ?: break
                 handleSwitch(cmd)
+                switched = true
             }
+            return switched
         }
 
         private suspend fun tryDetect(snapshot: FloatArray): Pair<LidDetection, Float>? {
@@ -365,7 +415,7 @@ internal class LivePipeline(
                 }
                 openResampler(srcRate)
                 cap.start()
-                val chunkSamples = max(1, srcRate * audioConfig.chunkMillis / 1000)
+                val chunkSamples = max(1, (srcRate.toLong() * audioConfig.chunkMillis / 1000).toInt())
                 coroutineScope {
                     val capJob = launch(ioDispatcher) {
                         try {
@@ -387,7 +437,14 @@ internal class LivePipeline(
                     var nextAttemptSecs = 0.5f
                     try {
                     for (chunk in channelAudio) {
-                        processPendingSwitches()
+                        val switched = processPendingSwitches()
+                        if (switched && !locked && resolved != null) {
+                            // An explicit session-level switch before AUTO detection locked: the switch
+                            // already created a native session, so treat the session as locked and drop
+                            // the AUTO pre-roll (buffered audio was pushed by switchTo).
+                            locked = true
+                            preRoll?.clear()
+                        }
                         val pcm = resample(chunk, false)
                         if (pcm.isEmpty()) continue
                         if (locked) {
@@ -447,7 +504,7 @@ internal class LivePipeline(
                     }
                     // capture ended
                     processPendingSwitches()
-                    if (!locked) {
+                    if (!locked && resolved == null) {
                         val snapshot = preRoll!!.toArray()
                         if (snapshot.isEmpty()) throw TinyAsrException.NoSpeechDetected()
                         val det = lidDetect(snapshot) ?: throw TinyAsrException.NoSpeechDetected()
@@ -508,6 +565,7 @@ internal class LivePipeline(
             sendError(TinyAsrException.Inference(e.message ?: "live transcription failed"))
         } finally {
             finished.set(true)
+            switchCommands.close()
             failPendingSwitches(TinyAsrException.EngineClosed())
             channelAudio.cancel()
             eventChannel.close()

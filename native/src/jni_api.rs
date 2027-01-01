@@ -256,7 +256,11 @@ pub extern "system" fn Java_com_tinyasr_android_internal_JniNativeBridge_nativeV
 
 #[no_mangle]
 pub extern "system" fn Java_com_tinyasr_android_internal_JniNativeBridge_nativeLastError(mut env: EnvUnowned, _this: JObject) -> jstring {
-    let s = LAST_ERROR.with(|e| e.borrow().clone());
+    let s = LAST_ERROR.with(|e| {
+        let s = e.borrow().clone();
+        e.borrow_mut().clear();
+        s
+    });
     unwrap_ptr(with_env(&mut env, |env| Ok(new_string(env, &s))))
 }
 

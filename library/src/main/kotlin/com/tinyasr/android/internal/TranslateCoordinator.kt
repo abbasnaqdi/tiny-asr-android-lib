@@ -12,9 +12,15 @@ import com.tinyasr.android.TranslatePair
 import com.tinyasr.android.TinyTranslateCatalog
 import com.tinyasr.android.validateTranslateOptions
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Pure engine coordinator mirroring [EngineCoordinator]: testable with a fake [TranslateNativeBridge]. */
 internal class TranslateCoordinator(
@@ -24,6 +30,7 @@ internal class TranslateCoordinator(
     private val worker: NativeWorker = NativeWorker("tinyasr-translate"),
 ) : TinyTranslate {
     private val opLock = Mutex()
+    private val closing = AtomicBoolean(false)
     @Volatile private var closed = false
     @Volatile private var handle: Long = 0L
     @Volatile private var loadedPair: TranslatePair? = null
@@ -31,15 +38,15 @@ internal class TranslateCoordinator(
     @Volatile private var activeTarget: Language = config.targetLanguage
     private var pinnedThreads = 0 // worker thread only
 
-    override val isPrepared: Boolean get() = !closed && handle != 0L
-    override val preparedPair: TranslatePair? get() = if (closed) null else loadedPair
+    override val isPrepared: Boolean get() = !closed && !closing.get() && handle != 0L
+    override val preparedPair: TranslatePair? get() = if (closed || closing.get()) null else loadedPair
     override val currentSource: Language get() = activeSource
     override val currentTarget: Language get() = activeTarget
 
     override fun toString(): String = "TinyTranslate(${activeSource.code}->${activeTarget.code})"
 
     private fun requireClosed() {
-        if (closed) throw TinyAsrException.EngineClosed()
+        if (closed || closing.get()) throw TinyAsrException.EngineClosed()
     }
 
     private fun pairFor(source: Language, target: Language): TranslatePair {
@@ -92,15 +99,45 @@ internal class TranslateCoordinator(
         } else TinyAsrException.Inference(d)
     }
 
-    private suspend fun loadNative(files: TranslateFiles, threads: Int): Long = try {
-        worker.run {
-            native.load(
-                files.core.path, files.source.path, files.sourceInput.path,
-                files.target.path, files.targetOutput.path, threads,
-            )
+    private suspend fun loadNative(files: TranslateFiles, threads: Int): Long {
+        var created = 0L
+        try {
+            // Native loading cannot be interrupted safely; let it finish, then free the new handle if
+            // the caller was cancelled before it could be stored.
+            val h = withContext(NonCancellable) {
+                worker.run {
+                    val x = native.load(
+                        files.core.path, files.source.path, files.sourceInput.path,
+                        files.target.path, files.targetOutput.path, threads,
+                    )
+                    created = x
+                    x
+                }
+            }
+            try {
+                currentCoroutineContext().ensureActive()
+            } catch (e: CancellationException) {
+                if (created != 0L) {
+                    val c = created
+                    created = 0L
+                    freeHandle(c)
+                }
+                throw e
+            }
+            return h
+        } catch (e: Throwable) {
+            if (created != 0L) {
+                val c = created
+                created = 0L
+                worker.submit { parallelFreeQuietly(c) }
+            }
+            if (e is NativeFailure) throw mapLoadFailure(e)
+            throw e
         }
-    } catch (e: NativeFailure) {
-        throw mapLoadFailure(e)
+    }
+
+    private fun parallelFreeQuietly(handleToFree: Long) {
+        try { native.free(handleToFree) } catch (_: Throwable) { }
     }
 
     private suspend fun freeHandle(handleToFree: Long) {
@@ -109,19 +146,22 @@ internal class TranslateCoordinator(
     }
 
     private suspend fun loadPairLocked(pair: TranslatePair) {
+        requireClosed()
         val files = filesFor(pair)
         val threads = threadsForLoad()
-        val old = handle
-        handle = 0L
-        loadedPair = null
-        freeHandle(old)
-        val h = try {
-            loadNative(files, threads)
-        } catch (e: CancellationException) {
-            throw e
+        requireClosed()
+        val h = loadNative(files, threads)
+        if (closed || closing.get()) {
+            freeHandle(h)
+            throw TinyAsrException.EngineClosed()
         }
+        // Swap only after the new handle is ready so a failed load keeps the previous pair usable.
+        val old = handle
         handle = h
         loadedPair = pair
+        activeSource = pair.source.language
+        activeTarget = pair.target.language
+        freeHandle(old)
     }
 
     override suspend fun prepare() {
@@ -142,16 +182,7 @@ internal class TranslateCoordinator(
                 activeTarget = pair.target.language
                 return
             }
-            val files = filesFor(pair)
-            val threads = threadsForLoad()
-            val old = handle
-            handle = 0L
-            loadedPair = null
-            activeSource = pair.source.language
-            activeTarget = pair.target.language
-            freeHandle(old)
-            handle = loadNative(files, threads)
-            loadedPair = pair
+            loadPairLocked(pair)
         }
     }
 
@@ -187,14 +218,25 @@ internal class TranslateCoordinator(
     }
 
     override fun close() {
-        if (closed) return
-        closed = true
-        val old = handle
-        handle = 0L
-        loadedPair = null
-        if (old != 0L) {
-            try { worker.call { native.free(old) } } catch (_: Throwable) { }
-        }
-        worker.close()
+        if (!closing.compareAndSet(false, true)) return
+        // Finish after any in-flight op releases opLock (on a background thread so callers on main
+        // never deadlock with a coroutine resuming there). New calls fail immediately via closing.
+        Thread({
+            try {
+                runBlocking {
+                    opLock.withLock {
+                        if (!closed) {
+                            closed = true
+                            val old = handle
+                            handle = 0L
+                            loadedPair = null
+                            if (old != 0L) freeHandle(old)
+                        }
+                    }
+                }
+            } finally {
+                worker.close()
+            }
+        }, "tinytranslate-cleanup").apply { isDaemon = true; start() }
     }
 }

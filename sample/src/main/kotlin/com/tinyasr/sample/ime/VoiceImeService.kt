@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.text.InputType
 import android.os.Build
 import android.view.KeyEvent
 import android.view.View
@@ -58,6 +59,7 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
     private lateinit var repository: DefaultModelRepository
     private lateinit var controller: VoiceImeController
     private lateinit var strings: AndroidImeStrings
+    private var editorInfo: EditorInfo? = null
 
     override val lifecycle: Lifecycle get() = lifecycleRegistry
     override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
@@ -87,18 +89,47 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
 
     override fun onCreateInputView(): View = ImeComposeView(this)
 
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        if (!restarting) controller.onInputTargetChanged()
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        editorInfo = info
+        controller.setEditorInfo(editorActionOf(info), inputKindOf(info))
         strings.refresh()
         controller.refreshPreferences()
-        if (lifecycleRegistry.currentState != Lifecycle.State.RESUMED) lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+        val state = lifecycleRegistry.currentState
+        if (state != Lifecycle.State.RESUMED && state != Lifecycle.State.DESTROYED) lifecycleRegistry.currentState = Lifecycle.State.RESUMED
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         controller.onInputViewHidden()
-        lifecycleRegistry.currentState = Lifecycle.State.CREATED
+        moveLifecycleToCreated()
     }
+
+    override fun onWindowHidden() {
+        super.onWindowHidden()
+        controller.onInputViewHidden()
+        moveLifecycleToCreated()
+    }
+
+    private fun moveLifecycleToCreated() {
+        val state = lifecycleRegistry.currentState
+        if (state != Lifecycle.State.CREATED && state != Lifecycle.State.DESTROYED) {
+            lifecycleRegistry.currentState = Lifecycle.State.CREATED
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        strings.refresh()
+        controller.refreshPresentation()
+    }
+
+    override fun onEvaluateFullscreenMode(): Boolean = false
 
     override fun onDestroy() {
         controller.dispose()
@@ -122,28 +153,23 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
 
     override fun deleteBackward() {
         val ic: InputConnection = currentInputConnection ?: return
-        if (!ic.deleteSurroundingTextInCodePoints(1, 0)) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+        if (!performBackspace(ic)) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
     }
 
     override fun deleteInsertedText(expected: String): Boolean {
-        if (expected.isEmpty()) return false
         val ic = currentInputConnection ?: return false
-        return try {
-            val extracted = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return false
-            val text = extracted.text ?: return false
-            val end = extracted.selectionEnd
-            val start = end - expected.length
-            if (start < 0 || end > text.length || text.subSequence(start, end).toString() != expected) return false
-            ic.deleteSurroundingTextInCodePoints(expected.codePointCount(0, expected.length), 0)
-        } catch (_: Throwable) { false }
+        return deleteInsertedTextAtCursor(ic, expected)
     }
 
     override fun sendSpace() {
         currentInputConnection?.commitText(" ", 1)
     }
 
-    override fun sendEnter() {
+    override fun sendEnter(): Boolean {
+        val ic = currentInputConnection
+        if (ic != null && performEditorEnter(ic, editorInfo)) return true
         sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+        return false
     }
 
     override fun hideKeyboard() {
@@ -180,6 +206,7 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
                     languages = controller.catalog.languages,
                     strings = strings,
                     translateLanguages = controller.translateCatalog?.languages ?: emptyList(),
+                    translateCatalog = controller.translateCatalog,
                     actions = ImePanelActions(
                         onKey = controller::type,
                         onBackspace = controller::backspace,
@@ -194,6 +221,10 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
                         onTranslateToggle = controller::toggleTranslate,
                         onSelectTranslateTarget = controller::setTranslateTarget,
                         onToggleNumberRow = controller::setNumberRow,
+                        onSelectTypingLayout = controller::setTypingLayout,
+                        onSwitchKeyboard = {
+                            try { switchToNextInputMethod(false) } catch (_: Throwable) { }
+                        },
                     ),
                 )
             }
@@ -201,6 +232,69 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
     }
 
     companion object {
+        /** Deletes the current selection if any, otherwise one Unicode code point before the cursor. */
+        internal fun performBackspace(ic: InputConnection): Boolean {
+            val selected = try { ic.getSelectedText(0) } catch (_: Throwable) { null }
+            if (!selected.isNullOrEmpty()) {
+                ic.commitText("", 1)
+                return true
+            }
+            return ic.deleteSurroundingTextInCodePoints(1, 0)
+        }
+
+        /** Removes [expected] immediately before a collapsed cursor iff it still matches exactly. */
+        internal fun deleteInsertedTextAtCursor(ic: InputConnection, expected: String): Boolean {
+            if (expected.isEmpty()) return false
+            return try {
+                val extracted = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return false
+                val text = extracted.text ?: return false
+                if (extracted.selectionStart != extracted.selectionEnd) return false
+                val end = extracted.selectionEnd
+                val start = end - expected.length
+                if (start < 0 || end > text.length || text.subSequence(start, end).toString() != expected) return false
+                ic.deleteSurroundingTextInCodePoints(expected.codePointCount(0, expected.length), 0)
+            } catch (_: Throwable) { false }
+        }
+
+        /** Performs the field's advertised editor action when present; false means fall back to Enter key. */
+        internal fun performEditorEnter(ic: InputConnection, info: EditorInfo?): Boolean {
+            val imeOptions = info?.imeOptions ?: 0
+            val action = imeOptions and EditorInfo.IME_MASK_ACTION
+            val noEnterAction = (imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
+            if (noEnterAction || action == EditorInfo.IME_ACTION_NONE || action == EditorInfo.IME_ACTION_UNSPECIFIED) return false
+            return ic.performEditorAction(action)
+        }
+
+        internal fun editorActionOf(info: EditorInfo?): ImeEditorAction {
+            val options = info?.imeOptions ?: 0
+            if ((options and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) return ImeEditorAction.Default
+            return when (options and EditorInfo.IME_MASK_ACTION) {
+                EditorInfo.IME_ACTION_GO -> ImeEditorAction.Go
+                EditorInfo.IME_ACTION_SEARCH -> ImeEditorAction.Search
+                EditorInfo.IME_ACTION_SEND -> ImeEditorAction.Send
+                EditorInfo.IME_ACTION_NEXT -> ImeEditorAction.Next
+                EditorInfo.IME_ACTION_DONE -> ImeEditorAction.Done
+                EditorInfo.IME_ACTION_PREVIOUS -> ImeEditorAction.Previous
+                EditorInfo.IME_ACTION_NONE -> ImeEditorAction.None
+                else -> ImeEditorAction.Default
+            }
+        }
+
+        internal fun inputKindOf(info: EditorInfo?): ImeInputKind {
+            val type = info?.inputType ?: return ImeInputKind.Text
+            return when (type and InputType.TYPE_MASK_CLASS) {
+                InputType.TYPE_CLASS_NUMBER -> if ((type and InputType.TYPE_MASK_VARIATION) == InputType.TYPE_NUMBER_VARIATION_PASSWORD) ImeInputKind.Password else ImeInputKind.Number
+                InputType.TYPE_CLASS_PHONE -> ImeInputKind.Phone
+                InputType.TYPE_CLASS_TEXT -> when (type and InputType.TYPE_MASK_VARIATION) {
+                    InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT -> ImeInputKind.Email
+                    InputType.TYPE_TEXT_VARIATION_URI -> ImeInputKind.Uri
+                    InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD -> ImeInputKind.Password
+                    else -> ImeInputKind.Text
+                }
+                else -> ImeInputKind.Text
+            }
+        }
+
         fun isDark(context: Context): Boolean = when (AppPrefs(context).themeMode()) {
             ThemeMode.System -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
             ThemeMode.Light -> false

@@ -7,7 +7,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Archive/Other/AndroidSDK}"
 
 # Optional: pinned speech models + FLEURS samples + TinyTranslate packs (core + fa/en) for tests
-python3 tools/fetch_test_assets.py smoke
+python3 tools/fetch_test_assets.py smoke  # models + en/fa/ca samples
 python3 tools/fetch_test_assets.py translate fa en
 
 # Verify static catalogs offline
@@ -29,15 +29,15 @@ TASKS=":library:connectedDebugAndroidTest :sample:connectedDebugAndroidTest" too
 
 # Merged coverage + regression gate (and Rust llvm-cov optionally)
 ./gradlew :library:jacocoMergedReport :sample:jacocoMergedReport
-python3 tools/coverage_summary.py --gate --modules library,sample
+python3 tools/coverage_summary.py --gate --modules library,sample,rust
 tools/rust-coverage.sh
 
 # Release AARs / dist variants (universal, per-ABI, bundled fa/en/auto) + sizes doc
-./build.sh --version 1.5.0
+./build.sh --version 1.6.0
 
 # Sample release APK (debug-key signed, directly installable) and stage releases/ files
 ./gradlew :sample:assembleRelease
-tools/stage_release_assets.sh 1.5.0
+tools/stage_release_assets.sh 1.6.0
 (cd releases && sha256sum -c SHA256SUMS)
 ```
 
@@ -65,4 +65,4 @@ adb shell ime list -s
 
 ## Release without GitHub Actions
 
-`.github/workflows/` was removed (account billing lock; no Actions/payment used). Release files are committed under `releases/` for direct download; a GitHub Release object can be created manually in the web UI or with `GH_TOKEN=... tools/publish_github_release.sh 1.5.0 v1.5.0` (free fine-grained PAT, Contents: Read and write). See `docs/PUBLISHING.md`.
+`.github/workflows/` was removed (account billing lock; no Actions/payment used). Release files are committed under `releases/` for direct download; a GitHub Release object can be created manually in the web UI or with `GH_TOKEN=... tools/publish_github_release.sh 1.6.0 v1.6.0` (free fine-grained PAT, Contents: Read and write). See `docs/PUBLISHING.md`.

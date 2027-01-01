@@ -1,6 +1,8 @@
 package com.tinyasr.android
 
 import com.tinyasr.android.internal.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -135,6 +137,10 @@ private class FakeTranslateBridge : TranslateNativeBridge {
     var pinResult = 4
     var pinThrows = false
     var loadFailure: NativeFailure? = null
+    var failOnLoadIndex: Int = -1
+    var loadCount: Int = 0
+    var loadStarted: java.util.concurrent.CountDownLatch? = null
+    var loadGate: java.util.concurrent.CountDownLatch? = null
     var translateFailure: NativeFailure? = null
     var lastThreads = 0
     var lastBeam = -1
@@ -147,7 +153,11 @@ private class FakeTranslateBridge : TranslateNativeBridge {
     override fun pinCurrentThreadToBigCores(): Int { pinCalls++; if (pinThrows) throw RuntimeException("pin"); return pinResult }
     override fun load(corePath: String, sourcePath: String, sourceInputPath: String, targetPath: String, targetOutputPath: String, threads: Int): Long {
         loads.add(listOf(corePath, sourcePath, sourceInputPath, targetPath, targetOutputPath))
+        loadCount++
         lastThreads = threads
+        loadStarted?.countDown()
+        loadGate?.await()
+        if (failOnLoadIndex == loadCount) throw NativeFailure("load failure #$loadCount")
         loadFailure?.let { throw it }
         return nextHandle++
     }
@@ -337,5 +347,87 @@ class TranslateCoordinatorTest {
         bridge.translateFailure = NativeFailure("decode failed")
         try { c.translate("hello"); fail() } catch (e: TinyAsrException.Inference) { assertEquals("decode failed", e.message) }
         c.close()
+    }
+
+    @Test fun whitespaceBlankReturnsEmptyWithoutNativeCalls() = runTest {
+        val bridge = FakeTranslateBridge(); val files = files()
+        val c = TranslateCoordinator(config(models = files), catalog, bridge)
+        assertTrue(c.translate("   \n\t  ").isEmpty())
+        assertTrue(bridge.loads.isEmpty())
+        assertTrue(bridge.translateCalls.isEmpty())
+        assertFalse(c.isPrepared)
+        c.close()
+    }
+
+    @Test fun failedSwitchLoadKeepsPreviousPreparedPair() = runTest {
+        val bridge = FakeTranslateBridge()
+        val faEn = files("a_"); val enFa = files("b_")
+        val source = object : TranslateModelSource {
+            override suspend fun resolve(source: Language, target: Language): TranslateFiles? =
+                if (source.code == "fa" && target.code == "en") faEn else enFa
+        }
+        val c = TranslateCoordinator(config(source = source), catalog, bridge)
+        c.prepare()
+        assertEquals("fa", c.preparedPair!!.source.code)
+        bridge.failOnLoadIndex = 2
+        try { c.switchPair(Language.ENGLISH, Language.PERSIAN); fail("expected load failure") }
+        catch (e: TinyAsrException.Inference) { assertTrue(e.message!!.contains("load failure #2")) }
+        assertEquals("fa", c.preparedPair!!.source.code)
+        assertEquals("en", c.preparedPair!!.target.code)
+        assertTrue(c.isPrepared)
+        assertTrue(bridge.freed.isEmpty())
+        assertEquals("translated[1]:ok", c.translate("ok"))
+        c.close()
+    }
+
+    @Test fun cancellationAndCloseDuringNativeLoadFreeHandleExactlyOnce() = runTest {
+        val bridge = FakeTranslateBridge(); val files = files()
+        val started = java.util.concurrent.CountDownLatch(1)
+        val gate = java.util.concurrent.CountDownLatch(1)
+        bridge.loadStarted = started; bridge.loadGate = gate
+        val c = TranslateCoordinator(config(models = files), catalog, bridge)
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default).async { runCatching { c.prepare() } }
+        assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        job.cancel()
+        gate.countDown()
+        runCatching { job.await() }
+        val deadline = System.currentTimeMillis() + 5_000
+        while (bridge.freed.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertEquals(listOf(1L), bridge.freed)
+        assertFalse(c.isPrepared)
+        c.close()
+
+        val bridge2 = FakeTranslateBridge(); val started2 = java.util.concurrent.CountDownLatch(1); val gate2 = java.util.concurrent.CountDownLatch(1)
+        bridge2.loadStarted = started2; bridge2.loadGate = gate2
+        val c2 = TranslateCoordinator(config(models = files), catalog, bridge2)
+        val job2 = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default).async { runCatching { c2.prepare() } }
+        assertTrue(started2.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        c2.close()
+        assertFalse(c2.isPrepared)
+        gate2.countDown()
+        val result2 = job2.await()
+        assertTrue(result2.exceptionOrNull() is TinyAsrException.EngineClosed)
+        val deadline2 = System.currentTimeMillis() + 5_000
+        while (bridge2.freed.isEmpty() && System.currentTimeMillis() < deadline2) Thread.sleep(10)
+        assertEquals(listOf(1L), bridge2.freed)
+        Thread.sleep(100)
+        assertEquals("handle must be freed exactly once", listOf(1L), bridge2.freed)
+        c2.close(); c2.close()
+        Thread.sleep(100)
+        assertEquals(listOf(1L), bridge2.freed)
+    }
+
+    @Test fun nativeWorkerRunsTasksAndRejectsWorkAfterClose() = runBlocking {
+        val w = NativeWorker("native-worker-test")
+        assertEquals(42, w.run { 42 })
+        val ran = java.util.concurrent.CountDownLatch(1)
+        w.submit { ran.countDown() }
+        assertTrue(ran.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        w.close()
+        w.close()
+        val failed = runCatching { w.run { 1 } }.isFailure
+        assertTrue("run after close must fail", failed)
+        // submit after close is a safe no-op
+        w.submit { }
     }
 }

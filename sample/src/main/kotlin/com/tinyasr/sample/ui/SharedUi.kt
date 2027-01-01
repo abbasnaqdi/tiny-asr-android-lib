@@ -175,14 +175,21 @@ internal fun NeoSwitch(
     val track = if (checked) cs.primary else cs.outline
     Box(
         modifier
-            .size(width = 52.dp, height = 32.dp)
+            .size(width = 60.dp, height = 48.dp)
             .clip(CircleShape)
-            .background(track)
-            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
-            .padding(4.dp),
-        contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(24.dp).clip(CircleShape).background(if (checked) cs.onPrimary else cs.surfaceContainerLowest))
+        Box(
+            Modifier
+                .size(width = 52.dp, height = 32.dp)
+                .clip(CircleShape)
+                .background(track)
+                .padding(4.dp),
+            contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            Box(Modifier.size(24.dp).clip(CircleShape).background(if (checked) cs.onPrimary else cs.surfaceContainerLowest))
+        }
     }
 }
 
@@ -208,7 +215,7 @@ internal fun NeoSegmented(
             Box(
                 Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .height(48.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (selected) cs.primaryContainer else Color.Transparent)
                     .clickable(enabled = enabled, role = Role.Tab) { onSelect(index) }

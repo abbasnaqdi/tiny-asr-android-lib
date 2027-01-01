@@ -1,6 +1,10 @@
 package com.tinyasr.sample.ime
 
 import android.content.Context
+import android.content.Intent
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tinyasr.android.Language
@@ -68,6 +72,8 @@ class ImeInstrumentedTest {
                 ime.translateTargetTitle(), ime.translateAutoTarget(), ime.translateTargetButtonLabel(), ime.options(), ime.numberRow(),
                 ime.keyboardOptionsTitle(), ime.layoutEnglish(), ime.layoutPersian(), ime.capsLock(), ime.translationSameLanguage(),
                 ime.statusDownloading("core", 1, 2), ime.statusDownloading("tt_fa", 1, 2), ime.statusDownloading("tt_en_in", 1, 2),
+                ime.close(), ime.noLanguagesFound(), ime.done(), ime.zwnj(), ime.actionSearch(), ime.actionSend(),
+                ime.actionNext(), ime.actionDone(), ime.actionGo(), ime.actionPrevious(), ime.switchKeyboard(),
             )) assertTrue(f.isNotBlank())
             for (e in errors) assertTrue(ime.error(e).isNotBlank())
         }
@@ -100,11 +106,11 @@ class ImeInstrumentedTest {
             sh("ime enable com.tinyasr.sample/.ime.VoiceImeService")
             sh("ime set com.tinyasr.sample/.ime.VoiceImeService")
             val unit = instr.targetContext.packageManager.resolveActivity(
-                android.content.Intent().setClassName(instr.context.packageName, "com.tinyasr.sample.ime.ImeTestActivity"),
+                android.content.Intent().setClassName(instr.targetContext.packageName, "com.tinyasr.sample.ime.ImeTestActivity"),
                 0,
             )
             assertNotNull("test activity should resolve", unit)
-            sh("am start -n ${instr.context.packageName}/com.tinyasr.sample.ime.ImeTestActivity")
+            sh("am start -n ${instr.targetContext.packageName}/com.tinyasr.sample.ime.ImeTestActivity")
             val deadline = System.currentTimeMillis() + 8_000
             var bound = false
             while (System.currentTimeMillis() < deadline) {
@@ -143,4 +149,120 @@ class ImeInstrumentedTest {
         AppPrefs.clear(context)
     }
 
+
+    @Test fun realInputConnectionHelpersBackspaceSelectionClearAndEditorAction() {
+        val instr = InstrumentationRegistry.getInstrumentation()
+        val activity = instr.startActivitySync(
+            Intent(instr.targetContext, ImeTestActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        try {
+            instr.runOnMainSync {
+                val edit = activity.findViewById<EditText>(android.R.id.edit)
+                edit.setText("abc😀")
+                edit.setSelection(edit.length())
+                val ic1 = edit.onCreateInputConnection(EditorInfo())!!
+                // Code-point-safe backspace removes the surrogate-pair emoji as one unit.
+                assertTrue(VoiceImeService.performBackspace(ic1))
+                assertEquals("abc", edit.text.toString())
+                // Existing selection is deleted first instead of a single char before selection end.
+                edit.setText("hello world")
+                edit.setSelection(0, 5)
+                val ic2 = edit.onCreateInputConnection(EditorInfo())!!
+                assertTrue(VoiceImeService.performBackspace(ic2))
+                assertEquals(" world", edit.text.toString())
+                // Clear suffix only when cursor is collapsed and suffix matches exactly.
+                edit.setText("keep")
+                edit.setSelection(4)
+                val ic3 = edit.onCreateInputConnection(EditorInfo())!!
+                assertTrue(VoiceImeService.deleteInsertedTextAtCursor(ic3, "keep"))
+                assertEquals("", edit.text.toString())
+                edit.setText("hi😀")
+                edit.setSelection(edit.length())
+                val ic4 = edit.onCreateInputConnection(EditorInfo())!!
+                assertTrue(VoiceImeService.deleteInsertedTextAtCursor(ic4, "hi😀"))
+                assertEquals("", edit.text.toString())
+                edit.setText("keep")
+                edit.setSelection(4)
+                val ic5 = edit.onCreateInputConnection(EditorInfo())!!
+                assertFalse(VoiceImeService.deleteInsertedTextAtCursor(ic5, "x"))
+                assertFalse(VoiceImeService.deleteInsertedTextAtCursor(ic5, "keepkeep"))
+                assertFalse(VoiceImeService.deleteInsertedTextAtCursor(ic5, ""))
+                assertEquals("keep", edit.text.toString())
+                edit.setSelection(0, 2)
+                val ic6 = edit.onCreateInputConnection(EditorInfo())!!
+                assertFalse(VoiceImeService.deleteInsertedTextAtCursor(ic6, "keep"))
+                // Editor action path.
+                var actionSeen = -1
+                edit.setText("search me")
+                edit.imeOptions = EditorInfo.IME_ACTION_SEARCH
+                edit.setOnEditorActionListener { _, actionId, _ -> actionSeen = actionId; true }
+                val actionInfo = EditorInfo().apply { imeOptions = EditorInfo.IME_ACTION_SEARCH }
+                val ic7 = edit.onCreateInputConnection(actionInfo)!!
+                assertTrue(VoiceImeService.performEditorEnter(ic7, actionInfo))
+                assertEquals(EditorInfo.IME_ACTION_SEARCH, actionSeen)
+                val noActionInfo = EditorInfo().apply { imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_ENTER_ACTION }
+                assertFalse(VoiceImeService.performEditorEnter(ic7, noActionInfo))
+                assertFalse(VoiceImeService.performEditorEnter(ic7, EditorInfo().apply { imeOptions = EditorInfo.IME_ACTION_NONE }))
+            }
+        } finally {
+            instr.runOnMainSync { activity.finish() }
+        }
+    }
+
+    @Test fun editorInfoAndInputKindMappingsCoverActionsAndTypes() {
+        assertEquals(ImeEditorAction.Default, VoiceImeService.editorActionOf(null))
+        assertEquals(ImeEditorAction.Default, VoiceImeService.editorActionOf(EditorInfo().apply { imeOptions = EditorInfo.IME_ACTION_UNSPECIFIED }))
+        assertEquals(ImeEditorAction.None, VoiceImeService.editorActionOf(EditorInfo().apply { imeOptions = EditorInfo.IME_ACTION_NONE }))
+        assertEquals(ImeEditorAction.Go, VoiceImeService.editorActionOf(EditorInfo().apply { imeOptions = EditorInfo.IME_ACTION_GO }))
+        assertEquals(ImeEditorAction.Search, VoiceImeService.editorActionOf(EditorInfo().apply { imeOptions = EditorInfo.IME_ACTION_SEARCH }))
+        assertEquals(ImeEditorAction.Send, VoiceImeService.editorActionOf(EditorInfo().apply { imeOptions = EditorInfo.IME_ACTION_SEND }))
+        assertEquals(ImeEditorAction.Next, VoiceImeService.editorActionOf(EditorInfo().apply { imeOptions = EditorInfo.IME_ACTION_NEXT }))
+        assertEquals(ImeEditorAction.Done, VoiceImeService.editorActionOf(EditorInfo().apply { imeOptions = EditorInfo.IME_ACTION_DONE }))
+        assertEquals(ImeEditorAction.Previous, VoiceImeService.editorActionOf(EditorInfo().apply { imeOptions = EditorInfo.IME_ACTION_PREVIOUS }))
+        assertEquals(
+            ImeEditorAction.Default,
+            VoiceImeService.editorActionOf(EditorInfo().apply { imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_ENTER_ACTION })
+        )
+        assertEquals(ImeInputKind.Text, VoiceImeService.inputKindOf(null))
+        assertEquals(ImeInputKind.Number, VoiceImeService.inputKindOf(EditorInfo().apply { inputType = InputType.TYPE_CLASS_NUMBER }))
+        assertEquals(ImeInputKind.Password, VoiceImeService.inputKindOf(EditorInfo().apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD }))
+        assertEquals(ImeInputKind.Phone, VoiceImeService.inputKindOf(EditorInfo().apply { inputType = InputType.TYPE_CLASS_PHONE }))
+        assertEquals(ImeInputKind.Email, VoiceImeService.inputKindOf(EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS }))
+        assertEquals(ImeInputKind.Email, VoiceImeService.inputKindOf(EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT }))
+        assertEquals(ImeInputKind.Uri, VoiceImeService.inputKindOf(EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }))
+        assertEquals(ImeInputKind.Password, VoiceImeService.inputKindOf(EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }))
+        assertEquals(ImeInputKind.Password, VoiceImeService.inputKindOf(EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD }))
+        assertEquals(ImeInputKind.Text, VoiceImeService.inputKindOf(EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }))
+    }
+
+    @Test fun appPrefsRoundTripsRecognitionKeyboardAndLayoutSettings() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        AppPrefs.clear(context)
+        val prefs = AppPrefs(context)
+        assertEquals("auto", prefs.recognitionLanguage())
+        assertEquals("english", prefs.keyboardLayout() ?: "english")
+        prefs.setRecognitionLanguage("fa")
+        prefs.setKeyboardLanguage("fa")
+        prefs.setKeyboardTranslateEnabled(true)
+        prefs.setKeyboardTranslateTarget("en")
+        prefs.setKeyboardNumberRow(false)
+        prefs.setKeyboardLayout("persian")
+        prefs.setAutoModelUpdates(false)
+        prefs.setTranslationEnabled(true)
+        prefs.setTranslationTarget("fa")
+        val reread = AppPrefs(context)
+        assertEquals("fa", reread.recognitionLanguage())
+        assertEquals("fa", reread.keyboardLanguage())
+        assertTrue(reread.keyboardTranslateEnabled())
+        assertEquals("en", reread.keyboardTranslateTarget())
+        assertFalse(reread.keyboardNumberRow())
+        assertEquals("persian", reread.keyboardLayout())
+        assertFalse(reread.autoModelUpdates())
+        assertTrue(reread.translationEnabled())
+        assertEquals("fa", reread.translationTarget())
+        reread.setKeyboardTranslateTarget(null)
+        assertNull(AppPrefs(context).keyboardTranslateTarget())
+        AppPrefs.clear(context)
+    }
 }

@@ -17,6 +17,10 @@ interface AppPreferences {
     fun setThemeMode(mode: ThemeMode)
     fun appLanguage(): AppLanguage
     fun setAppLanguage(language: AppLanguage)
+    /** Persisted main-screen recognition language code ("auto" or a catalog code). */
+    fun recognitionLanguage(): String = "auto"
+    fun setRecognitionLanguage(code: String) {}
+
     /** Persisted voice-keyboard recognition language code ("auto" or a catalog code), null if unset. */
     fun keyboardLanguage(): String?
     fun setKeyboardLanguage(code: String)
@@ -40,6 +44,10 @@ interface AppPreferences {
     /** Gboard-style top number row (default on). */
     fun keyboardNumberRow(): Boolean = true
     fun setKeyboardNumberRow(enabled: Boolean) {}
+
+    /** Persisted typing layout for the keyboard ("english"/"persian"), null if not yet chosen. */
+    fun keyboardLayout(): String? = null
+    fun setKeyboardLayout(layout: String) {}
 
     /** Automatically check and apply model updates on app launch (manual check is always available). */
     fun autoModelUpdates(): Boolean = true

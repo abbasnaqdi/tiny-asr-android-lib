@@ -1,7 +1,11 @@
 package com.tinyasr.sample.ime
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -13,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,10 +32,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,17 +53,27 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tinyasr.android.Language
 import com.tinyasr.android.LanguageInfo
 import com.tinyasr.android.TranslateLanguageInfo
+import com.tinyasr.android.TinyTranslateCatalog
 import com.tinyasr.sample.domain.Transcript
 import com.tinyasr.sample.ui.AppIcon
 import com.tinyasr.sample.ui.AppIcons
@@ -81,19 +96,20 @@ data class ImePanelActions(
     val onTranslateToggle: () -> Unit = {},
     val onSelectTranslateTarget: (String?) -> Unit = {},
     val onToggleNumberRow: (Boolean) -> Unit = {},
+    val onSelectTypingLayout: (ImeTypingLayout) -> Unit = {},
+    val onSwitchKeyboard: () -> Unit = {},
 )
 
 private enum class ImePage { Letters, Numbers, Symbols }
-private enum class TypingLayout { English, Persian }
 private enum class ShiftState { Off, Single, Caps }
 private enum class ImeOverlay { None, VoiceLanguages, TranslateTargets, Options }
 
-/**
- * Gboard-style Compose keyboard: large ergonomic keys, optional top number row, English QWERTY +
- * Persian layouts, numbers/symbols pages, shift/caps, hold-to-delete backspace, prominent mic key,
- * voice-language picker for all 94 catalog languages, optional speech translation (TinyTranslate)
- * with target picker, and a compact toolbar. No brand text and no transcript preview — dictated
- * and translated text goes only into the focused input field via InputConnection.
+/** Gboard-style Compose keyboard: large ergonomic keys, optional top number row, English QWERTY +
+ * Persian layouts with localized digits/punctuation/ZWNJ, numbers/symbols pages, shift/caps,
+ * hold-to-delete backspace, prominent mic key, searchable voice-language picker for all 94 catalog
+ * languages, optional speech translation (TinyTranslate) with searchable target picker, editor-action
+ * aware Enter key, and a compact toolbar. No brand text and no transcript preview — dictated and
+ * translated text goes only into the focused input field via InputConnection.
  */
 @Composable
 fun VoiceImePanel(
@@ -102,156 +118,327 @@ fun VoiceImePanel(
     strings: ImeStrings,
     actions: ImePanelActions,
     translateLanguages: List<TranslateLanguageInfo> = emptyList(),
+    translateCatalog: TinyTranslateCatalog? = null,
 ) {
     val kb = gboardKeyboardPalette()
     val cs = MaterialTheme.colorScheme
+    val compactHeight = LocalConfiguration.current.screenHeightDp < 420
     var page by rememberSaveable { mutableStateOf(ImePage.Letters) }
-    var layout by rememberSaveable { mutableStateOf(if (state.language == Language.PERSIAN) TypingLayout.Persian else TypingLayout.English) }
+    var layout by rememberSaveable { mutableStateOf(state.typingLayout) }
     var shiftMode by rememberSaveable { mutableStateOf(ShiftState.Off) }
     var overlay by rememberSaveable { mutableStateOf(ImeOverlay.None) }
     var query by rememberSaveable { mutableStateOf("") }
+    var searchLayout by rememberSaveable { mutableStateOf(ImeTypingLayout.English) }
+    var autoCap by rememberSaveable { mutableStateOf(false) }
+    var lastSpaceTap by rememberSaveable { mutableStateOf(false) }
+    var pickerSearchMode by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(state.language, state.detectedLanguage) {
-        when (val lang = if (state.language == Language.AUTO) state.detectedLanguage else state.language) {
-            Language.PERSIAN -> layout = TypingLayout.Persian
-            Language.ENGLISH -> layout = TypingLayout.English
-            null -> Unit
-            else -> Unit
+    LaunchedEffect(state.typingLayout) {
+        if (layout != state.typingLayout) {
+            layout = state.typingLayout
+            shiftMode = ShiftState.Off
         }
-        shiftMode = ShiftState.Off
     }
-    LaunchedEffect(state.listening, state.preparing, state.translating) {
+    LaunchedEffect(layout) { shiftMode = ShiftState.Off }
+    LaunchedEffect(state.presentationRevision) {
+        overlay = ImeOverlay.None
+        query = ""
+        pickerSearchMode = false
+    }
+    LaunchedEffect(state.inputKind, state.presentationRevision) {
+        page = if (state.inputKind == ImeInputKind.Number || state.inputKind == ImeInputKind.Phone) ImePage.Numbers else ImePage.Letters
+    }
+    LaunchedEffect(state.listening, state.preparing, state.translating, state.presentationRevision) {
         if (state.listening || state.preparing || state.translating) overlay = ImeOverlay.None
+        autoCap = false
+        lastSpaceTap = false
     }
 
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(kb.background)
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(top = 2.dp, bottom = 6.dp)
-            .testTag("ime_panel"),
-    ) {
-        val autoDetected = if (state.language == Language.AUTO && state.detectedLanguage != null) {
-            languages.firstOrNull { it.code.equals(state.detectedLanguage.code, ignoreCase = true) }?.nativeName
-                ?: state.detectedLanguage.code.uppercase()
-        } else null
-        val voiceLanguageLabel = if (autoDetected != null) strings.languageLabel(Language.AUTO) + " · " + autoDetected else strings.languageLabel(state.language)
-        KeyboardToolbar(
-            state = state,
-            strings = strings,
-            actions = actions,
-            translateLanguages = translateLanguages,
-            kb = kb,
-            errorColor = cs.error,
-            voiceLanguageLabel = voiceLanguageLabel,
-            voiceLanguageShortLabel = if (state.language == Language.AUTO) strings.languageLabel(Language.AUTO) else voiceLanguageLabel,
-            onOverlay = { next ->
-                overlay = if (overlay == next) ImeOverlay.None else next
-                query = ""
-            },
-        )
-        Spacer(Modifier.height(4.dp))
-        when (overlay) {
-            ImeOverlay.VoiceLanguages -> VoiceLanguagePicker(
-                languages = languages,
-                selected = state.language,
-                query = query,
-                onQuery = { query = it },
-                strings = strings,
-                kb = kb,
-                onSelect = { lang -> actions.onSelectLanguage(lang); overlay = ImeOverlay.None; query = "" },
-            )
-            ImeOverlay.TranslateTargets -> TranslateTargetPicker(
-                languages = translateLanguages,
-                selected = state.translateTarget,
-                resolvedTarget = state.resolvedTarget,
-                query = query,
-                onQuery = { query = it },
-                strings = strings,
-                kb = kb,
-                onSelect = { code -> actions.onSelectTranslateTarget(code); overlay = ImeOverlay.None; query = "" },
-            )
-            ImeOverlay.Options -> KeyboardOptionsPanel(
-                state = state,
-                strings = strings,
-                actions = actions,
-                kb = kb,
-                onOpenLanguages = { overlay = ImeOverlay.VoiceLanguages; query = "" },
-                onOpenTranslateTargets = { overlay = ImeOverlay.TranslateTargets; query = "" },
-            )
-            ImeOverlay.None -> {
-                val spaceLabel = if (layout == TypingLayout.Persian) strings.layoutPersian() else strings.layoutEnglish()
-                when (page) {
-                    ImePage.Letters -> {
-                        if (state.numberRow) {
-                            NumberRow(kb = kb, actions = actions, persian = layout == TypingLayout.Persian)
-                            Spacer(Modifier.height(6.dp))
-                        }
-                        if (layout == TypingLayout.English) {
-                            EnglishLayout(
-                                shiftMode = shiftMode,
+    val selectedLanguageInfo = if (state.language == Language.AUTO) null else {
+        languages.firstOrNull { it.code.equals(state.language.code, ignoreCase = true) }
+    }
+    val autoDetected = if (state.language == Language.AUTO && state.detectedLanguage != null) {
+        languages.firstOrNull { it.code.equals(state.detectedLanguage.code, ignoreCase = true) }?.nativeName
+            ?: state.detectedLanguage.code.uppercase()
+    } else null
+    val voiceLanguageLabel = when {
+        autoDetected != null -> strings.languageLabel(Language.AUTO) + " · " + autoDetected
+        selectedLanguageInfo != null -> selectedLanguageInfo.nativeName
+        else -> strings.languageLabel(state.language)
+    }
+    val voiceLanguageShortLabel = when {
+        state.language == Language.AUTO -> strings.languageLabel(Language.AUTO)
+        selectedLanguageInfo != null && state.language != Language.ENGLISH && state.language != Language.PERSIAN -> selectedLanguageInfo.code.uppercase()
+        else -> voiceLanguageLabel
+    }
+    val effectiveSource = if (state.language == Language.AUTO) state.detectedLanguage else state.language
+    val busy = state.listening || state.translating || state.preparing
+    val micBusy = busy
+    val quickKey = when (state.inputKind) {
+        ImeInputKind.Email -> "@"
+        ImeInputKind.Uri -> "/"
+        else -> if (layout == ImeTypingLayout.Persian) "،" else ","
+    }
+    val toggleLayout: () -> Unit = {
+        val next = if (layout == ImeTypingLayout.English) ImeTypingLayout.Persian else ImeTypingLayout.English
+        layout = next
+        shiftMode = ShiftState.Off
+        autoCap = false
+        lastSpaceTap = false
+        actions.onSelectTypingLayout(next)
+    }
+    val autoCapAllowed = layout == ImeTypingLayout.English && state.inputKind == ImeInputKind.Text
+    // Gboard-style text helpers: sentence auto-capitalization and double-space → period.
+    val effectiveActions = actions.copy(
+        onKey = { text ->
+            actions.onKey(text)
+            lastSpaceTap = false
+            if (autoCapAllowed) autoCap = text == "." || text == "!" || text == "?"
+        },
+        onBackspace = {
+            actions.onBackspace()
+            lastSpaceTap = false
+            if (autoCapAllowed) autoCap = false
+        },
+        onSpace = {
+            if (autoCapAllowed && lastSpaceTap) {
+                actions.onBackspace()
+                actions.onKey(".")
+                lastSpaceTap = false
+                autoCap = true
+            } else {
+                actions.onSpace()
+                lastSpaceTap = autoCapAllowed
+            }
+        },
+        onEnter = {
+            actions.onEnter()
+            lastSpaceTap = false
+            if (autoCapAllowed) autoCap = true
+        },
+        onMic = {
+            lastSpaceTap = false
+            autoCap = false
+            actions.onMic()
+        },
+        onClear = {
+            lastSpaceTap = false
+            autoCap = false
+            actions.onClear()
+        },
+    )
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .background(kb.background)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(top = 2.dp, bottom = 6.dp)
+                .testTag("ime_panel"),
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                if (overlay == ImeOverlay.None) {
+                    KeyboardToolbar(
+                        state = state,
+                        strings = strings,
+                        actions = effectiveActions,
+                        translateLanguages = translateLanguages,
+                        kb = kb,
+                        errorColor = cs.error,
+                        voiceLanguageLabel = voiceLanguageLabel,
+                        voiceLanguageShortLabel = voiceLanguageShortLabel,
+                        onOverlay = { next ->
+                            val resolved = if (overlay == next) ImeOverlay.None else next
+                            overlay = resolved
+                            query = ""
+                            if (resolved == ImeOverlay.VoiceLanguages || resolved == ImeOverlay.TranslateTargets) {
+                                searchLayout = ImeTypingLayout.English
+                                pickerSearchMode = false
+                            }
+                        },
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
+                when (overlay) {
+                    ImeOverlay.VoiceLanguages -> {
+                        VoiceLanguagePicker(
+                            languages = languages,
+                            selected = state.language,
+                            query = query,
+                            searchMode = pickerSearchMode,
+                            onStartSearch = { pickerSearchMode = true },
+                            strings = strings,
+                            kb = kb,
+                            compactHeight = compactHeight,
+                            onSelect = { lang -> actions.onSelectLanguage(lang); overlay = ImeOverlay.None; query = ""; pickerSearchMode = false },
+                            onClose = { overlay = ImeOverlay.None; query = ""; pickerSearchMode = false },
+                            onClear = { query = ""; pickerSearchMode = false },
+                        )
+                        if (pickerSearchMode) {
+                            SearchKeypad(
+                                layout = searchLayout,
+                                onToggleLayout = { searchLayout = if (searchLayout == ImeTypingLayout.English) ImeTypingLayout.Persian else ImeTypingLayout.English },
+                                onKey = { query = appendSearchQuery(query, it) },
+                                onBackspace = { query = dropLastCodePoint(query) },
+                                onDone = { overlay = ImeOverlay.None; query = ""; pickerSearchMode = false },
                                 strings = strings,
-                                actions = actions,
                                 kb = kb,
-                                spaceLabel = spaceLabel,
-                                micBusy = state.listening || state.translating,
-                                onShift = {
-                                    shiftMode = when (shiftMode) {
-                                        ShiftState.Off -> ShiftState.Single
-                                        ShiftState.Single -> ShiftState.Caps
-                                        ShiftState.Caps -> ShiftState.Off
-                                    }
-                                },
-                                onLetter = { ch ->
-                                    actions.onKey(if (shiftMode != ShiftState.Off) ch.uppercaseChar().toString() else ch.toString())
-                                    if (shiftMode == ShiftState.Single) shiftMode = ShiftState.Off
-                                },
-                                onLayoutToggle = { layout = TypingLayout.Persian; shiftMode = ShiftState.Off },
-                                onPage = { page = it },
-                            )
-                        } else {
-                            PersianLayout(
-                                strings = strings,
-                                actions = actions,
-                                kb = kb,
-                                spaceLabel = spaceLabel,
-                                micBusy = state.listening || state.translating,
-                                onLayoutToggle = { layout = TypingLayout.English },
-                                onPage = { page = it },
+                                compactHeight = compactHeight,
                             )
                         }
                     }
-                    ImePage.Numbers -> SymbolPage(
-                        rows = listOf(
-                            "1234567890".map { it.toString() },
-                            "@#\$_&-+()/".map { it.toString() },
-                            listOf("*", "\"", "'", ":", ";", "!", "?"),
-                        ),
-                        leftKey = "#+=",
-                        onLeftKey = { page = ImePage.Symbols },
-                        leftDesc = strings.symbols(),
-                        onLetters = { page = ImePage.Letters },
+                    ImeOverlay.TranslateTargets -> {
+                        TranslateTargetPicker(
+                            languages = translateLanguages,
+                            selected = state.translateTarget,
+                            resolvedTarget = state.resolvedTarget,
+                            source = effectiveSource,
+                            translateCatalog = translateCatalog,
+                            query = query,
+                            searchMode = pickerSearchMode,
+                            onStartSearch = { pickerSearchMode = true },
+                            strings = strings,
+                            kb = kb,
+                            compactHeight = compactHeight,
+                            onSelect = { code -> actions.onSelectTranslateTarget(code); overlay = ImeOverlay.None; query = ""; pickerSearchMode = false },
+                            onClose = { overlay = ImeOverlay.None; query = ""; pickerSearchMode = false },
+                            onClear = { query = ""; pickerSearchMode = false },
+                        )
+                        if (pickerSearchMode) {
+                            SearchKeypad(
+                                layout = searchLayout,
+                                onToggleLayout = { searchLayout = if (searchLayout == ImeTypingLayout.English) ImeTypingLayout.Persian else ImeTypingLayout.English },
+                                onKey = { query = appendSearchQuery(query, it) },
+                                onBackspace = { query = dropLastCodePoint(query) },
+                                onDone = { overlay = ImeOverlay.None; query = ""; pickerSearchMode = false },
+                                strings = strings,
+                                kb = kb,
+                                compactHeight = compactHeight,
+                            )
+                        }
+                    }
+                    ImeOverlay.Options -> KeyboardOptionsPanel(
+                        state = state,
                         strings = strings,
                         actions = actions,
                         kb = kb,
-                        micBusy = state.listening || state.translating,
+                        languages = languages,
+                        translateLanguages = translateLanguages,
+                        compactHeight = compactHeight,
+                        onClose = { overlay = ImeOverlay.None; query = "" },
+                        onOpenLanguages = { overlay = ImeOverlay.VoiceLanguages; query = ""; pickerSearchMode = false; searchLayout = ImeTypingLayout.English },
+                        onOpenTranslateTargets = { overlay = ImeOverlay.TranslateTargets; query = ""; pickerSearchMode = false; searchLayout = ImeTypingLayout.English },
+                        onSwitchKeyboard = {
+                            overlay = ImeOverlay.None
+                            actions.onSwitchKeyboard()
+                        },
                     )
-                    ImePage.Symbols -> SymbolPage(
-                        rows = listOf(
-                            listOf("[", "]", "{", "}", "#", "%", "^", "*", "+", "="),
-                            listOf("_", "\\", "|", "~", "<", ">", "€", "£", "¥", "•"),
-                            listOf("`", "\"", "'", ":", ";", "!", "?"),
-                        ),
-                        leftKey = "123",
-                        onLeftKey = { page = ImePage.Numbers },
-                        leftDesc = strings.numbersKey(),
-                        onLetters = { page = ImePage.Letters },
-                        strings = strings,
-                        actions = actions,
-                        kb = kb,
-                        micBusy = state.listening || state.translating,
-                    )
+                    ImeOverlay.None -> {
+                        val persian = layout == ImeTypingLayout.Persian
+                        val spaceLabel = if (persian) strings.layoutPersian() else strings.layoutEnglish()
+                        when (page) {
+                            ImePage.Letters -> {
+                                if (state.numberRow) {
+                                    NumberRow(kb = kb, actions = effectiveActions, persian = persian)
+                                    Spacer(Modifier.height(6.dp))
+                                }
+                                if (!persian) {
+                                    val displayShift = if (shiftMode == ShiftState.Off && autoCapAllowed && autoCap) ShiftState.Single else shiftMode
+                                    EnglishLayout(
+                                        shiftMode = displayShift,
+                                        strings = strings,
+                                        actions = effectiveActions,
+                                        kb = kb,
+                                        spaceLabel = spaceLabel,
+                                        micBusy = micBusy,
+                                        editorAction = state.editorAction,
+                                        quickKey = quickKey,
+                                        onShift = {
+                                            if (shiftMode == ShiftState.Off && autoCapAllowed && autoCap) {
+                                                autoCap = false
+                                            } else {
+                                                shiftMode = when (shiftMode) {
+                                                    ShiftState.Off -> ShiftState.Single
+                                                    ShiftState.Single -> ShiftState.Caps
+                                                    ShiftState.Caps -> ShiftState.Off
+                                                }
+                                            }
+                                        },
+                                        onLetter = { ch ->
+                                            val upper = shiftMode != ShiftState.Off || (autoCapAllowed && autoCap)
+                                            effectiveActions.onKey(if (upper) ch.uppercaseChar().toString() else ch.toString())
+                                            if (shiftMode == ShiftState.Single) shiftMode = ShiftState.Off
+                                        },
+                                        onLayoutToggle = toggleLayout,
+                                        onPage = { page = it },
+                                    )
+                                } else {
+                                    PersianLayout(
+                                        strings = strings,
+                                        actions = effectiveActions,
+                                        kb = kb,
+                                        spaceLabel = spaceLabel,
+                                        micBusy = micBusy,
+                                        editorAction = state.editorAction,
+                                        quickKey = quickKey,
+                                        onLayoutToggle = toggleLayout,
+                                        onPage = { page = it },
+                                    )
+                                }
+                            }
+                            ImePage.Numbers -> SymbolPage(
+                                rows = if (persian) {
+                                    listOf(
+                                        "۱۲۳۴۵۶۷۸۹۰".map { it.toString() },
+                                        "@#\$_&-+()/".map { it.toString() },
+                                        listOf("؟", "؛", "،", "«", "»", "٪", "ـ"),
+                                    )
+                                } else {
+                                    listOf(
+                                        "1234567890".map { it.toString() },
+                                        "@#\$_&-+()/".map { it.toString() },
+                                        listOf("*", "\"", "'", ":", ";", "!", "?"),
+                                    )
+                                },
+                                leftKey = "#+=",
+                                onLeftKey = { page = ImePage.Symbols },
+                                leftDesc = strings.symbols(),
+                                onLetters = { page = ImePage.Letters },
+                                persian = persian,
+                                editorAction = state.editorAction,
+                                strings = strings,
+                                actions = effectiveActions,
+                                kb = kb,
+                                micBusy = micBusy,
+                            )
+                            ImePage.Symbols -> SymbolPage(
+                                rows = if (persian) {
+                                    listOf(
+                                        listOf("٪", "×", "÷", "+", "-", "=", "*", "/", "^", "_"),
+                                        listOf("«", "»", "“", "”", "„", "‹", "›", "|", "~", "•"),
+                                        listOf("؟", "؛", "،", "٫", "٬", "\u200C", "!"),
+                                    )
+                                } else {
+                                    listOf(
+                                        listOf("[", "]", "{", "}", "#", "%", "^", "*", "+", "="),
+                                        listOf("_", "\\", "|", "~", "<", ">", "€", "£", "¥", "•"),
+                                        listOf("`", "\"", "'", ":", ";", "!", "?"),
+                                    )
+                                },
+                                leftKey = "123",
+                                onLeftKey = { page = ImePage.Numbers },
+                                leftDesc = strings.numbersKey(),
+                                onLetters = { page = ImePage.Letters },
+                                persian = persian,
+                                editorAction = state.editorAction,
+                                strings = strings,
+                                actions = effectiveActions,
+                                kb = kb,
+                                micBusy = micBusy,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -277,6 +464,7 @@ private fun KeyboardToolbar(
     }
     BoxWithConstraints(Modifier.fillMaxWidth().height(48.dp).background(kb.toolbar)) {
         val compact = maxWidth < 460.dp
+        val veryCompact = maxWidth < 360.dp
         Row(
             Modifier.fillMaxSize().padding(horizontal = if (compact) 2.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -288,7 +476,11 @@ private fun KeyboardToolbar(
                     color = statusColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(start = if (compact) 3.dp else 6.dp).testTag("ime_status"),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = if (compact) 3.dp else 6.dp)
+                        .testTag("ime_status")
+                        .semantics { liveRegion = LiveRegionMode.Polite },
                 )
             } else {
                 Spacer(Modifier.weight(1f))
@@ -308,7 +500,7 @@ private fun KeyboardToolbar(
                     tag = "ime_copy_button",
                     onClick = actions.onCopy,
                     tint = if (state.copied) kb.accent else kb.keyText,
-                    compact = compact,
+                    compact = veryCompact,
                 )
                 ToolbarIconButton(
                     icon = AppIcons.close(kb.keyText),
@@ -316,7 +508,7 @@ private fun KeyboardToolbar(
                     tag = "ime_clear_button",
                     onClick = actions.onClear,
                     tint = kb.keyText,
-                    compact = compact,
+                    compact = veryCompact,
                 )
             }
             Row(
@@ -352,7 +544,7 @@ private fun KeyboardToolbar(
                     tint = if (state.translateEnabled) kb.accent else kb.keyText,
                     highlighted = state.translateEnabled,
                     highlightColor = kb.accent.copy(alpha = 0.14f),
-                    compact = compact,
+                    compact = veryCompact,
                 )
                 if (state.translateEnabled) {
                     val targetCode = state.resolvedTarget?.code
@@ -389,7 +581,7 @@ private fun KeyboardToolbar(
                 tag = "ime_options_button",
                 onClick = { onOverlay(ImeOverlay.Options) },
                 tint = kb.keyText,
-                compact = compact,
+                compact = veryCompact,
             )
             ToolbarIconButton(
                 icon = AppIcons.chevronDown(kb.keyText),
@@ -397,7 +589,7 @@ private fun KeyboardToolbar(
                 tag = "ime_hide_button",
                 onClick = actions.onHide,
                 tint = kb.keyText,
-                compact = compact,
+                compact = veryCompact,
             )
         }
     }
@@ -453,11 +645,12 @@ private fun ImeTextAction(
 
 @Composable
 private fun NumberRow(kb: GboardKeyboardPalette, actions: ImePanelActions, persian: Boolean = false) {
+    val view = LocalView.current
     val latin = "1234567890"
     val persianDigits = "۱۲۳۴۵۶۷۸۹۰"
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for ((i, digit) in latin.withIndex()) {
@@ -465,10 +658,13 @@ private fun NumberRow(kb: GboardKeyboardPalette, actions: ImePanelActions, persi
             Box(
                 Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .height(42.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(kb.key)
-                    .clickable(role = Role.Button) { actions.onKey(shown) }
+                    .clickable(role = Role.Button) {
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        actions.onKey(shown)
+                    }
                     .testTag("ime_number_$digit")
                     .semantics { contentDescription = shown; role = Role.Button },
                 contentAlignment = Alignment.Center,
@@ -484,38 +680,62 @@ private fun NumberRow(kb: GboardKeyboardPalette, actions: ImePanelActions, persi
     }
 }
 
+private fun normalizeSearchText(value: String): String = value.trim().lowercase()
+    .replace('ي', 'ی')
+    .replace('ك', 'ک')
+    .replace('\u200c', ' ')
+    .replace(Regex("\\s+"), " ")
+
+private fun appendSearchQuery(query: String, value: String): String = query + value
+
+private fun dropLastCodePoint(value: String): String {
+    if (value.isEmpty()) return value
+    val cp = value.codePointBefore(value.length)
+    return value.substring(0, value.length - Character.charCount(cp))
+}
+
 @Composable
 private fun VoiceLanguagePicker(
     languages: List<LanguageInfo>,
     selected: Language,
     query: String,
-    onQuery: (String) -> Unit,
+    searchMode: Boolean,
+    onStartSearch: () -> Unit,
     strings: ImeStrings,
     kb: GboardKeyboardPalette,
+    compactHeight: Boolean,
     onSelect: (Language) -> Unit,
+    onClose: () -> Unit,
+    onClear: () -> Unit,
 ) {
     val filtered = remember(query, languages) {
-        val q = query.trim().lowercase()
+        val q = normalizeSearchText(query)
         if (q.isEmpty()) {
             val pinned = listOfNotNull(languages.firstOrNull { it.code == "en" }, languages.firstOrNull { it.code == "fa" })
             val pinnedCodes = pinned.map { it.code }.toSet()
             pinned + languages.filter { it.code !in pinnedCodes }
         } else {
             languages.filter {
-                it.displayName.lowercase().contains(q) || it.nativeName.lowercase().contains(q) ||
-                    it.code.lowercase().contains(q) || it.bcp47.lowercase().contains(q)
+                normalizeSearchText(it.displayName).contains(q) || normalizeSearchText(it.nativeName).contains(q) ||
+                    normalizeSearchText(it.code).contains(q) || normalizeSearchText(it.bcp47).contains(q) ||
+                    (strings.localizedName(it.bcp47)?.let { n -> normalizeSearchText(n).contains(q) } == true)
             }
         }
     }
     PickerScaffold(
         title = strings.languageTitle(),
         query = query,
-        onQuery = onQuery,
+        onClear = onClear,
+        onClose = onClose,
         placeholder = strings.searchLanguages(),
         tag = "ime_language_picker",
+        strings = strings,
         kb = kb,
+        compactHeight = compactHeight,
+        searchMode = searchMode,
+        onStartSearch = onStartSearch,
     ) {
-        item(key = "auto") {
+        if (query.isEmpty() && !searchMode) item(key = "auto") {
             PickerRow(
                 title = strings.automaticTitle(),
                 subtitle = strings.languageLabel(Language.AUTO),
@@ -524,6 +744,18 @@ private fun VoiceLanguagePicker(
                 tag = "ime_language_auto",
                 kb = kb,
             )
+        }
+        if (filtered.isEmpty()) {
+            item(key = "empty") {
+                Box(Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (query.isEmpty()) strings.searchLanguages() else strings.noLanguagesFound(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = kb.subtleText,
+                        modifier = Modifier.testTag(if (query.isEmpty()) "ime_search_hint" else "ime_language_empty"),
+                    )
+                }
+            }
         }
         items(filtered, key = { it.code }) { info ->
             PickerRow(
@@ -544,34 +776,50 @@ private fun TranslateTargetPicker(
     languages: List<TranslateLanguageInfo>,
     selected: Language?,
     resolvedTarget: Language?,
+    source: Language?,
+    translateCatalog: TinyTranslateCatalog?,
     query: String,
-    onQuery: (String) -> Unit,
+    searchMode: Boolean,
+    onStartSearch: () -> Unit,
     strings: ImeStrings,
     kb: GboardKeyboardPalette,
+    compactHeight: Boolean,
     onSelect: (String?) -> Unit,
+    onClose: () -> Unit,
+    onClear: () -> Unit,
 ) {
-    val filtered = remember(query, languages) {
-        val q = query.trim().lowercase()
+    val supported = remember(source, languages, translateCatalog) {
+        if (source == null || translateCatalog == null) languages
+        else languages.filter { translateCatalog.resolvePair(source, Language.of(it.code)) != null }
+    }
+    val filtered = remember(query, supported) {
+        val q = normalizeSearchText(query)
         if (q.isEmpty()) {
-            val pinned = listOfNotNull(languages.firstOrNull { it.code == "en" }, languages.firstOrNull { it.code == "fa" })
+            val pinned = listOfNotNull(supported.firstOrNull { it.code == "en" }, supported.firstOrNull { it.code == "fa" })
             val pinnedCodes = pinned.map { it.code }.toSet()
-            pinned + languages.filter { it.code !in pinnedCodes }
+            pinned + supported.filter { it.code !in pinnedCodes }
         } else {
-            languages.filter {
-                it.displayName.lowercase().contains(q) || it.nativeName.lowercase().contains(q) ||
-                    it.code.lowercase().contains(q) || it.aliases.any { a -> a.lowercase().contains(q) }
+            supported.filter {
+                normalizeSearchText(it.displayName).contains(q) || normalizeSearchText(it.nativeName).contains(q) ||
+                    normalizeSearchText(it.code).contains(q) || it.aliases.any { a -> normalizeSearchText(a).contains(q) } ||
+                    (strings.localizedName(it.bcp47)?.let { n -> normalizeSearchText(n).contains(q) } == true)
             }
         }
     }
     PickerScaffold(
         title = strings.translateTargetTitle(),
         query = query,
-        onQuery = onQuery,
+        onClear = onClear,
+        onClose = onClose,
         placeholder = strings.searchLanguages(),
         tag = "ime_translate_target_picker",
+        strings = strings,
         kb = kb,
+        compactHeight = compactHeight,
+        searchMode = searchMode,
+        onStartSearch = onStartSearch,
     ) {
-        item(key = "auto") {
+        if (query.isEmpty() && !searchMode) item(key = "auto") {
             val autoSub = resolvedTarget?.let { code ->
                 languages.firstOrNull { it.code == code.code }?.nativeName ?: code.code.uppercase()
             } ?: strings.translateAutoTarget()
@@ -583,6 +831,18 @@ private fun TranslateTargetPicker(
                 tag = "ime_translate_target_auto",
                 kb = kb,
             )
+        }
+        if (filtered.isEmpty()) {
+            item(key = "empty") {
+                Box(Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (query.isEmpty()) strings.searchLanguages() else strings.noLanguagesFound(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = kb.subtleText,
+                        modifier = Modifier.testTag(if (query.isEmpty()) "ime_search_hint" else "ime_translate_target_empty"),
+                    )
+                }
+            }
         }
         items(filtered, key = { it.code }) { info ->
             PickerRow(
@@ -602,59 +862,171 @@ private fun TranslateTargetPicker(
 private fun PickerScaffold(
     title: String,
     query: String,
-    onQuery: (String) -> Unit,
+    onClear: () -> Unit,
+    onClose: () -> Unit,
     placeholder: String,
     tag: String,
+    strings: ImeStrings,
     kb: GboardKeyboardPalette,
+    compactHeight: Boolean,
+    searchMode: Boolean,
+    onStartSearch: () -> Unit,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
-    val cs = MaterialTheme.colorScheme
     Column(
         Modifier
             .fillMaxWidth()
-            .height(302.dp)
             .background(kb.background)
             .padding(horizontal = 8.dp)
             .testTag(tag),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().height(if (compactHeight) 34.dp else 36.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 title,
                 style = MaterialTheme.typography.titleMedium,
                 color = kb.keyText,
-                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(0.85f).padding(start = 4.dp),
             )
+            Spacer(Modifier.width(4.dp))
             Row(
                 Modifier
-                    .weight(1.25f)
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(20.dp))
+                    .weight(1.35f)
+                    .height(if (compactHeight) 30.dp else 32.dp)
+                    .clip(RoundedCornerShape(19.dp))
                     .background(kb.key)
-                    .padding(horizontal = 12.dp),
+                    .padding(start = 4.dp, end = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AppIcon(AppIcons.search(kb.subtleText), kb.subtleText, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQuery,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = kb.keyText),
-                    cursorBrush = SolidColor(kb.accent),
-                    modifier = Modifier.fillMaxWidth().testTag(if (tag == "ime_language_picker") "ime_language_search" else "ime_translate_target_search"),
-                    decorationBox = { inner ->
-                        Box {
-                            if (query.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = kb.subtleText, maxLines = 1)
-                            inner()
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(enabled = !searchMode, role = Role.Button, onClick = onStartSearch)
+                        .testTag(if (tag == "ime_language_picker") "ime_language_search" else "ime_translate_target_search")
+                        .semantics {
+                            contentDescription = if (query.isEmpty()) placeholder else query
+                            role = Role.Button
+                        },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AppIcon(AppIcons.search(kb.subtleText), kb.subtleText, Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        if (query.isEmpty()) {
+                            Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = kb.subtleText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else {
+                            Text(query, style = MaterialTheme.typography.bodyMedium, color = kb.keyText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                    },
-                )
+                    }
+                }
+                if (query.isNotEmpty()) {
+                    Box(
+                        Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = onClear)
+                            .testTag("ime_search_clear")
+                            .semantics { contentDescription = strings.clear(); role = Role.Button },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AppIcon(AppIcons.close(kb.subtleText), kb.subtleText, Modifier.size(16.dp))
+                    }
+                }
+            }
+            Spacer(Modifier.width(2.dp))
+            ToolbarIconButton(
+                icon = AppIcons.close(kb.keyText),
+                contentDescription = strings.close(),
+                tag = "ime_picker_close",
+                onClick = onClose,
+                tint = kb.keyText,
+                compact = true,
+            )
+        }
+        LazyColumn(
+            Modifier.fillMaxWidth().height(
+                when {
+                    searchMode -> if (compactHeight) 46.dp else 88.dp
+                    compactHeight -> 92.dp
+                    else -> 196.dp
+                }
+            ),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun SearchKeypad(
+    layout: ImeTypingLayout,
+    onToggleLayout: () -> Unit,
+    onKey: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onDone: () -> Unit,
+    strings: ImeStrings,
+    kb: GboardKeyboardPalette,
+    compactHeight: Boolean,
+) {
+    val rows = if (layout == ImeTypingLayout.English) {
+        listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
+    } else {
+        listOf("ضصثقفغعهخحجچ", "شسیبلاتنمکگ", "ظطزرذدپوژ")
+    }
+    val keyHeight = if (compactHeight) 30.dp else 34.dp
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (row in rows.dropLast(1)) {
+            KeyRow {
+                for (ch in row) {
+                    ImeKey(
+                        label = ch.toString(),
+                        modifier = Modifier.weight(1f),
+                        kb = kb,
+                        textSize = if (compactHeight) 16f else 18f,
+                        height = keyHeight,
+                        onClick = { onKey(ch.toString()) },
+                        tag = "ime_search_key_$ch",
+                    )
+                }
             }
         }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), content = content)
+        KeyRow {
+            ImeKey(
+                label = if (layout == ImeTypingLayout.English) "فا" else "EN",
+                modifier = Modifier.weight(1.2f),
+                contentDescription = strings.switchLayout(),
+                kb = kb,
+                special = true,
+                textSize = 16f,
+                height = keyHeight,
+                onClick = onToggleLayout,
+                tag = "ime_search_layout_key",
+            )
+            for (ch in rows.last()) {
+                ImeKey(
+                    label = ch.toString(),
+                    modifier = Modifier.weight(1f),
+                    kb = kb,
+                    textSize = if (compactHeight) 16f else 18f,
+                    height = keyHeight,
+                    onClick = { onKey(ch.toString()) },
+                    tag = "ime_search_key_$ch",
+                )
+            }
+            ImeRepeatIconKey(
+                icon = AppIcons.backspace(kb.keyText),
+                contentDescription = strings.backspace(),
+                modifier = Modifier.weight(1.4f),
+                kb = kb,
+                onClick = onBackspace,
+                tag = "ime_search_backspace",
+                height = keyHeight,
+            )
+        }
     }
 }
 
@@ -671,13 +1043,16 @@ private fun PickerRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .padding(vertical = 2.dp)
+            .height(44.dp)
+            .padding(vertical = 1.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) kb.accent.copy(alpha = 0.14f) else Color.Transparent)
             .clickable(role = Role.Button, onClick = onClick)
             .testTag(tag)
-            .semantics { role = Role.Button }
+            .semantics {
+                role = Role.Button
+                this.selected = selected
+            }
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -688,8 +1063,18 @@ private fun PickerRow(
                 color = if (selected) kb.accent else kb.keyText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = if (rtl) TextAlign.End else TextAlign.Start,
+                modifier = Modifier.fillMaxWidth(),
             )
-            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = kb.subtleText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = kb.subtleText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = if (rtl) TextAlign.End else TextAlign.Start,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         if (selected) AppIcon(AppIcons.check(kb.accent), kb.accent, Modifier.size(20.dp))
     }
@@ -701,29 +1086,51 @@ private fun KeyboardOptionsPanel(
     strings: ImeStrings,
     actions: ImePanelActions,
     kb: GboardKeyboardPalette,
+    languages: List<LanguageInfo>,
+    translateLanguages: List<TranslateLanguageInfo>,
+    compactHeight: Boolean,
+    onClose: () -> Unit,
     onOpenLanguages: () -> Unit,
     onOpenTranslateTargets: () -> Unit,
+    onSwitchKeyboard: () -> Unit,
 ) {
-    val cs = MaterialTheme.colorScheme
+    val languageValue = if (state.language == Language.AUTO) strings.languageLabel(Language.AUTO)
+    else languages.firstOrNull { it.code.equals(state.language.code, true) }?.nativeName ?: strings.languageLabel(state.language)
+    val targetValue = state.resolvedTarget?.let { code ->
+        translateLanguages.firstOrNull { it.code == code.code }?.nativeName ?: code.code.uppercase()
+    } ?: strings.translateAutoTarget()
     Column(
         Modifier
             .fillMaxWidth()
-            .height(302.dp)
             .background(kb.background)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 8.dp, vertical = 2.dp)
             .testTag("ime_options_panel"),
     ) {
-        Text(
-            strings.keyboardOptionsTitle(),
-            style = MaterialTheme.typography.titleMedium,
-            color = kb.keyText,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-        )
+        Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                strings.keyboardOptionsTitle(),
+                style = MaterialTheme.typography.titleMedium,
+                color = kb.keyText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+            )
+            ToolbarIconButton(
+                icon = AppIcons.close(kb.keyText),
+                contentDescription = strings.close(),
+                tag = "ime_options_close",
+                onClick = onClose,
+                tint = kb.keyText,
+                compact = true,
+            )
+        }
         Column(
             Modifier
                 .fillMaxWidth()
+                .heightIn(max = if (compactHeight) 150.dp else 230.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(kb.key)
+                .verticalScroll(rememberScrollState())
                 .padding(4.dp),
         ) {
             OptionToggleRow(
@@ -744,7 +1151,7 @@ private fun KeyboardOptionsPanel(
                 if (state.translateEnabled) {
                     OptionLinkRow(
                         title = strings.translateTargetTitle(),
-                        value = state.resolvedTarget?.code?.uppercase() ?: strings.translateAutoTarget(),
+                        value = targetValue,
                         tag = "ime_options_translate_target",
                         kb = kb,
                         onClick = onOpenTranslateTargets,
@@ -753,10 +1160,17 @@ private fun KeyboardOptionsPanel(
             }
             OptionLinkRow(
                 title = strings.languageButtonLabel(),
-                value = strings.languageLabel(state.language),
+                value = languageValue,
                 tag = "ime_options_language",
                 kb = kb,
                 onClick = onOpenLanguages,
+            )
+            OptionLinkRow(
+                title = strings.switchKeyboard(),
+                value = "",
+                tag = "ime_options_switch_keyboard",
+                kb = kb,
+                onClick = onSwitchKeyboard,
             )
         }
     }
@@ -773,15 +1187,14 @@ private fun OptionToggleRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(42.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .testTag(tag)
-            .semantics { role = Role.Switch; stateDescription = if (checked) "on" else "off" }
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, color = kb.keyText, modifier = Modifier.weight(1f))
+        Text(title, style = MaterialTheme.typography.bodyMedium, color = kb.keyText, modifier = Modifier.weight(1f))
         Box(
             Modifier
                 .size(width = 46.dp, height = 28.dp)
@@ -806,18 +1219,37 @@ private fun OptionLinkRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(42.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .testTag(tag)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, color = kb.keyText, modifier = Modifier.weight(1f))
-        Text(value, style = MaterialTheme.typography.labelLarge, color = kb.accent, maxLines = 1)
-        Spacer(Modifier.width(4.dp))
+        Text(title, style = MaterialTheme.typography.bodyMedium, color = kb.keyText, modifier = Modifier.weight(1f))
+        if (value.isNotEmpty()) {
+            Text(value, style = MaterialTheme.typography.labelMedium, color = kb.accent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(4.dp))
+        }
         AppIcon(AppIcons.chevronDown(kb.subtleText), kb.subtleText, Modifier.size(18.dp))
     }
+}
+
+private fun editorEnterIcon(action: ImeEditorAction, color: Color): ImageVector = when (action) {
+    ImeEditorAction.Search -> AppIcons.search(color)
+    ImeEditorAction.Done -> AppIcons.check(color)
+    ImeEditorAction.Send -> AppIcons.send(color)
+    else -> AppIcons.enter(color)
+}
+
+private fun editorEnterDescription(action: ImeEditorAction, strings: ImeStrings): String = when (action) {
+    ImeEditorAction.Search -> strings.actionSearch()
+    ImeEditorAction.Send -> strings.actionSend()
+    ImeEditorAction.Next -> strings.actionNext()
+    ImeEditorAction.Done -> strings.actionDone()
+    ImeEditorAction.Go -> strings.actionGo()
+    ImeEditorAction.Previous -> strings.actionPrevious()
+    else -> strings.enter()
 }
 
 @Composable
@@ -828,13 +1260,15 @@ private fun EnglishLayout(
     kb: GboardKeyboardPalette,
     spaceLabel: String,
     micBusy: Boolean,
+    editorAction: ImeEditorAction,
+    quickKey: String,
     onShift: () -> Unit,
     onLetter: (Char) -> Unit,
     onLayoutToggle: () -> Unit,
     onPage: (ImePage) -> Unit,
 ) {
     val shifted = shiftMode != ShiftState.Off
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 3.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         LetterKeys("qwertyuiop", shifted, kb, onLetter)
         LetterKeys("asdfghjkl", shifted, kb, onLetter)
         KeyRow {
@@ -845,6 +1279,7 @@ private fun EnglishLayout(
                 kb = kb,
                 special = true,
                 tint = if (shifted) kb.accent else kb.keyText,
+                showDot = shiftMode == ShiftState.Caps,
                 onClick = onShift,
                 tag = "ime_shift_key",
             )
@@ -865,7 +1300,6 @@ private fun EnglishLayout(
                 tag = "ime_backspace_key",
             )
         }
-        // update shift state after letter in caller? EnglishLayout gets onLetter for row3 only; see wrapper below.
         BottomRow(
             strings = strings,
             actions = actions,
@@ -874,7 +1308,8 @@ private fun EnglishLayout(
             onLayoutToggle = onLayoutToggle,
             page = onPage,
             micBusy = micBusy,
-            commaLabel = ",",
+            editorAction = editorAction,
+            commaLabel = quickKey,
             periodLabel = ".",
             spaceLabel = spaceLabel,
         )
@@ -898,10 +1333,12 @@ private fun PersianLayout(
     kb: GboardKeyboardPalette,
     spaceLabel: String,
     micBusy: Boolean,
+    editorAction: ImeEditorAction,
+    quickKey: String,
     onLayoutToggle: () -> Unit,
     onPage: (ImePage) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 3.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (row in listOf("ضصثقفغعهخحجچ", "شسیبلاتنمکگ")) {
             KeyRow {
                 for (ch in row) ImeKey(label = ch.toString(), modifier = Modifier.weight(1f), kb = kb, onClick = { actions.onKey(ch.toString()) })
@@ -928,7 +1365,8 @@ private fun PersianLayout(
             onLayoutToggle = onLayoutToggle,
             page = onPage,
             micBusy = micBusy,
-            commaLabel = "،",
+            editorAction = editorAction,
+            commaLabel = quickKey,
             periodLabel = ".",
             spaceLabel = spaceLabel,
         )
@@ -942,15 +1380,28 @@ private fun SymbolPage(
     onLeftKey: () -> Unit,
     leftDesc: String,
     onLetters: () -> Unit,
+    persian: Boolean,
+    editorAction: ImeEditorAction,
     strings: ImeStrings,
     actions: ImePanelActions,
     kb: GboardKeyboardPalette,
     micBusy: Boolean,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 3.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (row in rows.dropLast(1)) {
             KeyRow {
-                for (label in row) ImeKey(label = label, modifier = Modifier.weight(1f), kb = kb, onClick = { actions.onKey(label) })
+                for (label in row) {
+                    val zwnj = label == "\u200C"
+                    ImeKey(
+                        label = if (zwnj) "ZWNJ" else label,
+                        modifier = Modifier.weight(1f),
+                        contentDescription = if (zwnj) strings.zwnj() else null,
+                        kb = kb,
+                        textSize = if (zwnj) 13f else 21f,
+                        onClick = { actions.onKey(label) },
+                        tag = if (zwnj) "ime_zwnj_key" else null,
+                    )
+                }
             }
         }
         KeyRow {
@@ -963,7 +1414,18 @@ private fun SymbolPage(
                 onClick = onLeftKey,
                 tag = "ime_page_toggle",
             )
-            for (label in rows.last()) ImeKey(label = label, modifier = Modifier.weight(1f), kb = kb, onClick = { actions.onKey(label) })
+            for (label in rows.last()) {
+                val zwnj = label == "\u200C"
+                ImeKey(
+                    label = if (zwnj) "ZWNJ" else label,
+                    modifier = Modifier.weight(1f),
+                    contentDescription = if (zwnj) strings.zwnj() else null,
+                    kb = kb,
+                    textSize = if (zwnj) 13f else 21f,
+                    onClick = { actions.onKey(label) },
+                    tag = if (zwnj) "ime_zwnj_key" else "ime_symbol_key_$label",
+                )
+            }
             ImeRepeatIconKey(
                 icon = AppIcons.backspace(kb.keyText),
                 contentDescription = strings.backspace(),
@@ -975,7 +1437,7 @@ private fun SymbolPage(
         }
         KeyRow {
             ImeKey(
-                label = "ABC",
+                label = if (persian) "فا" else "ABC",
                 modifier = Modifier.weight(1.45f),
                 contentDescription = strings.letters(),
                 kb = kb,
@@ -992,10 +1454,10 @@ private fun SymbolPage(
                 onClick = actions.onMic,
                 tag = "ime_mic_button",
             )
-            ImeKey(label = " ", modifier = Modifier.weight(3.4f), contentDescription = strings.space(), kb = kb, onClick = actions.onSpace, tag = "ime_space_key")
+            ImeKey(label = " ", modifier = Modifier.weight(3.1f), contentDescription = strings.space(), kb = kb, onClick = actions.onSpace, tag = "ime_space_key")
             ImeIconKey(
-                icon = AppIcons.enter(kb.onAccent),
-                contentDescription = strings.enter(),
+                icon = editorEnterIcon(editorAction, kb.onAccent),
+                contentDescription = editorEnterDescription(editorAction, strings),
                 modifier = Modifier.weight(1.45f),
                 kb = kb,
                 primary = true,
@@ -1015,6 +1477,7 @@ private fun BottomRow(
     onLayoutToggle: () -> Unit,
     page: (ImePage) -> Unit,
     micBusy: Boolean,
+    editorAction: ImeEditorAction,
     commaLabel: String,
     periodLabel: String,
     spaceLabel: String,
@@ -1047,10 +1510,10 @@ private fun BottomRow(
             onClick = actions.onMic,
             tag = "ime_mic_button",
         )
-        ImeKey(label = commaLabel, modifier = Modifier.weight(0.85f), kb = kb, onClick = { actions.onKey(commaLabel) })
+        ImeKey(label = commaLabel, modifier = Modifier.weight(1.0f), kb = kb, onClick = { actions.onKey(commaLabel) })
         ImeKey(
             label = spaceLabel,
-            modifier = Modifier.weight(3.4f),
+            modifier = Modifier.weight(3.1f),
             contentDescription = strings.space(),
             kb = kb,
             textSize = 14f,
@@ -1058,10 +1521,10 @@ private fun BottomRow(
             onClick = actions.onSpace,
             tag = "ime_space_key",
         )
-        ImeKey(label = periodLabel, modifier = Modifier.weight(0.85f), kb = kb, onClick = { actions.onKey(periodLabel) })
+        ImeKey(label = periodLabel, modifier = Modifier.weight(1.0f), kb = kb, onClick = { actions.onKey(periodLabel) })
         ImeIconKey(
-            icon = AppIcons.enter(kb.onAccent),
-            contentDescription = strings.enter(),
+            icon = editorEnterIcon(editorAction, kb.onAccent),
+            contentDescription = editorEnterDescription(editorAction, strings),
             modifier = Modifier.weight(1.45f),
             kb = kb,
             primary = true,
@@ -1075,7 +1538,7 @@ private fun BottomRow(
 private fun KeyRow(content: @Composable RowScope.() -> Unit) {
     Row(
         Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
@@ -1090,6 +1553,7 @@ private fun ImeKey(
     special: Boolean = false,
     subtle: Boolean = false,
     textSize: Float = 21f,
+    height: Dp = 50.dp,
     onClick: () -> Unit,
     tag: String? = null,
 ) {
@@ -1099,12 +1563,16 @@ private fun ImeKey(
         subtle -> kb.subtleText
         else -> kb.keyText
     }
+    val view = LocalView.current
     Box(
         modifier
-            .height(50.dp)
+            .height(height)
             .clip(RoundedCornerShape(8.dp))
             .background(bg)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button) {
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onClick()
+            }
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription; role = Role.Button } else Modifier),
         contentAlignment = Alignment.Center,
@@ -1128,6 +1596,8 @@ private fun ImeIconKey(
     primary: Boolean = false,
     special: Boolean = false,
     tint: Color = kb.keyText,
+    height: Dp = 50.dp,
+    showDot: Boolean = false,
     onClick: () -> Unit,
     tag: String? = null,
 ) {
@@ -1141,17 +1611,31 @@ private fun ImeIconKey(
         special -> kb.specialKeyText
         else -> tint
     }
+    val view = LocalView.current
     Box(
         modifier
-            .height(50.dp)
+            .height(height)
             .clip(RoundedCornerShape(8.dp))
             .background(bg)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button) {
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onClick()
+            }
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .semantics { this.contentDescription = contentDescription; role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
         AppIcon(icon, fg, Modifier.size(25.dp))
+        if (showDot) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 4.dp)
+                    .size(4.dp)
+                    .clip(CircleShape)
+                    .background(fg)
+            )
+        }
     }
 }
 
@@ -1164,7 +1648,9 @@ private fun ImeRepeatIconKey(
     kb: GboardKeyboardPalette,
     onClick: () -> Unit,
     tag: String,
+    height: Dp = 50.dp,
 ) {
+    val view = LocalView.current
     val currentOnClick by androidx.compose.runtime.rememberUpdatedState(onClick)
     var pressed by remember { mutableStateOf(false) }
     LaunchedEffect(pressed) {
@@ -1177,12 +1663,13 @@ private fun ImeRepeatIconKey(
     }
     Box(
         modifier
-            .height(50.dp)
+            .height(height)
             .clip(RoundedCornerShape(8.dp))
-            .background(kb.specialKey)
+            .background(if (pressed) kb.key else kb.specialKey)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     currentOnClick()
                     pressed = true
                     waitForUpOrCancellation()

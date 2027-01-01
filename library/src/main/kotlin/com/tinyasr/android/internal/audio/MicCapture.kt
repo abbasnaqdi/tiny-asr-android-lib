@@ -23,7 +23,7 @@ internal class MicCapture(private val context: Context, private val config: Audi
         }
         val minBuf = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (minBuf <= 0) throw TinyAsrException.AudioDecode("Unsupported capture sample rate: $sampleRate Hz")
-        val chunkSamples = max(1, sampleRate * config.chunkMillis / 1000)
+        val chunkSamples = max(1, (sampleRate.toLong() * config.chunkMillis / 1000).toInt())
         val bufBytes = maxOf(minBuf * 2, chunkSamples * 2 * 4)
         var lastError: Throwable? = null
         for (source in sources) {

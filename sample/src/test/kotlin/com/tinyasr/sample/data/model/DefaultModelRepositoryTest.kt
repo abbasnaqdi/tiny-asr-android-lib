@@ -378,14 +378,15 @@ class DefaultModelRepositoryTest {
         assertTrue(repo.clearAll())
     }
 
-    @Test fun modelFilesRejectsAmbiguousInstalledPacks() = runTest {
+    @Test fun modelFilesPrefersCanonicalInstalledPackWhenMultipleMatch() = runTest {
         startServer()
         val basePack = catalog.pack("p1")
         val p2 = basePack.copy(id = "p2", file = "p2.tzf", downloadFile = "p2.tzf.gz")
         val cat2 = TinyAsrCatalog(catalog.upstream, listOf(basePack, p2), catalog.allLanguageEntries + catalog.allLanguageEntries.map { it.copy(packId = "p2") }, catalog.components)
         val repo = DefaultModelRepository(cat2, dir, "http://127.0.0.1:${server.address.port}", true, Downloader(2000, 4000), null, { Long.MAX_VALUE }, Dispatchers.IO)
         repo.ensurePack("p1"); repo.ensurePack("p2")
-        try { repo.modelFiles(Language.of("xx")); fail() } catch (e: ModelRepositoryException.InvalidInput) { assertTrue(e.message!!, e.message!!.contains("multiple installed")) }
+        val files = repo.modelFiles(Language.of("xx"))
+        assertEquals("p1", files!!.packId)
     }
 
 }

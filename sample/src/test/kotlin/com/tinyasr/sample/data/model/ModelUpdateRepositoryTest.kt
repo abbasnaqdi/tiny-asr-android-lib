@@ -588,6 +588,84 @@ class ModelUpdateRepositoryTest {
         assertEquals(listOf("p1", "vad"), retry.updates.map { it.assetId })
     }
 
+    @Test fun newRepositoryDuringBatchDoesNotRollBackUncommittedBackups() = runBlocking {
+        val r = repo()
+        r.ensurePack("p1"); r.ensureComponent("vad")
+        val plan = r.checkModelUpdates() as ModelUpdateCheck.Available
+        assertEquals(listOf("p1", "vad"), plan.updates.map { it.assetId })
+        val started = CountDownLatch(1); val release = CountDownLatch(1)
+        blockPath = "/v2/vad.onnx.gz"; blockStarted = started; blockRelease = release
+        val job = async(Dispatchers.IO) { r.applyModelUpdates(plan.updates) }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        // p1 is replaced and its backup is intentionally kept until the batch commits.
+        assertArrayEquals(specs.first { it.id == "p1" }.v2.raw, File(dir, "p1.tzf").readBytes())
+        // A second repository constructed mid-batch must not treat live backups as crash leftovers.
+        val second = repo()
+        assertArrayEquals(specs.first { it.id == "p1" }.v2.raw, File(dir, "p1.tzf").readBytes())
+        release.countDown()
+        assertEquals(2, job.await())
+        assertArrayEquals(specs.first { it.id == "p1" }.v2.raw, File(dir, "p1.tzf").readBytes())
+        assertArrayEquals(specs.first { it.id == "vad" }.v2.raw, File(dir, "vad.onnx").readBytes())
+        assertTrue(File(dir, ".tmp").listFiles()?.none { it.name.endsWith(".backup") } != false)
+        assertTrue(second.resolve(Language.of("asrxx")) is com.tinyasr.sample.domain.ModelResolution.Ready)
+    }
+
+
+    @Test fun staleSecondRepositoryCannotRollbackNewerPersistedManifest() = runBlocking {
+        val v2 = manifestV2
+        val v1 = manifestOf(version = 1, useV2 = false, speechRev = "srev1", transRev = "trev1", base = baseV1)
+        // Both instances are created before the newer manifest is accepted, as MainViewModel and
+        // VoiceImeService would be in the same process.
+        val rA = repo(fetcher = ManifestFetcher { v2 })
+        val rB = repo(fetcher = ManifestFetcher { v1 })
+        rA.ensurePack("p1")
+        val available = rA.checkModelUpdates() as ModelUpdateCheck.Available
+        assertTrue(available.manifestVersion == 2 && available.updates.isNotEmpty())
+        try {
+            rB.checkModelUpdates()
+            fail("stale repository accepted a rolled-back manifest")
+        } catch (e: ModelRepositoryException.UpdateManifest) {
+            assertTrue(e.message!!, e.message!!.contains("older than accepted 2"))
+        }
+        assertTrue(File(dir, "model-update-manifest.json").readText().contains("\"manifestVersion\":2"))
+    }
+
+    @Test fun startupRecoversUncommittedBatchJournalAndFinishesCommittedCleanup() = runBlocking {
+        val r = repo()
+        r.ensurePack("p1"); r.ensureComponent("vad")
+        val p1Old = File(dir, "p1.tzf").readBytes()
+        val p1MetaOld = File(dir, "p1.tzf.meta").readBytes()
+        val p1New = specs.first { it.id == "p1" }.v2.raw
+        val p1Spec = specs.first { it.id == "p1" }
+        val catalog = asrCatalog
+        val store = ModelStore(dir, catalog, trCatalog.assets, trCatalog.upstream.revision)
+        val p1Asset = store.asset("p1")!!
+        // Simulate a crash mid-batch: journal active, p1 replaced, old raw+meta kept as backups.
+        store.writeBatchJournal(listOf("p1.tzf", "vad.onnx"))
+        store.backupFile(p1Asset).writeBytes(p1Old)
+        store.metaBackupFile(p1Asset).writeBytes(p1MetaOld)
+        File(dir, "p1.tzf").writeBytes(p1New)
+        File(dir, "p1.tzf.meta").writeText("corrupt-new-meta")
+        // Constructing a repository runs startup recovery: the whole batch rolls back to old p1.
+        repo()
+        assertArrayEquals(p1Old, File(dir, "p1.tzf").readBytes())
+        assertArrayEquals(p1MetaOld, File(dir, "p1.tzf.meta").readBytes())
+        assertFalse(File(dir, ".tmp/update-batch.journal").exists())
+        assertTrue(File(dir, ".tmp").listFiles()?.none { it.name.endsWith(".backup") } != false)
+
+        // Committed marker: the new file must survive and backups are only cleaned up.
+        val store2 = ModelStore(dir, catalog, trCatalog.assets, trCatalog.upstream.revision)
+        store2.writeBatchJournal(listOf("p1.tzf"))
+        store2.backupFile(p1Asset).writeBytes(p1Old)
+        store2.metaBackupFile(p1Asset).writeBytes(p1MetaOld)
+        File(dir, "p1.tzf").writeBytes(p1New)
+        store2.markBatchCommitted()
+        repo()
+        assertArrayEquals(p1New, File(dir, "p1.tzf").readBytes())
+        assertFalse(File(dir, ".tmp/update-batch.committed").exists())
+        assertFalse(File(dir, ".tmp/update-batch.journal").exists())
+        assertTrue(File(dir, ".tmp").listFiles()?.none { it.name.endsWith(".backup") } != false)
+    }
 }
 
 private data class Blob(val raw: ByteArray, val gz: ByteArray) {

@@ -20,6 +20,8 @@ import com.tinyasr.android.TinyAsrException
 import com.tinyasr.android.TranscribeOptions
 import com.tinyasr.android.TranscriptionProgress
 import com.tinyasr.android.TranscriptionResult
+import com.tinyasr.android.validateListeningOptions
+import com.tinyasr.android.validateTranscribeOptions
 import com.tinyasr.android.internal.audio.AudioCapture
 import com.tinyasr.android.internal.audio.AudioDecoder
 import com.tinyasr.android.internal.audio.DecodedAudio
@@ -122,20 +124,25 @@ internal class EngineCoordinator(
         )
     }
 
+    private fun canonicalLanguage(language: Language): Language =
+        if (language == Language.AUTO) Language.AUTO
+        else catalog.findLanguage(language.code)?.let { Language.of(it.code) } ?: language
+
     /** Asks the app (or direct initial files) for local model files for [language]. */
     private suspend fun filesFor(language: Language): ModelFiles? {
-        if (language == config.language && config.models != null) return config.models
-        return config.modelSource?.resolve(language)
+        val canonical = canonicalLanguage(language)
+        if (canonical == canonicalLanguage(config.language) && config.models != null) return config.models
+        return config.modelSource?.resolve(canonical)
     }
 
     /** Resolves the catalog metadata and local files for an explicit language. */
     internal suspend fun resolveExplicit(language: Language): ResolvedLanguage {
         if (language == Language.AUTO) throw TinyAsrException.InvalidInput("AUTO is not an explicit language")
         val info = catalog.findLanguage(language.code) ?: throw TinyAsrException.UnsupportedLanguage(language.code)
-        val files = filesFor(language) ?: throw TinyAsrException.ModelMissing(language.code)
+        val files = filesFor(Language.of(info.code)) ?: throw TinyAsrException.ModelMissing(info.code)
         val pack = catalog.packsById[files.packId] ?: catalog.packsById[info.packId]
-            ?: throw TinyAsrException.UnsupportedLanguage(language.code)
-        resolvedFiles[language.code] = files
+            ?: throw TinyAsrException.UnsupportedLanguage(info.code)
+        resolvedFiles[info.code] = files
         return ResolvedLanguage(info, pack)
     }
 
@@ -181,7 +188,7 @@ internal class EngineCoordinator(
         resolved: ResolvedLanguage,
         paragraphing: Boolean,
     ): Long = loadLock.withLock {
-        val files = resolvedFiles[resolved.language.code] ?: filesFor(resolved.language.language)
+        val files = resolvedFiles[resolved.language.code] ?: filesFor(Language.of(resolved.language.code))
             ?: throw TinyAsrException.ModelMissing(resolved.language.code)
         val asrPath = (files.asr ?: throw TinyAsrException.ModelMissing(resolved.pack.id)).path
         val vadPath = files.vad.path
@@ -245,12 +252,15 @@ internal class EngineCoordinator(
                     onProgress(PrepareProgress.Loading(null))
                     ensureLidLoaded()
                     preparedFlag = true
+                    preparedLanguageInfo = null
                     onProgress(PrepareProgress.Ready(null))
                 } else {
                     val resolved = resolveExplicit(language)
                     onProgress(PrepareProgress.Loading(resolved.language))
                     ensureLoaded(resolved, config.paragraphing)
+                    activeLanguage = Language.of(resolved.language.code)
                     preparedFlag = true
+                    preparedLanguageInfo = resolved.language
                     onProgress(PrepareProgress.Ready(resolved.language))
                 }
             }
@@ -278,6 +288,7 @@ internal class EngineCoordinator(
         options: TranscribeOptions,
         onProgress: (TranscriptionProgress) -> Unit,
     ): TranscriptionResult {
+        validateTranscribeOptions(options)
         synchronized(stateMonitor) {
             if (closed) throw TinyAsrException.EngineClosed()
             if (live != null) throw TinyAsrException.Busy("live session active")
@@ -313,6 +324,10 @@ internal class EngineCoordinator(
                     resolveDetected = { det -> resolveDetected(det) },
                     ensurePackLoaded = { resolved, para -> ensureLoaded(resolved, para) },
                     ensureLidLoaded = { ensureLidLoaded() },
+                    lidSpeechSeconds = { pcm ->
+                        val h = ensureLidLoaded()
+                        worker.run { deps.native.lidSpeechSeconds(h, pcm, 0, pcm.size) }.toFloat()
+                    },
                     onProgress = onProgress,
                 )
                 pipeline.run()
@@ -326,6 +341,7 @@ internal class EngineCoordinator(
     // ------------------------------------------------------------------ live transcription
 
     override fun startListening(options: ListeningOptions): ListeningSession {
+        validateListeningOptions(options)
         if (closed) throw TinyAsrException.EngineClosed()
         if (!deps.hasRecordPermission()) throw TinyAsrException.PermissionRequired()
         val factory = deps.captureFactory ?: throw TinyAsrException.AudioDecode("Audio capture is not available on this platform")
@@ -345,6 +361,14 @@ internal class EngineCoordinator(
             options = options,
             resolveExplicit = { lang -> resolveExplicit(lang) },
             resolveDetected = { det -> resolveDetected(det) },
+            detectedLanguageInfo = { det ->
+                catalog.lid.toAsr[det.code]?.let { catalog.findLanguage(it) }
+            },
+            onActiveLanguage = { info ->
+                activeLanguage = canonicalLanguage(Language.of(info.code))
+                preparedLanguageInfo = info
+                preparedFlag = true
+            },
             native = deps.native,
             worker = worker,
             ioDispatcher = deps.ioDispatcher,
@@ -363,10 +387,7 @@ internal class EngineCoordinator(
             initialLanguage = initialInfo,
         )
         val job = scope.launch(start = CoroutineStart.LAZY) { pipeline.run() }
-        var sessionRef: LiveSessionImpl? = null
-        val onClosed = { synchronized(stateMonitor) { if (sessionRef != null && live === sessionRef) live = null } }
-        val session = LiveSessionImpl(scope, job, pipeline, onClosed)
-        sessionRef = session
+        val session = LiveSessionImpl(scope, job, pipeline)
         synchronized(stateMonitor) {
             if (closed) { scope.cancel(); throw TinyAsrException.EngineClosed() }
             if (live != null) { scope.cancel(); throw TinyAsrException.Busy("live session active") }
@@ -392,8 +413,12 @@ internal class EngineCoordinator(
                 throw TinyAsrException.InvalidInput("Switching a live session to AUTO is not supported; stop it and start a new session")
             }
             val info = liveSession.switchLanguage(language, onProgress)
-            activeLanguage = language
-            preparedLanguageInfo = info
+            activeLanguage = canonicalLanguage(language)
+            if (info != null) {
+                activeLanguage = canonicalLanguage(Language.of(info.code))
+                preparedLanguageInfo = info
+                preparedFlag = true
+            }
             return info
         }
         synchronized(stateMonitor) {
@@ -406,10 +431,10 @@ internal class EngineCoordinator(
         try {
             return opLock.withLock {
                 if (closed) throw TinyAsrException.EngineClosed()
-                activeLanguage = language
                 if (language == Language.AUTO) {
                     onProgress(PrepareProgress.Loading(null))
                     ensureLidLoaded()
+                    activeLanguage = Language.AUTO
                     preparedFlag = true
                     preparedLanguageInfo = null
                     onProgress(PrepareProgress.Ready(null))
@@ -418,6 +443,7 @@ internal class EngineCoordinator(
                 val resolved = resolveExplicit(language)
                 onProgress(PrepareProgress.Loading(resolved.language))
                 ensureLoaded(resolved, config.paragraphing)
+                activeLanguage = Language.of(resolved.language.code)
                 preparedFlag = true
                 preparedLanguageInfo = resolved.language
                 onProgress(PrepareProgress.Ready(resolved.language))
@@ -439,21 +465,23 @@ internal class EngineCoordinator(
         registerJob(job)
         try {
             opLock.withLock {
-                if (closed) throw TinyAsrException.EngineClosed()
-                val pack = loadedPack
-                loadedPack = null
-                val lid = lidHandle
-                lidHandle = 0L
-                if (pack != null || lid != 0L) {
-                    try {
-                        worker.call {
-                            if (lid != 0L) deps.native.lidFree(lid)
-                            if (pack != null && pack.handle != 0L) deps.native.freeModels(pack.handle)
-                        }
-                    } catch (_: Throwable) { }
+                loadLock.withLock {
+                    if (closed) throw TinyAsrException.EngineClosed()
+                    val pack = loadedPack
+                    loadedPack = null
+                    val lid = lidHandle
+                    lidHandle = 0L
+                    if (pack != null || lid != 0L) {
+                        try {
+                            worker.call {
+                                if (lid != 0L) deps.native.lidFree(lid)
+                                if (pack != null && pack.handle != 0L) deps.native.freeModels(pack.handle)
+                            }
+                        } catch (_: Throwable) { }
+                    }
+                    preparedFlag = false
+                    preparedLanguageInfo = null
                 }
-                preparedFlag = false
-                preparedLanguageInfo = null
             }
         } finally {
             unregisterJob(job)
@@ -463,6 +491,13 @@ internal class EngineCoordinator(
 
     // ------------------------------------------------------------------ close
 
+    override suspend fun awaitLiveSessionClosed() {
+        val session = synchronized(stateMonitor) { live }
+        (session as? LiveSessionImpl)?.awaitClosed()
+        // Also wait for any cancelled file/prepare/switch jobs so models cannot be freed under them.
+        activeJobs.toList().forEach { it.join() }
+    }
+
     override fun close() {
         val l: LiveSessionImpl?
         val jobs: List<Job>
@@ -470,7 +505,6 @@ internal class EngineCoordinator(
             if (closed) return
             closed = true
             l = live
-            live = null
             jobs = activeJobs.toList()
         }
         preparedFlag = false
@@ -478,23 +512,39 @@ internal class EngineCoordinator(
         l?.cancel()
         jobs.forEach { it.cancel() }
         val cleanup = Runnable {
-            if (jobs.isNotEmpty()) {
-                runBlocking {
-                    withTimeoutOrNull(10_000) {
-                        for (j in jobs) j.join()
+            // Never free native models while a session/file job can still touch them. Cancelled jobs
+            // finish their native teardown first; only then acquire engine locks and release handles.
+            runBlocking {
+                jobs.forEach { it.join() }
+                // Jobs registered between the snapshot and close are also drained.
+                while (true) {
+                    val rest = activeJobs.toList()
+                    if (rest.isEmpty()) break
+                    rest.forEach { it.join() }
+                }
+                opLock.withLock {
+                    loadLock.withLock {
+                        val lid = lidHandle
+                        lidHandle = 0L
+                        val pack = loadedPack
+                        loadedPack = null
+                        if (lid != 0L || (pack != null && pack.handle != 0L)) {
+                            try {
+                                worker.call {
+                                    if (lid != 0L) deps.native.lidFree(lid)
+                                    if (pack != null && pack.handle != 0L) deps.native.freeModels(pack.handle)
+                                }
+                            } catch (_: Throwable) { }
+                        }
                     }
                 }
             }
-            worker.submit {
-                val lid = lidHandle
-                if (lid != 0L) { lidHandle = 0L; deps.native.lidFree(lid) }
-                val pack = loadedPack
-                loadedPack = null
-                if (pack != null && pack.handle != 0L) deps.native.freeModels(pack.handle)
-            }
             worker.close()
         }
-        if (jobs.isEmpty()) cleanup.run()
-        else Thread(cleanup, "tinyasr-cleanup").apply { isDaemon = true; start() }
+        if (jobs.isEmpty()) {
+            cleanup.run()
+        } else {
+            Thread(cleanup, "tinyasr-cleanup").apply { isDaemon = true; start() }
+        }
     }
 }

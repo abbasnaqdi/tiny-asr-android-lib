@@ -40,9 +40,9 @@ internal class NativeWorker(private val threadName: String = "tinyasr-native") :
         dispatcher.close()
         executor.shutdown()
         try {
-            if (!executor.awaitTermination(2, TimeUnit.SECONDS)) executor.shutdownNow()
+            // Never interrupt a native free/cleanup running on the worker; queued cleanups must finish.
+            executor.awaitTermination(30, TimeUnit.SECONDS)
         } catch (_: InterruptedException) {
-            executor.shutdownNow()
             Thread.currentThread().interrupt()
         }
     }

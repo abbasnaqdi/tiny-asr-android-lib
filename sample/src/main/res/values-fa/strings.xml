@@ -65,8 +65,8 @@
 
     <string name="section_recognition">تشخیص گفتار</string>
     <string name="paragraphing_title">پاراگراف‌بندی</string>
-    <string name="paragraphing_summary">به متن‌های طولانی خط و پاراگراف اضافه می‌کند. پیشنهاد: برای یادداشت‌های طولانی روشن؛ برای نادیده‌گرفتن مدل ۰٫۷ مگابایتی پاراگراف خاموش.</string>
-    <string name="paragraphing_info">از مدل اختیاری پاراگراف TinyASR (tinypar، حدود ۰٫۷ مگابایت) برای افزودن خط و پاراگراف به متن طولانی استفاده می‌کند. چه زمانی چه کنیم: برای مقاله، نامه و دیکتهٔ طولانی روشن بگذارید؛ برای دستورهای کوتاه، سریع‌ترین شروع یا دانلود کمتر خاموش کنید.</string>
+    <string name="paragraphing_summary">به متن‌های طولانی خط و پاراگراف اضافه می‌کند (زنده و فایل). برای یادداشت‌های طولانی روشن بگذارید؛ در حالت خاموش، مرحلهٔ پاراگراف نادیده گرفته می‌شود (tinypar همراه بستهٔ زبان یک بار منتشر می‌شود).</string>
+    <string name="paragraphing_info">از مدل اختیاری پاراگراف TinyASR (tinypar، حدود ۰٫۷ مگابایت) برای افزودن خط و پاراگراف به متن طولانی استفاده می‌کند. این تنظیم برای هر درخواست هم روی ضبط زنده و هم رونویسی فایل اعمال می‌شود؛ خاموش‌کردن آن مرحلهٔ پاراگراف را رد می‌کند (دارایی کوچک tinypar همچنان همراه بستهٔ زبان جدید دانلود می‌شود، اما در حالت خاموش بارگذاری نمی‌شود).</string>
     <string name="lowcpu_title">حالت کم‌مصرف CPU</string>
     <string name="lowcpu_summary">رونویسی زندهٔ سبک‌تر برای گوشی‌های قدیمی‌تر و صرفه‌جویی باتری. پیشنهاد: اگر سرعت مهم است خاموش؛ برای جلسات طولانی یا باتری کم روشن.</string>
     <string name="lowcpu_info">حالت کم‌مصرف CPU را در رونویسی زنده فعال می‌کند تا بازپردازش پیوسته کمتر شود. چه زمانی چه کنیم: در گوشی‌های جدید برای روان‌ترین متن زنده خاموش بگذارید؛ اگر گوشی داغ می‌کند، فریم می‌اندازد یا می‌خواهید باتری جلسهٔ طولانی بیشتر بماند روشن کنید.</string>
@@ -217,4 +217,22 @@
     <string name="translation_auto_label">خودکار</string>
     <string name="translation_target_auto">خودکار (زبان مقابل)</string>
     <string name="no_languages_found">زبانی پیدا نشد</string>
+    <string name="close">بستن</string>
+    <string name="ime_error_generic">خطایی رخ داد</string>
+    <string name="ime_done">انجام شد</string>
+    <string name="ime_zwnj">فاصلهٔ مجازی (نیم‌فاصله)</string>
+    <string name="ime_action_search">جستجو</string>
+    <string name="ime_action_send">ارسال</string>
+    <string name="ime_action_next">بعدی</string>
+    <string name="ime_action_done">انجام شد</string>
+    <string name="ime_action_go">برو</string>
+    <string name="ime_action_previous">قبلی</string>
+    <string name="ime_switch_keyboard">تغییر کیبورد</string>
+    <string name="ime_subtype_en">English</string>
+    <string name="ime_subtype_fa">فارسی</string>
+    <string name="clear_models_confirm_title">مدل‌های دانلودشده پاک شوند؟</string>
+    <string name="clear_models_confirm_body">این کار %1$d فایل مدل (%2$s) را حذف می‌کند. متن شما باقی می‌ماند و مدل‌ها در صورت نیاز دوباره دانلود می‌شوند.</string>
+    <string name="cancel">لغو</string>
+    <string name="error_generic">Something went wrong</string>
+    <string name="error_inference_fallback">Recognition failed</string>
 </resources>

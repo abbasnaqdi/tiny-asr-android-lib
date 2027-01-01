@@ -22,6 +22,8 @@ class NativeBridgeTest {
         try { n.sessionFinish(0); fail() } catch (e: NativeFailure) {}
         try { n.sessionLang(0); fail() } catch (e: NativeFailure) {}
         try { n.fileNext(0); fail() } catch (e: NativeFailure) { assertTrue(e.detail.contains("closed file")) }
+        try { n.filePush(0, FloatArray(4), 0, 1); fail() } catch (e: NativeFailure) { assertTrue(e.detail, e.detail.contains("closed file")) }
+        try { n.fileFinish(0); fail() } catch (e: NativeFailure) { assertTrue(e.detail, e.detail.contains("closed file")) }
         try { n.fileLang(0); fail() } catch (e: NativeFailure) {}
         try { n.filePosition(0); fail() } catch (e: NativeFailure) {}
         try { n.fileDuration(0); fail() } catch (e: NativeFailure) {}
@@ -57,14 +59,33 @@ class NativeBridgeTest {
 
             val f = n.fileNew(models, "fa", 1, ContextHints(phrases = listOf("تست"), boost = 1.5f))
             assertEquals("fa", n.fileLang(f))
+            try { n.filePush(f, FloatArray(4), -1, 2); fail() } catch (e: NativeFailure) { assertTrue(e.detail, e.detail.contains("invalid audio slice")) }
+            try { n.filePush(f, FloatArray(4), 4, 1); fail() } catch (e: NativeFailure) { assertTrue(e.detail, e.detail.contains("invalid audio slice")) }
             n.filePush(f, FloatArray(1600) { 0.001f }, 0, 1600)
             n.fileFinish(f)
             var pieces = 0
             while (true) { val x = n.fileNext(f) ?: break; assertTrue(x.startsWith("[")); pieces++ }
             assertTrue(pieces >= 0)
-            assertTrue(n.filePosition(f) >= 0f)
-            assertTrue(n.fileDuration(f) >= 0f)
+            assertTrue(n.filePosition(f).isFinite())
+            assertTrue(n.fileDuration(f).isFinite())
             n.fileFree(f)
+            // Real speech produces at least one decoded word piece.
+            val sample = TestAssets.sample("fa")
+            val audio = readWavFloat(sample.wav)
+            val f2 = n.fileNew(models, "fa", 0, ContextHints())
+            var off = 0
+            while (off < audio.size) {
+                val count = minOf(320, audio.size - off)
+                n.filePush(f2, audio, off, count)
+                off += count
+            }
+            n.fileFinish(f2)
+            var realPieces = 0
+            var joined = StringBuilder()
+            while (true) { val x = n.fileNext(f2) ?: break; assertTrue(x.startsWith("[")); realPieces++; joined.append(x) }
+            assertTrue("expected decoded speech pieces", realPieces >= 1)
+            assertTrue(joined.isNotEmpty())
+            n.fileFree(f2)
             // second free is a no-op
             n.fileFree(0)
         } finally {

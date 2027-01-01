@@ -217,4 +217,22 @@
     <string name="translation_auto_label">Automatic</string>
     <string name="translation_target_auto">Automatic (opposite language)</string>
     <string name="no_languages_found">No languages found</string>
+    <string name="close">Close</string>
+    <string name="ime_error_generic">Something went wrong</string>
+    <string name="ime_done">Done</string>
+    <string name="ime_zwnj">Zero-width non-joiner</string>
+    <string name="ime_action_search">Search</string>
+    <string name="ime_action_send">Send</string>
+    <string name="ime_action_next">Next</string>
+    <string name="ime_action_done">Done</string>
+    <string name="ime_action_go">Go</string>
+    <string name="ime_action_previous">Previous</string>
+    <string name="ime_switch_keyboard">Switch keyboard</string>
+    <string name="ime_subtype_en">English</string>
+    <string name="ime_subtype_fa">فارسی</string>
+    <string name="clear_models_confirm_title">Clear downloaded models?</string>
+    <string name="clear_models_confirm_body">This removes %1$d model files (%2$s). Your transcript stays, and models will download again when needed.</string>
+    <string name="cancel">Cancel</string>
+    <string name="error_generic">Something went wrong</string>
+    <string name="error_inference_fallback">Recognition failed</string>
 </resources>

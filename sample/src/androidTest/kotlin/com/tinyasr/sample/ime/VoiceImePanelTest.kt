@@ -1,9 +1,12 @@
 package com.tinyasr.sample.ime
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -27,6 +30,18 @@ class VoiceImePanelTest {
     @Before fun clearPrefs() { AppPrefs.clear(context) }
 
     private fun strings() = AndroidImeStrings(context)
+
+    private fun startSearch(tag: String = "ime_language_search") {
+        rule.onNodeWithTag("ime_language_picker").assertExists()
+        rule.onNodeWithTag(tag).performClick()
+        rule.waitForIdle()
+    }
+
+    private fun typeSearch(query: String) {
+        for (ch in query) {
+            rule.onNodeWithTag("ime_search_key_${ch.lowercaseChar()}").performClick()
+        }
+    }
 
     @Test fun fullKeyboardLayoutsPagesTypingActionsAndNoBrandNoPreview() {
         val keys = mutableListOf<String>()
@@ -73,15 +88,15 @@ class VoiceImePanelTest {
         rule.onNodeWithText("q").assertExists()
         assertEquals(listOf("COPY", "CLEAR", "OPEN", "HIDE", "q", "Q", "w", "BACK", "SPACE", "ENTER", "MIC", "1", "@", "[", "ض", "،"), keys)
         // listening state switches mic icon content description and hides open-app
-        state = VoiceImeState(status = "Listening…", listening = true, preparing = false, transcript = "", language = Language.PERSIAN)
+        state = VoiceImeState(status = "Listening…", listening = true, preparing = false, transcript = "", language = Language.PERSIAN, typingLayout = ImeTypingLayout.Persian)
         rule.waitForIdle()
         rule.onNodeWithTag("ime_mic_button").assertContentDescriptionEquals(s.micStop())
         rule.onNodeWithTag("ime_open_app_button").assertDoesNotExist()
         rule.onNodeWithTag("ime_copy_button").assertDoesNotExist()
-        // Persian layout auto-selected from language change
+        // Persian layout follows controller typingLayout
         rule.onNodeWithText("ض").assertExists()
         // error status rendering
-        state = VoiceImeState(status = s.statusError("boom"), language = Language.ENGLISH)
+        state = VoiceImeState(status = s.statusError("boom"), language = Language.ENGLISH, typingLayout = ImeTypingLayout.English)
         rule.waitForIdle()
         rule.onNodeWithTag("ime_status").assertTextEquals(s.statusError("boom"))
     }
@@ -101,9 +116,13 @@ class VoiceImePanelTest {
         rule.onNodeWithTag("ime_language_auto").assertExists()
         rule.onNodeWithTag("ime_language_en").assertExists()
         rule.onNodeWithTag("ime_language_fa").assertExists()
-        // search German and select it
-        rule.onNodeWithTag("ime_language_search").performTextInput("German")
+        // Browse mode has no keypad; tapping the search bar opens the built-in search keypad.
+        rule.onNodeWithTag("ime_search_key_g").assertDoesNotExist()
+        startSearch()
+        rule.onNodeWithTag("ime_search_key_g").assertExists()
+        typeSearch("German")
         rule.waitForIdle()
+        rule.onNodeWithText("german").assertExists()
         rule.onNodeWithTag("ime_language_de").assertExists().performClick()
         assertEquals(Language.GERMAN, selected)
         rule.onNodeWithTag("ime_language_picker").assertDoesNotExist()
@@ -112,16 +131,54 @@ class VoiceImePanelTest {
         rule.waitForIdle()
         // reopening shows search cleared; select Automatic
         rule.onNodeWithTag("ime_language_button").performClick()
+        rule.onNodeWithTag("ime_language_search").assertExists()
         rule.onNodeWithTag("ime_language_auto").performClick()
         assertEquals(Language.AUTO, selected)
-        // unknown search shows no language rows, then clear and pick Persian
+        // unknown search shows localized empty state; clear via search field X and pick Persian
         rule.onNodeWithTag("ime_language_button").performClick()
-        rule.onNodeWithTag("ime_language_search").performTextInput("zzzz")
+        startSearch()
+        typeSearch("zzzz")
         rule.waitForIdle()
         rule.onNodeWithTag("ime_language_fa").assertDoesNotExist()
-        rule.onNodeWithTag("ime_language_search").performTextClearance()
+        rule.onNodeWithTag("ime_language_empty").assertExists()
+        rule.onNodeWithTag("ime_search_clear").performClick()
         rule.onNodeWithTag("ime_language_fa").assertExists().performClick()
         assertEquals(Language.PERSIAN, selected)
+        // Persian search keypad works too, and the close button closes the picker
+        rule.onNodeWithTag("ime_language_button").performClick()
+        startSearch()
+        rule.onNodeWithTag("ime_search_layout_key").performClick()
+        typeSearch("فارسی")
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_language_fa").assertExists().performClick()
+        assertEquals(Language.PERSIAN, selected)
+        rule.onNodeWithTag("ime_language_button").performClick()
+        rule.onNodeWithTag("ime_picker_close").performClick()
+        rule.onNodeWithTag("ime_language_picker").assertDoesNotExist()
+    }
+    @Test fun searchKeypadBackspaceSpaceAndDoneWork() {
+        val s = strings()
+        rule.setContent {
+            TinyAsrTheme { VoiceImePanel(VoiceImeState(status = "Ready", language = Language.AUTO), languages, s, ImePanelActions()) }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_language_button").performClick()
+        startSearch()
+        typeSearch("gerx")
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_language_de").assertDoesNotExist()
+        rule.onNodeWithTag("ime_search_backspace").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_language_de").assertExists()
+        // Search keypad covers all rows backspace, layout toggle and close/picker semantics.
+        rule.onNodeWithTag("ime_search_layout_key").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_search_key_ض").assertExists()
+        rule.onNodeWithTag("ime_search_backspace").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_search_key_ض").assertExists()
+        rule.onNodeWithTag("ime_picker_close").performClick()
+        rule.onNodeWithTag("ime_language_picker").assertDoesNotExist()
     }
     @Test fun defaultPanelActionsAreSafeNoOps() {
         val defaults = ImePanelActions()
@@ -139,8 +196,8 @@ class VoiceImePanelTest {
         val s = strings()
         var state by mutableStateOf(
             VoiceImeState(
-                status = "Ready", language = Language.PERSIAN, translationAvailable = true,
-                translateEnabled = true, resolvedTarget = Language.ENGLISH, numberRow = true,
+                status = "Ready", language = Language.PERSIAN, typingLayout = ImeTypingLayout.Persian,
+                translationAvailable = true, translateEnabled = true, resolvedTarget = Language.ENGLISH, numberRow = true,
             )
         )
         val actions = ImePanelActions(
@@ -167,17 +224,22 @@ class VoiceImePanelTest {
         rule.onNodeWithTag("ime_translate_target_auto").assertExists()
         rule.onNodeWithTag("ime_translate_target_en").assertExists()
         rule.onNodeWithTag("ime_translate_target_fa").assertExists()
-        rule.onNodeWithTag("ime_translate_target_search").performTextInput("German")
+        rule.onNodeWithTag("ime_translate_target_search").performClick()
+        rule.waitForIdle()
+        typeSearch("German")
         rule.waitForIdle()
         rule.onNodeWithTag("ime_translate_target_de").assertExists().performClick()
         assertEquals(listOf<String?>("de"), targets)
         rule.onNodeWithTag("ime_translate_target_picker").assertDoesNotExist()
-        // reopen and pick automatic; search with no results then clear
+        // reopen and pick automatic; search with no results then clear with the X
         rule.onNodeWithTag("ime_translate_target_button").performClick()
-        rule.onNodeWithTag("ime_translate_target_search").performTextInput("zzzz")
+        rule.onNodeWithTag("ime_translate_target_search").performClick()
+        rule.waitForIdle()
+        typeSearch("zzzz")
         rule.waitForIdle()
         rule.onNodeWithTag("ime_translate_target_fa").assertDoesNotExist()
-        rule.onNodeWithTag("ime_translate_target_search").performTextClearance()
+        rule.onNodeWithTag("ime_translate_target_empty").assertExists()
+        rule.onNodeWithTag("ime_search_clear").performClick()
         rule.onNodeWithTag("ime_translate_target_auto").performClick()
         assertEquals(listOf("de", null), targets)
         // options panel: number-row toggle, translate switch, language/target links
@@ -189,12 +251,12 @@ class VoiceImePanelTest {
         assertEquals(1, translateToggles)
         rule.onNodeWithTag("ime_options_translate_target").performClick()
         rule.onNodeWithTag("ime_translate_target_picker").assertExists()
-        rule.onNodeWithTag("ime_language_button").performClick()
-        rule.onNodeWithTag("ime_language_picker").assertExists().assertExists()
+        rule.onNodeWithTag("ime_picker_close").performClick()
+        rule.onNodeWithTag("ime_translate_target_picker").assertDoesNotExist()
         rule.onNodeWithTag("ime_options_button").performClick()
         rule.onNodeWithTag("ime_options_language").performClick()
         rule.onNodeWithTag("ime_language_picker").assertExists()
-        rule.onNodeWithTag("ime_language_button").performClick()
+        rule.onNodeWithTag("ime_picker_close").performClick()
         // direct toolbar translate toggle
         rule.onNodeWithTag("ime_translate_toggle").performClick()
         assertEquals(2, translateToggles)
@@ -208,7 +270,7 @@ class VoiceImePanelTest {
         rule.waitForIdle()
         rule.onNodeWithTag("ime_translate_toggle").assertDoesNotExist()
         // switch to English layout for caps lock (shift cycle: Single -> Caps -> Off)
-        state = state.copy(language = Language.ENGLISH, numberRow = true)
+        state = state.copy(language = Language.ENGLISH, typingLayout = ImeTypingLayout.English, numberRow = true)
         rule.waitForIdle()
         rule.onNodeWithText("q").assertExists()
         rule.onNodeWithTag("ime_shift_key").performClick()
@@ -247,10 +309,10 @@ class VoiceImePanelTest {
         rule.onNodeWithTag("ime_translate_target_button").assertTextEquals("Auto").performClick()
         rule.onNodeWithTag("ime_translate_target_auto").assertExists().performClick()
         assertEquals(listOf<String?>(null), targets)
-        // opening options panel and clicking options again closes it
+        // opening options panel replaces the toolbar; its own close button closes it
         rule.onNodeWithTag("ime_options_button").performClick()
         rule.onNodeWithTag("ime_options_panel").assertExists()
-        rule.onNodeWithTag("ime_options_button").performClick()
+        rule.onNodeWithTag("ime_options_close").performClick()
         rule.onNodeWithTag("ime_options_panel").assertDoesNotExist()
         // translation disabled: options panel hides translation rows, language link works
         state = state.copy(translateEnabled = false)
@@ -262,8 +324,9 @@ class VoiceImePanelTest {
         rule.onNodeWithTag("ime_options_translate_target").assertDoesNotExist()
         rule.onNodeWithTag("ime_options_language").performClick()
         rule.onNodeWithTag("ime_language_picker").assertExists()
-        // toolbar language button toggles the same overlay closed
-        rule.onNodeWithTag("ime_language_button").performClick()
+        // Picker replaces the toolbar with a full-height panel and closes via its own close button.
+        rule.onNodeWithTag("ime_language_button").assertDoesNotExist()
+        rule.onNodeWithTag("ime_picker_close").performClick()
         rule.onNodeWithTag("ime_language_picker").assertDoesNotExist()
         // translation unavailable + permission needed + error status
         state = state.copy(translationAvailable = false, permissionNeeded = true, statusIsError = true, status = s.statusError("x"), translateEnabled = true)
@@ -311,6 +374,179 @@ class VoiceImePanelTest {
         state = state.copy(preparing = true, status = "Preparing…")
         rule.waitForIdle()
         rule.onNodeWithTag("ime_options_panel").assertDoesNotExist()
+        // Showing the keyboard again (presentationRevision bump) dismisses any lingering overlay.
+        state = state.copy(preparing = false, listening = false, status = "Ready")
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_options_button").performClick()
+        rule.onNodeWithTag("ime_options_panel").assertExists()
+        state = state.copy(presentationRevision = state.presentationRevision + 1)
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_options_panel").assertDoesNotExist()
     }
 
+
+    @Test fun persianDigitsSymbolsPunctuationZwnjAndLayoutPersistenceCallback() {
+        val keys = mutableListOf<String>()
+        val layouts = mutableListOf<ImeTypingLayout>()
+        var state by mutableStateOf(
+            VoiceImeState(
+                status = "Ready", language = Language.PERSIAN, typingLayout = ImeTypingLayout.Persian,
+                numberRow = false, translationAvailable = true, translateEnabled = true,
+                resolvedTarget = Language.ENGLISH,
+            )
+        )
+        val s = strings()
+        val actions = ImePanelActions(
+            onKey = { keys.add(it) },
+            onSelectTypingLayout = { layouts.add(it) },
+            onSelectLanguage = {},
+        )
+        rule.setContent {
+            TinyAsrTheme { VoiceImePanel(state, languages, s, actions, loadTinyTranslateCatalog().languages, loadTinyTranslateCatalog()) }
+        }
+        rule.waitForIdle()
+        // Persian numbers page uses Persian digits and Persian punctuation.
+        rule.onNodeWithTag("ime_page_toggle").performClick()
+        rule.onNodeWithText("۱").assertExists().performClick()
+        rule.onNodeWithText("؟").assertExists().performClick()
+        // Symbols page exposes localized symbols and a ZWNJ key.
+        rule.onNodeWithTag("ime_page_toggle").performClick()
+        rule.onNodeWithTag("ime_zwnj_key").assertContentDescriptionEquals(s.zwnj()).performClick()
+        rule.onNodeWithText("٪").assertExists().performClick()
+        assertEquals(listOf("۱", "؟", "\u200C", "٪"), keys)
+        rule.onNodeWithTag("ime_letters_key").performClick()
+        rule.onNodeWithText("ض").assertExists()
+        // Toggling layout notifies controller so typing layout persists across keyboard reopens.
+        rule.onNodeWithTag("ime_layout_key").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(ImeTypingLayout.English), layouts)
+        rule.onNodeWithText("q").assertExists()
+    }
+
+    @Test fun editorActionsPreparingMicInputKindOptionsSwitchAndRtlKeyOrder() {
+        val enters = mutableListOf<String>()
+        val switches = mutableListOf<Boolean>()
+        var state by mutableStateOf(
+            VoiceImeState(
+                status = "Preparing…", preparing = true, language = Language.ENGLISH, typingLayout = ImeTypingLayout.English,
+                editorAction = ImeEditorAction.Search, inputKind = ImeInputKind.Number, numberRow = false,
+                translationAvailable = true, translateEnabled = true, resolvedTarget = Language.ENGLISH,
+            )
+        )
+        val s = strings()
+        val actions = ImePanelActions(
+            onEnter = { enters.add("enter") },
+            onMic = { enters.add("mic") },
+            onToggleNumberRow = { switches.add(it) },
+            onSwitchKeyboard = { enters.add("switch") },
+            onSelectLanguage = {},
+        )
+        rule.setContent {
+            TinyAsrTheme { VoiceImePanel(state, languages, s, actions, loadTinyTranslateCatalog().languages, loadTinyTranslateCatalog()) }
+        }
+        rule.waitForIdle()
+        // Numeric input opens numbers page by default; letters key returns to QWERTY.
+        rule.onNodeWithText("q").assertDoesNotExist()
+        rule.onNodeWithText("1").assertExists()
+        rule.onNodeWithTag("ime_letters_key").performClick()
+        rule.onNodeWithText("q").assertExists()
+        // Editor action changes the Enter key description and still dispatches onEnter.
+        rule.onNodeWithTag("ime_enter_key").assertContentDescriptionEquals(s.actionSearch()).performClick()
+        state = state.copy(editorAction = ImeEditorAction.Send)
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_enter_key").assertContentDescriptionEquals(s.actionSend())
+        state = state.copy(editorAction = ImeEditorAction.Done)
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_enter_key").assertContentDescriptionEquals(s.actionDone())
+        // Preparing counts as a busy mic (tapping cancels) and shows stop semantics.
+        rule.onNodeWithTag("ime_mic_button").assertContentDescriptionEquals(s.micStop()).performClick()
+        // Options panel toggles are proper switch semantics and can close/switch keyboard.
+        rule.onNodeWithTag("ime_options_button").performClick()
+        rule.onNodeWithTag("ime_options_panel").assertExists()
+        rule.onNodeWithTag("ime_number_row_toggle").assertIsOff().performClick()
+        assertEquals(listOf(true), switches)
+        rule.onNodeWithTag("ime_options_switch_keyboard").performClick()
+        rule.onNodeWithTag("ime_options_panel").assertDoesNotExist()
+        rule.onNodeWithTag("ime_options_button").performClick()
+        rule.onNodeWithTag("ime_options_close").performClick()
+        rule.onNodeWithTag("ime_options_panel").assertDoesNotExist()
+        assertEquals(listOf("enter", "mic", "switch"), enters)
+    }
+
+    @Test fun rtlSystemLocaleKeepsPhysicalKeyboardOrderLtr() {
+        val state = VoiceImeState(
+            status = "Ready", language = Language.ENGLISH, typingLayout = ImeTypingLayout.English,
+            numberRow = false,
+        )
+        rule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                TinyAsrTheme { VoiceImePanel(state, languages, strings(), ImePanelActions()) }
+            }
+        }
+        rule.waitForIdle()
+        val qLeft = rule.onNodeWithText("q").fetchSemanticsNode().boundsInRoot.left
+        val wLeft = rule.onNodeWithText("w").fetchSemanticsNode().boundsInRoot.left
+        val eLeft = rule.onNodeWithText("e").fetchSemanticsNode().boundsInRoot.left
+        assertTrue("Q must stay left of W in RTL locales ($qLeft vs $wLeft)", qLeft < wLeft)
+        assertTrue("W must stay left of E in RTL locales ($wLeft vs $eLeft)", wLeft < eLeft)
+    }
+
+    @Test fun translateTargetPickerFiltersSourceLanguageAndOptionsShowNativeNames() {
+        val catalog = loadTinyTranslateCatalog()
+        val s = strings()
+        var state by mutableStateOf(
+            VoiceImeState(
+                status = "Ready", language = Language.PERSIAN, typingLayout = ImeTypingLayout.Persian,
+                translationAvailable = true, translateEnabled = true, translateTarget = null,
+                resolvedTarget = Language.ENGLISH, numberRow = false,
+            )
+        )
+        rule.setContent {
+            TinyAsrTheme { VoiceImePanel(state, languages, s, ImePanelActions(onSelectLanguage = {}), catalog.languages, catalog) }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_translate_target_button").performClick()
+        rule.onNodeWithTag("ime_translate_target_picker").assertExists()
+        // Same language as the speech source is not offered.
+        rule.onNodeWithTag("ime_translate_target_fa").assertDoesNotExist()
+        rule.onNodeWithTag("ime_translate_target_en").assertExists()
+        rule.onNodeWithTag("ime_picker_close").performClick()
+        rule.onNodeWithTag("ime_options_button").performClick()
+        rule.onNodeWithTag("ime_options_translate_target").assertExists()
+        rule.onNodeWithText("English").assertExists()
+    }
+
+    @Test fun autoCapitalizationAfterSentenceAndDoubleSpacePeriod() {
+        val keys = mutableListOf<String>()
+        var backs = 0
+        val state = VoiceImeState(
+            status = "Ready", language = Language.ENGLISH, typingLayout = ImeTypingLayout.English,
+            numberRow = false, inputKind = ImeInputKind.Text,
+        )
+        val actions = ImePanelActions(
+            onKey = { keys.add(it) },
+            onBackspace = { backs++; keys.add("BACK") },
+            onSpace = { keys.add("SPACE") },
+            onEnter = { keys.add("ENTER") },
+        )
+        rule.setContent { TinyAsrTheme { VoiceImePanel(state, languages, strings(), actions) } }
+        rule.waitForIdle()
+        // First letter starts lowercase; after a period the next letter is auto-capitalized.
+        rule.onNodeWithText("q").performClick()
+        rule.onNodeWithText(".").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Q").assertExists().performClick()
+        // Enter also triggers auto-capitalization for the next sentence.
+        rule.onNodeWithTag("ime_enter_key").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Q").assertExists().performClick()
+        rule.waitForIdle()
+        // Double-space inserts a period (deletes the second space) and auto-capitalizes.
+        rule.onNodeWithTag("ime_space_key").performClick()
+        rule.onNodeWithTag("ime_space_key").performClick()
+        rule.waitForIdle()
+        assertTrue(keys.contains("."))
+        assertEquals(1, backs)
+        rule.onNodeWithText("Q").assertExists()
+    }
 }

@@ -1,21 +1,33 @@
-# Verification Record (v1.5.0, 2026-12-31)
+# Verification Record (v1.6.0, 2027-01-01)
 
 Environment: Linux x86_64, JDK 21.0.13.1, Android SDK 37.1 / build-tools 37.0.0, NDK 28.2.13676358 (r28c),
 rustup 1.101.0, Gradle 9.9.4, AGP 9.5.3, Kotlin 2.5.0, Compose BOM 2026.12.00, JaCoCo 0.8.16, Kover 0.9.11,
 jni 0.22.5, API 34 x86_64 emulator (`sdk_gphone64_x86_64`, Android 14).
 
-## Catalog and native
+## Current status (v1.6.0)
+
+- Full-codebase council review (four specialists) completed and findings fixed — see the v1.6.0 section below.
+- Final tests: library **68** JVM + **11** instrumented, sample **100** JVM + **60** instrumented, Rust **21**
+  unit (+ real-model/JNI merged coverage). All passing locally.
+- Merged coverage: library **89.23% line / 67.97% branch / 87.28% method / 80.56% instruction**; sample
+  **93.98% line / 71.60% branch / 87.01% method / 90.49% instruction**; Rust **91.10% line / 90.16% function /
+  86.46% region**. Coverage gate OK with updated floors (`tools/coverage-policy.json`); **100% target not met**
+  (honestly documented in `docs/TESTING.md`).
+- Current artifacts/release notes: `releases/README.md`; catalog/native checks below are refreshed in the v1.6.0
+  section.
+
+## Catalog and native (historical v1.2 baseline; current values in v1.6.0 section)
 
 - `python3 tools/build_catalog.py --check-upstream catalog/tinyasr-catalog.json` → `UPSTREAM CHECK: OK`.
   38 packs, 100 pack-language entries, 94 canonical codes, 73 base languages, 79 LID classes; pinned upstream
   `c2e03f26442ab2e4b9e14c3919a85eede2f86d84`, HF revision `0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239`.
-- `tools/build-all-abis.sh` + `tools/verify-native.sh` → 29 JNI exports, NEEDED only libc/libdl/libm,
+- `tools/build-all-abis.sh` + `tools/verify-native.sh` → 35 JNI exports (29 at v1.2), NEEDED only libc/libdl/libm,
   16 KB LOAD alignment for arm64-v8a, armeabi-v7a (+NEON), x86_64.
 - Upstream `libtinyasr.a`: 22.2–27.3 MB; our `libtinyasr.so` 1.27–2.14 MB unstripped (0.86–1.70 stripped).
-- `tools/verify-aar.sh releases/tinyasr-android-1.2.0.aar` → AAR VERIFICATION OK (3 ABIs, `TinyAsr`,
-  `JniNativeBridge`, catalog resource).
+- AAR verification (`tools/verify-aar.sh`) passes for all current artifacts (3 ABIs, `TinyAsr`, `JniNativeBridge`,
+  catalog resource); current AAR is `releases/tinyasr-android-1.6.0.aar`.
 
-## Tests and coverage (final v1.2.0 run)
+## Tests and coverage (historical v1.2.0 run; superseded by current v1.6.0 numbers above)
 
 - Library JVM: 45 passed (`EngineFileTest`, `LivePipelineTest`, `MultilingualHostTest`, `EngineApiCoverageTest`,
   `NativeBridgeTest`, catalog/JSON/LID/WAV/event tests).
@@ -237,3 +249,73 @@ jni 0.22.5, API 34 x86_64 emulator (`sdk_gphone64_x86_64`, Android 14).
   Model updates + file-based model storage count. Release 1.5.0 built, staged and verified (AAR/JAR/APK checksums,
   AAR verification, 35 JNI exports); release APK installed/launched on emulator with live HTTPS manifest check
   verified against raw GitHub main.
+
+
+## v1.6.0 — full-codebase council review, security/lifecycle hardening, Gboard parity + UX fixes (2027-01-01)
+
+### Council review (4 specialized subagents) and fixes
+- **Gboard/IME specialist** — fixed: non-cooperative prepare cancel/hide no longer starts capture (active-session
+  token + coroutine checks + remove synchronous live slot clear); stop→quick-start race isolates stale session
+  events; EditorInfo actions/input kinds wired (Search/Send/Go/Next/Done/Previous performEditorAction; numeric/
+  phone default numbers page; email/URI quick key); InputConnection selection deletion + collapsed-cursor suffix
+  check; Persian-localized ?123/symbols with Persian digits, ؟؛،«»٪ and ZWNJ key; typing layout independent from
+  auto detection + persisted; caps dot/haptics/pressed backspace; full-height options/picker panels replacing the
+  toolbar, browse/search modes with 3-row in-keyboard search keypad; RTL system locales force LTR key order;
+  editor action Enter icons/descriptions; status live region; toggleable semantics; preparing counts as mic busy;
+  localized errors/no-length/results; options switch-keyboard row; searchable target picker filtering source
+  language; selected semantics/RTL alignment in pickers. Additional Gboard extras not implemented (word
+  suggestions/autocorrect, emoji/clipboard picker, long-press alternates, spacebar cursor drag, swipe-backspace)
+  are listed as remaining gaps.
+- **Security/correctness specialist** — fixed High/Medium findings: native model/session lifetime ordering
+  (`EngineCoordinator.awaitLiveSessionClosed`, live slot cleared only on job completion, unload under loadLock,
+  close joins all active jobs without timeout before freeing models/worker; sample callers await teardown);
+  LivePipeline switch-before-AUTO-lock sets locked/flushes pre-roll and new session frees previous handle;
+  engine state commits only on successful switch/load, canonical language/files keys; persisted-manifest
+  anti-rollback rechecked under shared directory lock; batch journal + atomic committed marker + tracked rollback
+  + generation-before-commit + directory-wide batch lock; TranslateCoordinator NonCancellable load/cancel handle
+  guard, load-before-swap keeping old pair on failure, atomic close (no double free, background lock wait);
+  JNI void `filePush`/`fileFinish` error checks + LAST_ERROR clear-on-read; storage epoch for `installFromUrl`;
+  bundled stream close-on-cancel; meta backup ordering; main-controller startJob cancellation/collectLive guard;
+  external `file://` URI restriction; cache free-space/temp sweep; Long arithmetic; option validation; unused
+  FileProvider removed + backup disabled; auto-update unmetered gate including toggle-on. Remaining noted items:
+  main-thread disk metadata stats in a few paths, FilePipeline LID confidence heuristic (overflow-preserving fix
+  added; speech-seconds threshold added), main download cancel affordance.
+- **QA/coverage specialist** — fixed/added: real `InputConnection` helper tests (selection/edit/EditorInfo),
+  real AppPrefs keyboard/layout round-trip, batch-journal/committed-marker/anti-rollback tests,
+  TranslateCoordinator whitespace/cancel/close/failed-switch tests, FloatBuffer overflow tests, NativeWorker
+  tests, real speech file pieces assertion, main language persistence, prep-failure retry, clear-confirm/preserve
+  transcript, unmetered gate tests, default-interface smoke tests; strengthened weak assertions and docs counts;
+  `run-instrumented-tests.sh` now defaults to both test modules and restores animation scales; `fetch_test_assets.py
+  smoke` now includes the `ca` sample; coverage floors updated honestly after new hardening branches.
+- **Product/UI specialist** — fixed: RTL system locale mirrored keys; prep-failure dismiss/retry; clear confirmation
+  + preserved transcript + surfaced failure; main recognition language + keyboard typing layout persistence;
+  EditorInfo actions; switch-keyboard option + IME subtitle `fa_IR`/`en_US`; ZWNJ; live download progress emitted
+  before resolve; localized errors + canonical ambiguous pack resolution; dark-theme status/nav bar icon contrast;
+  resolved auto translation target card label; transcription Share shares transcript; model-update busy hint/switch
+  disable/Updated banner dismiss+auto-hide/unmetered auto; transcript auto-scroll; Persian paragraphing copy fixed;
+  localized Persian language-name search (Locale display names in language sheets and IME pickers); keyboard
+  settings gear opens Settings via `KeyboardSettingsActivity`; larger switch/segmented touch targets; screenshots
+  regenerated (01/04/12/13/14/15/17/18/19) including real in-keyboard language search.
+
+### Final tests, coverage, verification
+- Tests: library JVM **68**, library instrumented **11**, sample JVM **100**, sample instrumented **60**, Rust
+  unit **21** — all green.
+- Coverage (merged JaCoCo 0.8.16): library **89.23% line / 67.97% branch / 87.28% method / 80.56% instruction**
+  (2105/2359, 1078/1586, 659/755, 17100/21226); sample **93.98% line / 71.60% branch / 87.01% method / 90.49%
+  instruction** (6000/6384, 2660/3715, 1319/1516, 54674/60420); Rust wrapper llvm-cov **91.10% line / 90.16%
+  function / 86.46% region** (1003/1101, 165/183, 1111/1285). `coverage_summary.py --gate --modules
+  library,sample,rust` → **GATE OK**. 100% target not met; gaps documented in `docs/TESTING.md`.
+- Native: host + Android ABIs rebuilt (`tools/build-host-native.sh`, `tools/build-all-abis.sh`), `tools/verify-native.sh`
+  → **NATIVE VERIFICATION OK** for arm64-v8a / armeabi-v7a / x86_64 (35 JNI exports, 16 KB aligned), JNI
+  LAST_ERROR clearing + void error propagation added and covered by `NativeBridgeTest`.
+- Emulator API 34 x86_64: debug + release UI verified live — TinyASR IME active, English/Persian layouts,
+  in-keyboard language search typing “ger” filtering to Arabic (Algerian)/Deutsch, full-height options panel with
+  Switch keyboard (no clipping), search-action Enter key, top number row, model updates status “All installed
+  models are up to date.” against the published HTTPS manifest, and screenshots 01/04/12/13/14/15/17/18/19
+  regenerated from the final debug build.
+- Docs synchronized: README, TESTING, MODEL_UPDATES, API, ARCHITECTURE, BUILDING, PUBLISHING, USAGE_FA, releases/
+  README, screenshots, test counts/floors/coverage. Release 1.6.0 (versionCode 7, versionName 1.6.0) built/staged/verified and pushed under `releases/` with
+  SHA256SUMS: APK **16.14 MB**, universal AAR **3.54 MB**, JAR **460 KB**; release APK installed on the API 34
+  emulator, live auto model-update check showed “All installed models are up to date.” against the published
+  HTTPS manifest, TinyASR IME bound/enabled and keyboard shown, no FATAL exceptions. JitPack still 401; ARM ABIs
+  compile/ELF-verified only (no ARM device here).

@@ -216,6 +216,12 @@ class MainScreenTest {
         rule.onNodeWithTag("threads_plus").performScrollTo().performClick()
         rule.onNodeWithTag("cache_info").performScrollTo().assertTextEquals("2 model files · 70.0 MB")
         rule.onNodeWithTag("clear_models").performScrollTo().performClick()
+        rule.onNodeWithTag("clear_models_dialog").assertExists()
+        rule.onNodeWithTag("clear_models_cancel").performClick()
+        rule.onNodeWithTag("clear_models_dialog").assertDoesNotExist()
+        assertEquals(0, cleared)
+        rule.onNodeWithTag("clear_models").performScrollTo().performClick()
+        rule.onNodeWithTag("clear_models_confirm").performClick()
         rule.onNodeWithTag("about_text").performScrollTo().assertTextContains("TinyASR", substring = true)
         rule.onNodeWithTag("about_author").performScrollTo().assertTextContains("Abbas Naqdi", substring = true)
         rule.waitForIdle()
@@ -516,17 +522,28 @@ class MainScreenTest {
         rule.waitForIdle()
         rule.onNodeWithTag("model_update_status").performScrollTo().assertTextEquals("Update failed: boom")
         rule.onNodeWithTag("model_update_progress").assertDoesNotExist()
+        // Busy recording disables manual check with a non-error hint; updating disables auto switch/clear.
+        state = state.copy(modelUpdate = ModelUpdateUi.Idle, recording = true, cache = CacheInfo(3, 10_000_000))
+        rule.waitForIdle()
+        rule.onNodeWithTag("check_model_updates").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithTag("model_updates_busy_hint").assertExists()
+        rule.onNodeWithTag("clear_models").performScrollTo().assertIsNotEnabled()
+        state = state.copy(recording = false, modelUpdate = ModelUpdateUi.Updating(null, 1, 2))
+        rule.waitForIdle()
+        rule.onNodeWithTag("switch_auto_model_updates").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithTag("clear_models").performScrollTo().assertIsNotEnabled()
     }
 
     @Test fun modelUpdateBannerAndBusyDisablesActions() {
         var checks = 0
+        var bannerDismissals = 0
         var state by mutableStateOf(
             MainUiState(
                 modelUpdate = ModelUpdateUi.Updating(ModelUpdateProgress("p1", 0, 2, 0.5f, 0.25f, 100, 400, DownloadPhase.DOWNLOADING), 0, 2),
                 preparation = PreparationUi.Ready,
             )
         )
-        val actions = MainActions(onCheckModelUpdates = { checks++ })
+        val actions = MainActions(onCheckModelUpdates = { checks++ }, onDismissModelUpdateBanner = { bannerDismissals++ })
         rule.setContent { TinyAsrTheme { MainScreen(state, actions) } }
         rule.waitForIdle()
         rule.onNodeWithTag("model_update_banner").assertExists()
@@ -548,6 +565,8 @@ class MainScreenTest {
         rule.waitForIdle()
         rule.onNodeWithTag("model_update_banner").assertTextContains("Update failed: boom", substring = true)
         rule.onNodeWithTag("model_update_banner_action").assertTextContains("Retry", substring = true)
+        rule.onNodeWithTag("model_update_banner_dismiss").assertExists().performClick()
+        assertEquals(1, bannerDismissals)
         // Idle/UpToDate hide the banner
         state = state.copy(modelUpdate = ModelUpdateUi.UpToDate)
         rule.waitForIdle()

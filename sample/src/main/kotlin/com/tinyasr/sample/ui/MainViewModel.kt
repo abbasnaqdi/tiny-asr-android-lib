@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
@@ -37,10 +39,11 @@ class MainViewModelFactory(
     private val modelDirectory: File? = null,
     private val updateManifestUrl: String? = DEFAULT_UPDATE_MANIFEST_URL,
     private val manifestFetcher: ManifestFetcher? = HttpManifestFetcher(),
+    private val allowAutoUpdate: (() -> Boolean)? = null,
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T =
-        MainViewModel(app, modelDirectory, updateManifestUrl, manifestFetcher) as T
+        MainViewModel(app, modelDirectory, updateManifestUrl, manifestFetcher, allowAutoUpdate) as T
 }
 
 /**
@@ -52,6 +55,7 @@ class MainViewModel(
     modelDirectory: File? = null,
     updateManifestUrl: String? = DEFAULT_UPDATE_MANIFEST_URL,
     manifestFetcher: ManifestFetcher? = HttpManifestFetcher(),
+    allowAutoUpdate: (() -> Boolean)? = null,
 ) : AndroidViewModel(application) {
     private val app = application.applicationContext
     private val prefs = AppPrefs(app)
@@ -66,6 +70,7 @@ class MainViewModel(
         scope = viewModelScope,
         translateModelSource = RepositoryModelSource(repository),
         translatorFactory = { config -> TinyTranslateEngineAdapter(TinyTranslate.create(app, config)) },
+        allowAutoModelUpdate = allowAutoUpdate ?: { isUnmeteredNetwork(app) },
     )
 
     val state: StateFlow<MainUiState> = controller.state
@@ -100,6 +105,17 @@ class MainViewModel(
     fun checkForModelUpdates() = controller.checkForModelUpdates()
     fun setAutoModelUpdates(value: Boolean) = controller.setAutoModelUpdates(value)
     fun clearModels() = controller.clearModels()
+    fun dismissModelUpdateBanner() = controller.dismissModelUpdateBanner()
+
+    private companion object {
+        fun isUnmeteredNetwork(context: Context): Boolean {
+            val cm = context.getSystemService(ConnectivityManager::class.java) ?: return true
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        }
+    }
 
     override fun onCleared() {
         controller.dispose()
@@ -143,6 +159,7 @@ fun buildActions(vm: MainViewModel, context: android.content.Context, onToggleTh
         onToggleKeyboardNumberRow = vm::setKeyboardNumberRow,
         onCheckModelUpdates = vm::checkForModelUpdates,
         onToggleAutoModelUpdates = vm::setAutoModelUpdates,
+        onDismissModelUpdateBanner = vm::dismissModelUpdateBanner,
     )
 }
 

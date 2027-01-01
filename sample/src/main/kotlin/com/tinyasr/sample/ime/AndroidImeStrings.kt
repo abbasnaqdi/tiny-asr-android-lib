@@ -42,12 +42,14 @@ class AndroidImeStrings(context: Context) : ImeStrings {
         is TinyAsrException.ModelIncompatible -> s(R.string.error_incompatible)
         is TinyAsrException.AudioDecode -> s(R.string.error_audio_decode)
         is TinyAsrException.InvalidInput -> s(R.string.error_invalid_input_generic)
-        is TinyAsrException.Inference -> ctx.getString(R.string.error_inference, throwable.message ?: "unknown error")
+        is TinyAsrException.Inference -> throwable.message?.takeIf { it.isNotBlank() }?.let { ctx.getString(R.string.error_inference, it) } ?: s(R.string.ime_error_generic)
         is ModelRepositoryException.Download -> s(R.string.error_download)
         is ModelRepositoryException.CorruptAsset -> s(R.string.error_corrupt)
         is ModelRepositoryException.InsufficientStorage -> s(R.string.error_storage)
         is ModelRepositoryException.ModelMissing -> s(R.string.error_model_missing)
-        else -> throwable.message ?: s(R.string.error_inference).format("unknown error")
+        is ModelRepositoryException.UpdateManifest -> s(R.string.error_update_manifest)
+        is ModelRepositoryException.UpdateRequired -> s(R.string.error_update_required)
+        else -> s(R.string.ime_error_generic)
     }
 
     override fun empty(): String = s(R.string.ime_empty)
@@ -91,6 +93,20 @@ class AndroidImeStrings(context: Context) : ImeStrings {
     override fun layoutEnglish(): String = s(R.string.ime_layout_english)
     override fun layoutPersian(): String = s(R.string.ime_layout_persian)
     override fun translationSameLanguage(): String = s(R.string.error_translation_same_language)
+    override fun close(): String = s(R.string.close)
+    override fun noLanguagesFound(): String = s(R.string.no_languages_found)
+    override fun done(): String = s(R.string.ime_done)
+    override fun zwnj(): String = s(R.string.ime_zwnj)
+    override fun actionSearch(): String = s(R.string.ime_action_search)
+    override fun actionSend(): String = s(R.string.ime_action_send)
+    override fun actionNext(): String = s(R.string.ime_action_next)
+    override fun actionDone(): String = s(R.string.ime_action_done)
+    override fun actionGo(): String = s(R.string.ime_action_go)
+    override fun actionPrevious(): String = s(R.string.ime_action_previous)
+    override fun switchKeyboard(): String = s(R.string.ime_switch_keyboard)
+    override fun localizedName(bcp47: String): String? = runCatching {
+        java.util.Locale.forLanguageTag(bcp47).getDisplayName(ctx.resources.configuration.locales[0])
+    }.getOrNull()?.takeIf { it.isNotBlank() }
     override fun refresh() {
         ctx = app.withAppLocale(AppPrefs(app).appLanguage(), setDefault = false)
     }

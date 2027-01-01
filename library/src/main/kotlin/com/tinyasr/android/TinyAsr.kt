@@ -52,6 +52,13 @@ interface TinyAsr : Closeable {
 
     fun startListening(options: ListeningOptions = ListeningOptions()): ListeningSession
 
+    /**
+     * Waits for any cancelled/stopping live session to finish releasing its native session/resampler
+     * handles. Call this after [ListeningSession.cancel] before unloading/removing models or starting
+     * a new session on the same engine.
+     */
+    suspend fun awaitLiveSessionClosed() {}
+
     override fun close()
 
     companion object

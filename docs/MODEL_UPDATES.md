@@ -17,15 +17,17 @@ packs when newer versions are published. Downloading/verification/storage still 
    `<filesDir>/models/model-update-manifest.json`, and compares **installed receipts** (`.meta` + raw file)
    against the new descriptors. Only installed assets whose SHA-256/size changed are reported; uninstalled assets
    are never downloaded by an update. Unchanged installed assets just get their receipt revision refreshed.
-3. **Apply (atomic batch):** `DefaultModelRepository.applyModelUpdates(updates)` validates the whole plan against
-   the accepted manifest version/asset descriptors and current receipts (stale plans, duplicate ids and deleted
-   assets are rejected), downloads each changed asset to a `.part` file (keyed by a target-hash sidecar stamp so a
-   stale partial is never resumed for a different target), verifies gzip SHA-256 + CRC/size + raw size + raw
-   SHA-256, and replaces raw+meta while keeping per-asset raw/meta backups (with installer cancellation checks).
-   Only after **all** assets succeed are backups dropped and the generation marker bumped (`.model-generation`).
-   Any failure/cancellation restores every previous raw+meta pair (`NonCancellable` rollback), so a partially
-   updated translation core/encoder/decoder set is never exposed and old models stay usable offline. Crash
-   leftovers in `.tmp` (`.backup`/`.meta.backup`) are rolled back on next startup (`recoverBackups`).
+3. **Apply (crash-atomic batch transaction):** `DefaultModelRepository.applyModelUpdates(updates)` validates the
+   whole plan against the accepted manifest version/asset descriptors and current receipts (stale plans, duplicate
+   ids and deleted assets are rejected), holds a **directory-wide batch lock** so other repository instances can
+   never load a mixed core/encoder/decoder set, writes a batch journal listing tracked file names, downloads each
+   changed asset to a `.part` file (target-hash sidecar stamp prevents cross-hash resume), verifies gzip SHA-256 +
+   CRC/size + raw size + raw SHA-256, and replaces raw+meta while keeping per-asset raw/meta backups. After all
+   assets succeed the generation marker is bumped (`.model-generation`) and the journal is atomically renamed to a
+   committed marker before backups are dropped. Any failure/cancellation restores **only assets this batch actually
+   replaced** (`NonCancellable` rollback) and clears the journal; process death mid-batch is recovered at next
+   startup: an active journal rolls every tracked asset back to the old set, while a committed marker finishes
+   cleanup and keeps the new set. Old models stay usable offline throughout.
 4. **Future downloads:** the saved manifest remains active across restarts, so models that were not installed yet
    are fetched at the latest manifest version/URL/hash when first used. A corrupt/incompatible saved manifest is
    ignored and the embedded catalogs are used instead.
@@ -34,14 +36,18 @@ packs when newer versions are published. Downloading/verification/storage still 
    session/translation and drops its warm ASR/translator engines when model files changed elsewhere.
 6. **Automatic vs manual:**
    - Setting **Model updates → Automatic model updates** (default **on**, persisted): on app launch with at least
-     one installed model, the app checks and automatically applies available updates (progress visible in
-     Settings → Model updates).
+     one installed model and an **unmetered internet connection** (Android `ConnectivityManager`), the app checks
+     and automatically applies available updates (progress visible in Settings → Model updates). Manual
+     **Check & update models** always works, including on metered networks; while recording/transcribing/preparing
+     the button is disabled with a localized hint, the switch is disabled during an active update, and
+     Updated/Failed banners can be dismissed (Updated also auto-hides after 6 s).
    - Button **Check & update models** works regardless of the toggle: checks, applies available updates, and
      reports one of: checking, N updates found · size, updating N/M, all installed models up to date, N files
      updated, or a localized failure message.
-   - `clearAll()` deletes models + saved update manifest, resets descriptors to embedded catalogs and bumps a
-     storage epoch, so an in-flight download/install cannot resurrect cleared files. `delete` does the same epoch
-     bump for deleted assets.
+   - `clearAll()` (confirmed by a dialog; transcript work is preserved, failures surface as localized errors)
+     deletes models + saved update manifest, resets descriptors to embedded catalogs and bumps a storage epoch, so
+     an in-flight download/install (including `installFromUrl`) cannot resurrect cleared files. `delete` does the
+     same epoch bump for deleted assets.
    - **Main/IME coordination:** `MainController` defers/guards updates while recording/transcribing/preparing,
      cancels jobs safely on Clear/dispose, recreates engines after updates, and retranslates existing results;
      long-lived keyboard repositories call `refreshModelMetadata()` and invalidate only the translator mid-session,
@@ -75,7 +81,10 @@ packs when newer versions are published. Downloading/verification/storage still 
   ignored by older apps.
 - **Anti-rollback:** `manifestVersion` must be positive, strictly greater than the last accepted version when
   content changes, and never lower than the accepted version; same-version content mutations and stale replays are
-  rejected. The generator requires `--version` to increase when regenerating an existing manifest.
+  rejected. Validation is repeated **under the shared directory lock against the persisted on-disk manifest and
+  this instance's accepted state**, so a stale second repository (app + keyboard service) cannot overwrite a newer
+  manifest with a replayed older one. The generator requires `--version` to increase when regenerating an existing
+  manifest. The URL is fixed to `main` (mutable file, client-side monotonic anti-rollback; no server signature).
 - Every downloaded update is verified twice (gzip + raw SHA-256/size); free-space preflight includes the old file
   being replaced; cancellation is checked through hashing/decompression and commit; installs use raw+meta backups
   with read-back verification and startup recovery; receipts store `rawSize` and legacy receipts are SHA-verified

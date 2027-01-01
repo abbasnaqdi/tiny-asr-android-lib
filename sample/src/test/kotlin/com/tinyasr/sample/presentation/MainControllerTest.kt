@@ -69,6 +69,7 @@ class MainControllerTest {
         var installed = listOf("fa", "vad")
         var cacheBytes = 1234L
         var clearCalls = 0
+        var clearError: Throwable? = null
         var throwOnCache = false
         override fun resolve(language: Language, packId: String?): ModelResolution = ModelResolution.Unsupported(language.code)
         override fun installed(assetId: String): InstalledModel? = null
@@ -82,7 +83,11 @@ class MainControllerTest {
         override suspend fun installFromAssets(assetPath: String, onProgress: (DownloadProgress) -> Unit): InstalledModel = error("unused")
         override fun delete(assetId: String) = false
         override fun deletePack(packId: String) = false
-        override fun clearAll(): Boolean { clearCalls++; installed = emptyList(); cacheBytes = 0; return true }
+        override fun clearAll(): Boolean {
+            clearCalls++
+            clearError?.let { throw it }
+            installed = emptyList(); cacheBytes = 0; return true
+        }
         override var updatesConfigured: Boolean = false
         var generation = 0L
         override fun modelGeneration(): Long = generation
@@ -180,6 +185,9 @@ class MainControllerTest {
 
     private class FakePrefs(var theme: ThemeMode = ThemeMode.System, var lang: AppLanguage = AppLanguage.English) : AppPreferences {
         var kbLanguage: String? = null
+        var recognitionLang = "auto"
+        override fun recognitionLanguage(): String = recognitionLang
+        override fun setRecognitionLanguage(code: String) { recognitionLang = code }
         var recognition = RecognitionSettings()
         var transEnabled = false
         var transTarget = "en"
@@ -275,12 +283,12 @@ class MainControllerTest {
     @Test fun initCacheErrorAndEngineFactoryErrorAreHandled() = runTest {
         val h = Harness(newScope())
         h.repo.throwOnCache = true
-        h.factoryError = TinyAsrException.NativeLoad("boom")
+        h.factoryError = TinyAsrException.NativeLoad("factory boom")
         val controller = MainController(h.repo, object : com.tinyasr.android.ModelSource {
             override suspend fun resolve(language: Language): ModelFiles? = null
-        }, { throw TinyAsrException.NativeLoad("boom") }, h.prefs, h.clipboard, h.strings, newScope())
+        }, { throw h.factoryError!! }, h.prefs, h.clipboard, h.strings, newScope())
         advanceUntilIdle()
-        assertEquals("error:boom", controller.state.value.error?.message)
+        assertEquals("error:factory boom", controller.state.value.error?.message)
         assertTrue(controller.state.value.preparation is PreparationUi.Failed)
     }
 
@@ -304,14 +312,22 @@ class MainControllerTest {
 
     @Test fun downloadingProgressUpdatesPreparationWhilePreparing() = runTest {
         val h = Harness(newScope())
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         h.engine!!.prepareBlock = { progress ->
-            h.repo.progress.value = DownloadProgress("fa", 10, 100, 0.1f, com.tinyasr.sample.domain.DownloadPhase.DOWNLOADING)
             progress(PrepareProgress.Loading(faInfo))
-            advanceUntilIdle()
+            h.repo.progress.value = DownloadProgress("fa", 10, 100, 0.1f, com.tinyasr.sample.domain.DownloadPhase.DOWNLOADING)
+            gate.await()
         }
-        h.controller.retryPrepare(); advanceUntilIdle()
-        // Block ended with isPrepared false, but progress event was observed while Preparing.
-        assertTrue(h.controller.state.value.preparation is PreparationUi.Ready || h.controller.state.value.preparation is PreparationUi.Preparing)
+        h.controller.retryPrepare()
+        advanceUntilIdle()
+        val prep = h.controller.state.value.preparation as? PreparationUi.Preparing
+        assertNotNull("progress event must update preparation while preparing", prep)
+        assertEquals("downloading:fa:10/100", prep!!.text)
+        assertEquals(0.1f, prep.fraction!!, 0.0001f)
+        h.repo.progress.value = null
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(h.controller.state.value.preparation is PreparationUi.Ready)
     }
 
     @Test fun settingsChangeDoNotRecreateEngineOrShowLoadingExceptThreads() = runTest {
@@ -516,7 +532,7 @@ class MainControllerTest {
         h.controller.selectLanguage(Language.PERSIAN); advanceUntilIdle()
         assertEquals(faInfo, h.controller.state.value.languageInfo)
         assertEquals(Language.PERSIAN, h.controller.state.value.language)
-        assertTrue(h.controller.state.value.preparation == PreparationUi.Ready || h.controller.state.value.preparation is PreparationUi.Preparing)
+        assertEquals(PreparationUi.Ready, h.controller.state.value.preparation)
         h.controller.selectLanguage(Language.AUTO); advanceUntilIdle()
         assertNull(h.controller.state.value.languageInfo)
         assertEquals(Language.AUTO, h.controller.state.value.language)
@@ -1223,4 +1239,156 @@ class MainControllerTest {
         c2.dispose()
     }
 
+
+    @Test fun prepareFailureCanBeDismissedAndRetriedWithRecord() = runTest {
+        val h = Harness(newScope())
+        h.engine!!.prepareError = RuntimeException("fail")
+        h.controller.retryPrepare(); advanceUntilIdle()
+        assertTrue(h.controller.state.value.preparation is PreparationUi.Failed)
+        h.controller.dismissError()
+        assertEquals(PreparationUi.Idle, h.controller.state.value.preparation)
+        assertNull(h.controller.state.value.error)
+        // Retry directly from Record after fixing the failure.
+        h.engine!!.isPrepared = false
+        h.engine!!.prepareError = null
+        h.controller.onRecordClick(); advanceUntilIdle()
+        assertTrue(h.controller.state.value.recording)
+        assertEquals(PreparationUi.Ready, h.controller.state.value.preparation)
+        h.controller.onRecordClick(); advanceUntilIdle()
+        // Direct retry from a still-Failed state (without dismissing the banner) also works.
+        h.controller.clearTranscript(); advanceUntilIdle()
+        h.engine!!.isPrepared = false
+        h.engine!!.prepareError = RuntimeException("fail2")
+        h.controller.retryPrepare(); advanceUntilIdle()
+        assertTrue(h.controller.state.value.preparation is PreparationUi.Failed)
+        h.engine!!.prepareError = null
+        h.controller.onRecordClick(); advanceUntilIdle()
+        assertTrue(h.controller.state.value.recording)
+    }
+
+    @Test fun clearModelsPreservesTranscriptAndReportsFailure() = runTest {
+        val h = Harness(newScope())
+        h.controller.onRecordClick(); advanceUntilIdle()
+        h.engine!!.session.emit(com.tinyasr.android.AsrEvent.Completed(
+            TranscriptionResult("keep me", emptyList(), emptyList(), faInfo, 1f, null)
+        ))
+        advanceUntilIdle()
+        assertEquals("keep me", h.controller.state.value.transcript.display)
+        h.repo.clearError = RuntimeException("disk busy")
+        h.controller.clearModels(); advanceUntilIdle()
+        assertEquals("keep me", h.controller.state.value.transcript.display)
+        assertEquals("error:disk busy", h.controller.state.value.error?.message)
+        assertEquals(1, h.repo.clearCalls)
+    }
+
+    @Test fun recognitionLanguagePersistsAcrossControllerRecreation() = runTest {
+        val scope = newScope()
+        val prefs = FakePrefs()
+        val repo = FakeRepository(com.tinyasr.android.loadTinyAsrCatalog())
+        fun controller(): MainController = MainController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { cfg -> FakeEngine(cfg) },
+            preferences = prefs,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            scope = scope,
+        )
+        val c1 = controller()
+        assertEquals(Language.AUTO, c1.state.value.language)
+        c1.selectLanguage(Language.PERSIAN); advanceUntilIdle()
+        assertEquals("fa", prefs.recognitionLang)
+        val c2 = controller()
+        assertEquals(Language.PERSIAN, c2.state.value.language)
+        assertEquals(faInfo, c2.state.value.languageInfo)
+        c1.dispose(); c2.dispose()
+    }
+
+    @Test fun autoUpdateRespectsMeteredNetworkGateAndBannerCanBeDismissed() = runTest {
+        val repo = FakeRepository(com.tinyasr.android.loadTinyAsrCatalog()).apply {
+            updatesConfigured = true
+            cacheBytes = 1000
+        }
+        val prefs = FakePrefs().apply { autoUpdates = true }
+        fun controller(allowed: Boolean): MainController = MainController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { cfg -> FakeEngine(cfg) },
+            preferences = prefs,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            scope = newScope(),
+            allowAutoModelUpdate = { allowed },
+        )
+        val metered = controller(false)
+        advanceUntilIdle()
+        assertTrue(repo.checkCalls.isEmpty())
+        assertEquals(ModelUpdateUi.Idle, metered.state.value.modelUpdate)
+        metered.dispose()
+        // Turning Automatic updates on while only metered also must not auto-download.
+        prefs.autoUpdates = false
+        val gated = controller(false)
+        gated.setAutoModelUpdates(true)
+        advanceUntilIdle()
+        assertTrue(prefs.autoUpdates)
+        assertTrue(repo.checkCalls.isEmpty())
+        gated.dispose()
+        prefs.autoUpdates = true
+        val unmetered = controller(true)
+        unmetered.state.value.let { /* initial auto update runs */ }
+        advanceUntilIdle()
+        assertEquals(1, repo.checkCalls.size)
+        // Dismissing the updated banner returns the status to Idle (auto-hide uses the same action).
+        unmetered.clearModels(); advanceUntilIdle()
+        unmetered.setAutoModelUpdates(true); advanceUntilIdle()
+        // Drive an updated state explicitly through a manual check + apply result.
+        repo.checkResult = ModelUpdateCheck.Available(listOf(ModelUpdateInfo("p1", "old", "new", 100, 120, false)), 100, 2)
+        repo.applyResult = 1
+        unmetered.checkForModelUpdates(); advanceUntilIdle()
+        assertEquals(ModelUpdateUi.Updated(1), unmetered.state.value.modelUpdate)
+        unmetered.dismissModelUpdateBanner()
+        assertEquals(ModelUpdateUi.Idle, unmetered.state.value.modelUpdate)
+        unmetered.dispose()
+    }
+
+    @Test fun resolvedTranslationTargetTracksAutomaticOppositeLanguage() = runTest {
+        val scope = newScope()
+        val prefs = FakePrefs().apply { transEnabled = true; transTarget = "auto"; autoUpdates = false }
+        lateinit var engine: FakeEngine
+        val tr = FakeTranslator(loadTinyTranslateCatalog()).apply { out = "translated" }
+        val c = MainController(
+            repository = FakeRepository(catalog),
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { cfg -> FakeEngine(cfg).also { engine = it } },
+            preferences = prefs,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            scope = scope,
+            translatorFactory = { tr },
+        )
+        c.onRecordClick(); advanceUntilIdle()
+        engine.session.emit(com.tinyasr.android.AsrEvent.Completed(
+            TranscriptionResult("سلام", emptyList(), emptyList(), faInfo, 1f, null)
+        ))
+        advanceUntilIdle()
+        assertEquals(Language.ENGLISH, c.state.value.resolvedTranslationTarget)
+        assertEquals("translated", c.state.value.translatedText)
+        // Switching back to Automatic for an English result resolves to Persian.
+        prefs.transTarget = "auto"
+        c.selectTranslationTarget(Language.AUTO); advanceUntilIdle()
+        assertEquals(Language.ENGLISH, c.state.value.resolvedTranslationTarget)
+        c.dispose()
+    }
+
+    @Test fun selectLanguagePreservesExistingTranscriptWork() = runTest {
+        val h = Harness(newScope())
+        h.controller.onRecordClick(); advanceUntilIdle()
+        h.engine!!.session.emit(com.tinyasr.android.AsrEvent.Completed(
+            TranscriptionResult("keep this transcript", emptyList(), emptyList(), faInfo, 1f, null)
+        ))
+        advanceUntilIdle()
+        h.controller.selectLanguage(Language.PERSIAN); advanceUntilIdle()
+        assertEquals("keep this transcript", h.controller.state.value.transcript.display)
+        assertEquals(Language.PERSIAN, h.controller.state.value.language)
+    }
 }

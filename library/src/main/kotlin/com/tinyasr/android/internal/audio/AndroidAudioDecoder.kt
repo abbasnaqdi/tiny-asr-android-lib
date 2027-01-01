@@ -41,7 +41,14 @@ internal class AndroidAudioDecoder(private val context: Context) : AudioDecoder 
         pb.unread(head, 0, n)
         if (n == 12 && isWavHeader(head)) return WavDecoder.openStream(pb)
         val free = context.cacheDir.usableSpace
-        if (free in 1 until 8L * 1024 * 1024) throw TinyAsrException.AudioDecode("Not enough temporary storage to decode audio (${free} bytes free)")
+        if (free < 8L * 1024 * 1024) throw TinyAsrException.AudioDecode("Not enough temporary storage to decode audio ($free bytes free)")
+        // Sweep stale temp files left by a previous process death before creating a new one.
+        runCatching {
+            val now = System.currentTimeMillis()
+            context.cacheDir.listFiles { f -> f.name.startsWith("tinyasr-in-") && f.name.endsWith(".tmp") }
+                ?.filter { now - it.lastModified() > 3_600_000L }
+                ?.forEach { it.delete() }
+        }
         // copy to a cache temp file so MediaExtractor can seek
         val tmp = File(context.cacheDir, "tinyasr-in-${UUID.randomUUID()}.tmp")
         try {

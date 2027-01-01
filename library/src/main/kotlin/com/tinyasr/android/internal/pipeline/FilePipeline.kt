@@ -18,6 +18,7 @@ import com.tinyasr.android.internal.TextAssembler
 import com.tinyasr.android.internal.audio.DecodedAudio
 import com.tinyasr.android.internal.audio.PcmChunk
 import com.tinyasr.android.internal.LidDetection
+import com.tinyasr.android.internal.LivePipeline
 import com.tinyasr.android.internal.parseLidDetect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -41,6 +42,7 @@ internal class FilePipeline(
     private val resolveDetected: suspend (LidDetection) -> ResolvedLanguage,
     private val ensurePackLoaded: suspend (ResolvedLanguage, Boolean) -> Long,
     private val ensureLidLoaded: suspend () -> Long,
+    private val lidSpeechSeconds: suspend (FloatArray) -> Float,
     private val onProgress: (TranscriptionProgress) -> Unit,
 ) {
     private val requestedLanguage: Language = options.language ?: config.language
@@ -80,10 +82,20 @@ internal class FilePipeline(
 
     private suspend fun openResampler(rate: Int) {
         if (rate == 16_000) return
-        resampler = try {
-            worker.run { native.resamplerNew(rate) }
-        } catch (e: NativeFailure) {
-            throw TinyAsrException.AudioDecode("Unsupported sample rate $rate: ${e.detail}")
+        var created = 0L
+        try {
+            val h = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                worker.run { val x = native.resamplerNew(rate); created = x; x }
+            }
+            try { kotlinx.coroutines.currentCoroutineContext().ensureActive() } catch (e: kotlinx.coroutines.CancellationException) {
+                if (created != 0L) { val c = created; created = 0L; worker.submit { native.resamplerFree(c) } }
+                throw e
+            }
+            resampler = h
+        } catch (e: Throwable) {
+            if (created != 0L) { val c = created; created = 0L; worker.submit { native.resamplerFree(c) } }
+            if (e is NativeFailure) throw TinyAsrException.AudioDecode("Unsupported sample rate $rate: ${e.detail}")
+            throw e
         }
     }
 
@@ -192,18 +204,22 @@ internal class FilePipeline(
                     if (ensureLanguage == null) {
                         val buf = lidBuffer!!
                         val appended = buf.append(pcm, 0, pcm.size)
-                        if (appended < pcm.size) {
-                            // current chunk overflows the 60 s window: detect with what we have before losing audio
-                            if (buf.size >= MAX_LID_PREFIX_SAMPLES && !lidTried30) {
-                                // fall through to detect below
-                            }
-                        }
+                        val overflowRemainder = if (appended < pcm.size) pcm.copyOfRange(appended, pcm.size) else null
                         val snapshot = buf.toArray()
                         val secs = snapshot.size / 16_000f
                         val tryNow = eof || (secs >= LID_FIRST_SECONDS && !lidTried30) || secs >= LID_MAX_SECONDS
                         if (tryNow) {
                             val det = detectOrNull(snapshot)
-                            if (det != null) {
+                            val accept = when {
+                                det == null -> false
+                                eof -> true
+                                else -> {
+                                    val speech = lidSpeechSeconds(snapshot)
+                                    val required = LivePipeline.LID_AT.lastOrNull { speech >= it.first }?.second ?: 0.55f
+                                    speech >= 0.25f && det.confidence >= required
+                                }
+                            }
+                            if (accept && det != null) {
                                 val resolved = resolveDetected(det)
                                 val modelsHandle = ensurePackLoaded(resolved, paragraphing)
                                 ensureLanguage = resolved
@@ -215,8 +231,13 @@ internal class FilePipeline(
                             } else if (eof) {
                                 throw TinyAsrException.NoSpeechDetected()
                             } else if (secs >= LID_MAX_SECONDS) {
-                                // 60 s of non-speech so far: slide the window (drop the silence) and keep listening.
+                                // 60 s of non-speech so far: slide the window (drop the silence) and keep
+                                // listening without losing the overflow tail of the current chunk.
                                 buf.clear()
+                                if (overflowRemainder != null && overflowRemainder.isNotEmpty()) {
+                                    val keep = minOf(overflowRemainder.size, buf.capacity)
+                                    buf.append(overflowRemainder, overflowRemainder.size - keep, keep)
+                                }
                                 lidTried30 = false
                             } else {
                                 lidTried30 = true
