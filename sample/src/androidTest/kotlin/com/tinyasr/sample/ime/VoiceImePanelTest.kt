@@ -157,9 +157,10 @@ class VoiceImePanelTest {
         // Gboard number row present and types digits
         rule.onNodeWithTag("ime_number_1").assertExists().performClick()
         rule.onNodeWithTag("ime_number_0").assertExists().performClick()
-        assertEquals(listOf("1", "0"), keys)
-        // Persian layout auto-selected; translation target chip visible and opens all-language target picker
+        assertEquals(listOf("۱", "۰"), keys)
+        // Persian layout auto-selected with all 32 Persian letters including ژ; target chip opens picker
         rule.onNodeWithText("ض").assertExists()
+        for (letter in "ضصثقفغعهخحجچشسیبلاتنمکگظطزرذدپوژ") rule.onNodeWithText(letter.toString()).assertExists()
         rule.onNodeWithTag("ime_translate_toggle").assertExists()
         rule.onNodeWithTag("ime_translate_target_button").assertExists().performClick()
         rule.onNodeWithTag("ime_translate_target_picker").assertExists()
@@ -274,6 +275,42 @@ class VoiceImePanelTest {
         rule.onNodeWithTag("ime_options_button").performClick()
         rule.onNodeWithTag("ime_options_panel").assertExists()
         rule.onNodeWithTag("ime_translate_switch").assertDoesNotExist()
+    }
+
+    @Test fun compactToolbarKeepsAllControlsReachableAndClosesOverlayWhilePreparing() {
+        val clicks = mutableListOf<String>()
+        var state by mutableStateOf(
+            VoiceImeState(
+                status = "Listening…", listening = true, language = Language.GERMAN,
+                transcript = "سلام", translationAvailable = true, translateEnabled = true,
+                resolvedTarget = Language.ENGLISH, numberRow = true,
+            )
+        )
+        val actions = ImePanelActions(
+            onKey = {}, onCopy = { clicks.add("copy") }, onClear = { clicks.add("clear") },
+            onHide = { clicks.add("hide") }, onTranslateToggle = { clicks.add("translate") },
+            onSelectTranslateTarget = {}, onSelectLanguage = {},
+        )
+        rule.setContent {
+            TinyAsrTheme { VoiceImePanel(state, languages, strings(), actions, loadTinyTranslateCatalog().languages) }
+        }
+        rule.waitForIdle()
+        for (tag in listOf("ime_status", "ime_copy_button", "ime_clear_button", "ime_language_button", "ime_translate_toggle", "ime_translate_target_button", "ime_options_button", "ime_hide_button")) {
+            rule.onNodeWithTag(tag).assertExists()
+        }
+        rule.onNodeWithTag("ime_copy_button").performClick()
+        rule.onNodeWithTag("ime_clear_button").performClick()
+        rule.onNodeWithTag("ime_translate_toggle").performClick()
+        rule.onNodeWithTag("ime_hide_button").performClick()
+        assertEquals(listOf("copy", "clear", "translate", "hide"), clicks)
+        // Opening options while preparing is closed automatically when busy state starts
+        state = state.copy(listening = false, preparing = false, status = "Ready")
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_options_button").performClick()
+        rule.onNodeWithTag("ime_options_panel").assertExists()
+        state = state.copy(preparing = true, status = "Preparing…")
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_options_panel").assertDoesNotExist()
     }
 
 }

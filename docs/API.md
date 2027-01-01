@@ -67,7 +67,7 @@ interface TinyAsr : Closeable {
 
 - `PrepareProgress`: `Loading(language: LanguageInfo?)`, `Ready(language: LanguageInfo?)`.
 - `TranscribeOptions`: `language?`, `beamWidth?`, `contextHints?`, `paragraphing?`.
-- `ListeningOptions`: `language?`, `beamWidth?`, `lowCpuMode?`, `audioConfig?`, `contextHints?`, `stopOnSilence` (reserved).
+- `ListeningOptions`: `language?`, `beamWidth?`, `lowCpuMode?`, `paragraphing?` (per-call override of `TinyAsrConfig.paragraphing`), `audioConfig?`, `contextHints?`, `stopOnSilence` (reserved).
 - `RecognitionMode`: `Fast` (beam 1 + low CPU live), `Balanced` (default beam 4), `Accurate` (beam 8 full-context). Explicit `beamWidth` overrides the preset.
 - `PowerMode.LowPower` (or `Automatic` when Android battery saver is on): 1 worker thread, low-CPU live decoding, greedy default beam.
 - `switchLanguage`: asks `modelSource` (or `config.models` for the initial language) for the target language, loads/switches native models, verifies the model supports the language and marks prepared; `Language.AUTO` loads TinyLID. Live sessions delegate the switch to `ListeningSession.switchLanguage` (explicit targets only).
@@ -167,7 +167,7 @@ unsupported/equal pairs, and `catalog.assetsFor(src, tgt)` returns the five requ
 `loadTinyTranslateCatalog()` loads the embedded static catalog; `TranslateFiles` validation/missing paths
 produce `TinyAsrException.ModelMissing`, malformed packs `ModelIncompatible`, option/language errors
 `InvalidInput`/`UnsupportedLanguage`, closed engines `EngineClosed`, inference failures `Inference`.
-Blank input returns `""` without loading models. Default beam is **4** (TinyTranslate's best-quality batched
+Blank/whitespace-only input returns `""` without loading models. Default beam is **4** (TinyTranslate's best-quality batched
 beam); set `beamWidth = 1` for fastest greedy decoding.
 
 ## Results and catalog metadata
@@ -187,8 +187,10 @@ Model download/storage errors live in the app (`ModelRepositoryException`: `Inva
 The sample implements `ModelSource` and `TranslateModelSource` via `RepositoryModelSource(DefaultModelRepository)` and
 maps UI settings in `domain/RecognitionSettings`:
 `Fast → beam 1 + low CPU`, `Balanced → engine default 4`, `Accurate → beam 8`, explicit beam overrides; `paragraphing` → `TranscribeOptions`; `threads` → `TinyAsrConfig` (rebuilt lazily).
-Optional translation settings (`translationEnabled`, target language) are persisted; `MainController` translates
-finished file/live transcripts with beam 4 and retranslates when enabling/changing target. The keyboard has its own
+Optional translation settings (`translationEnabled`, target language) are persisted; target defaults to `auto`
+(opposite language: fa↔en, English fallback), can be set to any of the 82 languages, and `MainController` translates
+finished file/live transcripts with beam 4 and retranslates when enabling/changing target. Same-language selections
+show a localized error rather than raw exception text. The keyboard has its own
 persisted translate toggle/target (Auto = opposite of the Effective source: fa↔en, otherwise English unless source
 is English), translates the completed utterance into the focused field via `InputConnection`, and falls back to the
 source transcript on error. See `docs/ARCHITECTURE.md`.

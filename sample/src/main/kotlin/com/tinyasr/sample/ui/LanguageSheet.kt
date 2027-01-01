@@ -99,7 +99,7 @@ internal fun LanguageSheet(state: MainUiState, actions: MainActions) {
                     if (filtered.isEmpty()) {
                         item(key = "no_results") {
                             Text(
-                                stringResource(R.string.search_languages),
+                                stringResource(R.string.no_languages_found),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(vertical = 20.dp, horizontal = 4.dp),
@@ -140,6 +140,15 @@ internal fun TranslateLanguageSheet(state: MainUiState, actions: MainActions) {
             Spacer(Modifier.height(8.dp))
             LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("translate_language_list")) {
                 if (query.isBlank()) {
+                    item(key = "auto") {
+                        ChoiceRow(
+                            title = stringResource(R.string.translation_target_auto),
+                            subtitle = stringResource(R.string.translation_auto_label),
+                            selected = state.translationTarget == Language.AUTO,
+                            onClick = { actions.onSelectTranslationTarget(Language.AUTO) },
+                            tag = "translate_language_row_auto",
+                        )
+                    }
                     item(key = "preferred_header") {
                         SectionHeader(stringResource(R.string.preferred_languages), Modifier.padding(top = 4.dp, bottom = 4.dp, start = 4.dp))
                     }
@@ -156,7 +165,7 @@ internal fun TranslateLanguageSheet(state: MainUiState, actions: MainActions) {
                     if (filtered.isEmpty()) {
                         item(key = "no_results") {
                             Text(
-                                stringResource(R.string.search_languages),
+                                stringResource(R.string.no_languages_found),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(vertical = 20.dp, horizontal = 4.dp),

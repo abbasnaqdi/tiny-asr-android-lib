@@ -14,6 +14,9 @@ import com.tinyasr.android.TinyAsr
 import com.tinyasr.android.TinyTranslate
 import com.tinyasr.android.create
 import com.tinyasr.sample.data.AndroidClipboard
+import com.tinyasr.sample.data.model.DEFAULT_UPDATE_MANIFEST_URL
+import com.tinyasr.sample.data.model.HttpManifestFetcher
+import com.tinyasr.sample.data.model.ManifestFetcher
 import com.tinyasr.sample.data.model.ModelRepositoryFactory
 import com.tinyasr.sample.data.model.RepositoryModelSource
 import com.tinyasr.sample.data.prefs.AppPrefs
@@ -32,9 +35,12 @@ import java.io.File
 class MainViewModelFactory(
     private val app: Application,
     private val modelDirectory: File? = null,
+    private val updateManifestUrl: String? = DEFAULT_UPDATE_MANIFEST_URL,
+    private val manifestFetcher: ManifestFetcher? = HttpManifestFetcher(),
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
-    override fun <T : ViewModel> create(modelClass: Class<T>): T = MainViewModel(app, modelDirectory) as T
+    override fun <T : ViewModel> create(modelClass: Class<T>): T =
+        MainViewModel(app, modelDirectory, updateManifestUrl, manifestFetcher) as T
 }
 
 /**
@@ -44,10 +50,12 @@ class MainViewModelFactory(
 class MainViewModel(
     application: Application,
     modelDirectory: File? = null,
+    updateManifestUrl: String? = DEFAULT_UPDATE_MANIFEST_URL,
+    manifestFetcher: ManifestFetcher? = HttpManifestFetcher(),
 ) : AndroidViewModel(application) {
     private val app = application.applicationContext
     private val prefs = AppPrefs(app)
-    private val repository = ModelRepositoryFactory.create(app, modelDirectory)
+    private val repository = ModelRepositoryFactory.create(app, modelDirectory, updateManifestUrl, manifestFetcher)
     private val controller = MainController(
         repository = repository,
         modelSource = RepositoryModelSource(repository),
@@ -89,6 +97,8 @@ class MainViewModel(
     fun selectTranslationTarget(language: com.tinyasr.android.Language) = controller.selectTranslationTarget(language)
     fun copyTranslation() = controller.copyTranslation()
     fun setKeyboardNumberRow(value: Boolean) = controller.setKeyboardNumberRow(value)
+    fun checkForModelUpdates() = controller.checkForModelUpdates()
+    fun setAutoModelUpdates(value: Boolean) = controller.setAutoModelUpdates(value)
     fun clearModels() = controller.clearModels()
 
     override fun onCleared() {
@@ -131,6 +141,8 @@ fun buildActions(vm: MainViewModel, context: android.content.Context, onToggleTh
         onSelectTranslationTarget = vm::selectTranslationTarget,
         onCopyTranslation = vm::copyTranslation,
         onToggleKeyboardNumberRow = vm::setKeyboardNumberRow,
+        onCheckModelUpdates = vm::checkForModelUpdates,
+        onToggleAutoModelUpdates = vm::setAutoModelUpdates,
     )
 }
 

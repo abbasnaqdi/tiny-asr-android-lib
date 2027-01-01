@@ -11,7 +11,12 @@ import java.io.File
  * ViewModel and the voice keyboard service). Downloads/storage/bundled assets live in the app.
  */
 object ModelRepositoryFactory {
-    fun create(context: Context, modelDirectory: File? = null): DefaultModelRepository {
+    fun create(
+        context: Context,
+        modelDirectory: File? = null,
+        updateManifestUrl: String? = DEFAULT_UPDATE_MANIFEST_URL,
+        manifestFetcher: ManifestFetcher? = HttpManifestFetcher(),
+    ): DefaultModelRepository {
         val app = context.applicationContext
         val catalog = loadTinyAsrCatalog()
         return DefaultModelRepository(
@@ -24,6 +29,8 @@ object ModelRepositoryFactory {
             spaceProvider = { it.usableSpace },
             ioDispatcher = Dispatchers.IO,
             translateCatalog = loadTinyTranslateCatalog(),
+            manifestUrl = updateManifestUrl,
+            manifestFetcher = manifestFetcher,
         )
     }
 }

@@ -28,7 +28,7 @@ interface AppPreferences {
     /** Main-screen optional translation settings. */
     fun translationEnabled(): Boolean = false
     fun setTranslationEnabled(enabled: Boolean) {}
-    fun translationTarget(): String = "en"
+    fun translationTarget(): String = "auto"
     fun setTranslationTarget(code: String) {}
 
     /** Keyboard translation settings. */
@@ -40,6 +40,10 @@ interface AppPreferences {
     /** Gboard-style top number row (default on). */
     fun keyboardNumberRow(): Boolean = true
     fun setKeyboardNumberRow(enabled: Boolean) {}
+
+    /** Automatically check and apply model updates on app launch (manual check is always available). */
+    fun autoModelUpdates(): Boolean = true
+    fun setAutoModelUpdates(enabled: Boolean) {}
 }
 
 /** Clipboard boundary (implemented with Android ClipboardManager). */
@@ -60,4 +64,7 @@ interface UiStrings {
     fun liveFailed(): String
     fun transcriptionFailed(): String
     fun transcriptLabel(): String
+    fun modelUpdatesNotConfigured(): String = "Model updates are not configured"
+    fun modelUpdatesBusy(): String = "Stop recording or transcription before checking for model updates"
+    fun translationSameLanguage(): String = "Source and target languages must be different"
 }

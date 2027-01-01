@@ -10,12 +10,15 @@ import com.tinyasr.android.Language
 import com.tinyasr.android.LanguageInfo
 import com.tinyasr.android.RecognitionMode
 import com.tinyasr.android.loadTinyTranslateCatalog
+import com.tinyasr.sample.domain.DownloadPhase
+import com.tinyasr.sample.domain.ModelUpdateProgress
 import com.tinyasr.sample.presentation.CacheInfo
 import com.tinyasr.sample.domain.AppLanguage
 import com.tinyasr.sample.domain.RecognitionSettings
 import com.tinyasr.sample.domain.ThemeMode
 import com.tinyasr.sample.presentation.MainActions
 import com.tinyasr.sample.presentation.MainUiState
+import com.tinyasr.sample.presentation.ModelUpdateUi
 import com.tinyasr.sample.presentation.PreparationUi
 import com.tinyasr.sample.presentation.TranscriptUi
 import com.tinyasr.sample.presentation.UiError
@@ -211,7 +214,7 @@ class MainScreenTest {
         rule.onNodeWithTag("switch_lowcpu").performScrollTo().performClick()
         rule.onNodeWithTag("beam_plus").performScrollTo().performClick()
         rule.onNodeWithTag("threads_plus").performScrollTo().performClick()
-        rule.onNodeWithTag("cache_info").performScrollTo().assertTextEquals("2 packs · 70.0 MB")
+        rule.onNodeWithTag("cache_info").performScrollTo().assertTextEquals("2 model files · 70.0 MB")
         rule.onNodeWithTag("clear_models").performScrollTo().performClick()
         rule.onNodeWithTag("about_text").performScrollTo().assertTextContains("TinyASR", substring = true)
         rule.onNodeWithTag("about_author").performScrollTo().assertTextContains("Abbas Naqdi", substring = true)
@@ -229,7 +232,7 @@ class MainScreenTest {
         rule.onNodeWithTag("beam_value").performScrollTo().assertTextEquals("Default")
         rule.onNodeWithTag("threads_value").performScrollTo().assertTextEquals("Auto")
         rule.onNodeWithTag("clear_models").performScrollTo().assertIsNotEnabled()
-        rule.onNodeWithTag("cache_info").performScrollTo().assertTextEquals("0 packs · 0 B")
+        rule.onNodeWithTag("cache_info").performScrollTo().assertTextEquals("0 model files · 0 B")
     }
 
     @Test fun themeToggleCopyAndShareCallbacks() {
@@ -349,6 +352,7 @@ class MainScreenTest {
         a.onEnableKeyboard(); a.onPickKeyboard()
         a.onToggleTranslation(true); a.onTranslationTargetClick(); a.onDismissTranslateLanguageSheet()
         a.onSelectTranslationTarget(Language.ENGLISH); a.onCopyTranslation(); a.onToggleKeyboardNumberRow(false)
+        a.onCheckModelUpdates(); a.onToggleAutoModelUpdates(false)
     }
 
     @Test fun translationCardCopyAndHiddenWhenDisabled() {
@@ -402,6 +406,7 @@ class MainScreenTest {
             MainActions(onSelectTranslationTarget = { selected = it }, onDismissTranslateLanguageSheet = { dismissed++ }),
         )
         rule.onNodeWithTag("translate_language_sheet").assertExists()
+        rule.onNodeWithTag("translate_language_row_auto").assertExists()
         rule.onNodeWithTag("translate_language_row_en").assertExists()
         rule.onNodeWithTag("translate_language_row_fa").assertExists()
         rule.onNodeWithTag("translate_language_search").performTextInput("German")
@@ -413,9 +418,12 @@ class MainScreenTest {
         rule.onNodeWithTag("translate_language_row_de").assertDoesNotExist()
         rule.onNodeWithTag("translate_language_search").performTextClearance()
         rule.onNodeWithTag("translate_language_row_fa").assertExists()
-        // scrim click dismisses sheet
-        rule.onAllNodesWithTag("translate_language_sheet").fetchSemanticsNodes()
-        rule.onNodeWithTag("translate_language_search").performTextClearance()
+        // Taps on sheet surface/header do not dismiss; the scrim does.
+        rule.onNodeWithTag("fast_sheet_surface").performClick()
+        rule.onNodeWithTag("translate_language_sheet").assertExists()
+        rule.onNodeWithTag("fast_sheet_scrim").performTouchInput { click(androidx.compose.ui.geometry.Offset(10f, 10f)) }
+        rule.waitForIdle()
+        assertEquals(1, dismissed)
     }
 
     @Test fun settingsTranslationAndKeyboardNumberRowControls() {
@@ -450,6 +458,114 @@ class MainScreenTest {
         rule.onNodeWithTag("setting_info_text").assertTextContains("TinyTranslate", substring = true)
         rule.onNodeWithTag("setting_info_confirm").performClick()
         rule.waitForIdle()
+    }
+
+    @Test fun modelUpdateSettingsControlsStatusesProgressAndInfo() {
+        var auto: Boolean? = null
+        var checks = 0
+        var state by mutableStateOf(
+            MainUiState(settingsSheetOpen = true, autoModelUpdates = true, modelUpdate = ModelUpdateUi.Idle)
+        )
+        val actions = MainActions(
+            onCheckModelUpdates = { checks++ },
+            onToggleAutoModelUpdates = { auto = it },
+        )
+        rule.setContent { TinyAsrTheme { MainScreen(state, actions) } }
+        rule.waitForIdle()
+        rule.onNodeWithTag("switch_auto_model_updates").performScrollTo().assertIsOn().performClick()
+        assertEquals(false, auto)
+        rule.onNodeWithTag("check_model_updates").performScrollTo().assertIsEnabled().performClick()
+        assertEquals(1, checks)
+        rule.onNodeWithTag("model_update_status").assertDoesNotExist()
+        rule.onNodeWithTag("info_model_updates").performScrollTo().performClick()
+        rule.onNodeWithTag("setting_info_dialog").assertExists()
+        rule.onNodeWithTag("setting_info_text").assertTextContains("SHA-256", substring = true)
+        rule.onNodeWithTag("setting_info_confirm").performClick()
+        rule.waitForIdle()
+        // Checking disables the button and shows status
+        state = state.copy(modelUpdate = ModelUpdateUi.Checking)
+        rule.waitForIdle()
+        rule.onNodeWithTag("model_update_status").performScrollTo().assertTextEquals("Checking for model updates…")
+        rule.onNodeWithTag("check_model_updates").assertIsNotEnabled()
+        // Available
+        state = state.copy(modelUpdate = ModelUpdateUi.Available(2, 44_500_000L))
+        rule.waitForIdle()
+        rule.onNodeWithTag("model_update_status").performScrollTo().assertTextContains("2 updates found", substring = true)
+        rule.onNodeWithTag("check_model_updates").assertIsEnabled()
+        // Updating with progress
+        state = state.copy(modelUpdate = ModelUpdateUi.Updating(ModelUpdateProgress("p1", 0, 2, 0.5f, 0.25f, 100, 400, DownloadPhase.DOWNLOADING), 0, 2))
+        rule.waitForIdle()
+        rule.onNodeWithTag("model_update_status").performScrollTo().assertTextContains("Updating models… 0 / 2", substring = true)
+        rule.onNodeWithTag("model_update_progress").assertExists()
+        rule.onNodeWithTag("check_model_updates").assertIsNotEnabled()
+        // Indeterminate updating
+        state = state.copy(modelUpdate = ModelUpdateUi.Updating(null, 1, 2))
+        rule.waitForIdle()
+        rule.onNodeWithTag("model_update_progress").assertExists()
+        // UpToDate
+        state = state.copy(modelUpdate = ModelUpdateUi.UpToDate)
+        rule.waitForIdle()
+        rule.onNodeWithTag("model_update_status").performScrollTo().assertTextEquals("All installed models are up to date.")
+        rule.onNodeWithTag("check_model_updates").assertIsEnabled()
+        // Updated
+        state = state.copy(modelUpdate = ModelUpdateUi.Updated(3))
+        rule.waitForIdle()
+        rule.onNodeWithTag("model_update_status").performScrollTo().assertTextEquals("3 model files updated.")
+        // Failed
+        state = state.copy(modelUpdate = ModelUpdateUi.Failed("boom"))
+        rule.waitForIdle()
+        rule.onNodeWithTag("model_update_status").performScrollTo().assertTextEquals("Update failed: boom")
+        rule.onNodeWithTag("model_update_progress").assertDoesNotExist()
+    }
+
+    @Test fun modelUpdateBannerAndBusyDisablesActions() {
+        var checks = 0
+        var state by mutableStateOf(
+            MainUiState(
+                modelUpdate = ModelUpdateUi.Updating(ModelUpdateProgress("p1", 0, 2, 0.5f, 0.25f, 100, 400, DownloadPhase.DOWNLOADING), 0, 2),
+                preparation = PreparationUi.Ready,
+            )
+        )
+        val actions = MainActions(onCheckModelUpdates = { checks++ })
+        rule.setContent { TinyAsrTheme { MainScreen(state, actions) } }
+        rule.waitForIdle()
+        rule.onNodeWithTag("model_update_banner").assertExists()
+        rule.onNodeWithTag("model_update_banner").assertTextContains("Updating models… 0 / 2", substring = true)
+        rule.onNodeWithTag("model_update_banner_action").assertDoesNotExist()
+        rule.onNodeWithTag("record_button").assertIsNotEnabled()
+        rule.onNodeWithTag("open_file_button").assertIsNotEnabled()
+        rule.onNodeWithTag("language_pill").assertIsNotEnabled()
+        // Available plan shows an update action; recording/file are re-enabled.
+        state = state.copy(modelUpdate = ModelUpdateUi.Available(2, 44_500_000L))
+        rule.waitForIdle()
+        rule.onNodeWithTag("model_update_banner_action").assertExists().performClick()
+        assertEquals(1, checks)
+        rule.onNodeWithTag("record_button").assertIsEnabled()
+        rule.onNodeWithTag("open_file_button").assertIsEnabled()
+        rule.onNodeWithTag("language_pill").assertIsEnabled()
+        // Failed shows retry action and error text
+        state = state.copy(modelUpdate = ModelUpdateUi.Failed("boom"))
+        rule.waitForIdle()
+        rule.onNodeWithTag("model_update_banner").assertTextContains("Update failed: boom", substring = true)
+        rule.onNodeWithTag("model_update_banner_action").assertTextContains("Retry", substring = true)
+        // Idle/UpToDate hide the banner
+        state = state.copy(modelUpdate = ModelUpdateUi.UpToDate)
+        rule.waitForIdle()
+        rule.onNodeWithTag("model_update_banner").assertDoesNotExist()
+    }
+
+    @Test fun languageSheetSurfaceVsScrimTapsAndNoResultsMessage() {
+        var dismissed = 0
+        setState(MainUiState(languageSheetOpen = true), MainActions(onDismissLanguageSheet = { dismissed++ }))
+        rule.onNodeWithTag("language_list").assertExists()
+        rule.onNodeWithTag("fast_sheet_surface").performClick()
+        rule.onNodeWithTag("language_list").assertExists()
+        rule.onNodeWithTag("language_search").performTextInput("zzzz")
+        rule.waitForIdle()
+        rule.onNodeWithText("No languages found").assertExists()
+        rule.onNodeWithTag("fast_sheet_scrim").performTouchInput { click(androidx.compose.ui.geometry.Offset(10f, 10f)) }
+        rule.waitForIdle()
+        assertEquals(1, dismissed)
     }
 
 }

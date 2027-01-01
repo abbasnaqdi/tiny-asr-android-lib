@@ -13,6 +13,7 @@ python3 tools/fetch_test_assets.py translate fa en
 # Verify static catalogs offline
 python3 tools/build_catalog.py --check catalog/tinyasr-catalog.json
 python3 tools/build_translate_catalog.py --verify
+python3 tools/build_update_manifest.py --check   # verifies catalog/model-update-manifest.json matches both catalogs
 
 # Native: host + 3 Android ABIs (arm64-v8a, armeabi-v7a +NEON, x86_64) + ELF verify (35 JNI exports)
 tools/build-host-native.sh
@@ -32,11 +33,11 @@ python3 tools/coverage_summary.py --gate --modules library,sample
 tools/rust-coverage.sh
 
 # Release AARs / dist variants (universal, per-ABI, bundled fa/en/auto) + sizes doc
-./build.sh --version 1.4.0
+./build.sh --version 1.5.0
 
 # Sample release APK (debug-key signed, directly installable) and stage releases/ files
 ./gradlew :sample:assembleRelease
-tools/stage_release_assets.sh 1.4.0
+tools/stage_release_assets.sh 1.5.0
 (cd releases && sha256sum -c SHA256SUMS)
 ```
 
@@ -64,4 +65,4 @@ adb shell ime list -s
 
 ## Release without GitHub Actions
 
-`.github/workflows/` was removed (account billing lock; no Actions/payment used). Release files are committed under `releases/` for direct download; a GitHub Release object can be created manually in the web UI or with `GH_TOKEN=... tools/publish_github_release.sh 1.4.0 v1.4.0` (free fine-grained PAT, Contents: Read and write). See `docs/PUBLISHING.md`.
+`.github/workflows/` was removed (account billing lock; no Actions/payment used). Release files are committed under `releases/` for direct download; a GitHub Release object can be created manually in the web UI or with `GH_TOKEN=... tools/publish_github_release.sh 1.5.0 v1.5.0` (free fine-grained PAT, Contents: Read and write). See `docs/PUBLISHING.md`.

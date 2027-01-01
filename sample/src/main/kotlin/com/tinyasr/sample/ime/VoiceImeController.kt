@@ -37,6 +37,8 @@ interface ImeInput {
     fun finishComposing()
     fun commitText(text: String)
     fun deleteBackward()
+    /** Deletes [expected] immediately before the cursor iff it still matches (keyboard-inserted span). */
+    fun deleteInsertedText(expected: String): Boolean = false
     fun sendSpace()
     fun sendEnter()
     fun hideKeyboard()
@@ -88,6 +90,8 @@ interface ImeStrings {
     fun keyboardOptionsTitle(): String
     fun layoutEnglish(): String
     fun layoutPersian(): String
+    fun refresh() {}
+    fun translationSameLanguage(): String = "Source and target languages must be different"
 }
 
 data class VoiceImeState(
@@ -108,6 +112,7 @@ data class VoiceImeState(
     val resolvedTarget: Language? = null,
     val numberRow: Boolean = true,
     val translationAvailable: Boolean = false,
+    val presentationRevision: Int = 0,
 )
 
 /** Pure target resolution: explicit target wins; otherwise fa<->en, else English unless source is English. */
@@ -173,6 +178,11 @@ class VoiceImeController(
     private var committed = ""
     private var partial = ""
     private var disposed = false
+    private var cachedAsrGeneration: Long = repository.modelGeneration()
+    private var cachedTranslatorGeneration: Long = cachedAsrGeneration
+    private var metadataGeneration: Long = cachedAsrGeneration
+    private var insertedText = ""
+    private var sessionInsertedBase = ""
 
     init {
         scope.launch {
@@ -241,8 +251,39 @@ class VoiceImeController(
         }
     }
 
+    private fun refreshMetadataIfNeeded(generation: Long) {
+        if (generation != metadataGeneration) {
+            metadataGeneration = generation
+            repository.refreshModelMetadata()
+        }
+    }
+
+    /** Drops only the warm translator when shared model files changed (keeps an active ASR session intact). */
+    private fun invalidateTranslatorIfChanged() {
+        val generation = repository.modelGeneration()
+        if (generation == cachedTranslatorGeneration) return
+        refreshMetadataIfNeeded(generation)
+        cachedTranslatorGeneration = generation
+        try { translator?.close() } catch (_: Throwable) { }
+        translator = null
+    }
+
+    /** Drops warm ASR + translator engines at session boundaries if model files changed elsewhere. */
+    private fun invalidateAsrIfChanged() {
+        val generation = repository.modelGeneration()
+        if (generation == cachedAsrGeneration) return
+        refreshMetadataIfNeeded(generation)
+        cachedAsrGeneration = generation
+        cachedTranslatorGeneration = generation
+        try { engine?.close() } catch (_: Throwable) { }
+        engine = null
+        try { translator?.close() } catch (_: Throwable) { }
+        translator = null
+    }
+
     private fun start() {
         if (disposed || _state.value.listening || _state.value.preparing || _state.value.translating) return
+        invalidateAsrIfChanged()
         if (!hasMicPermission()) {
             _state.update { it.copy(permissionNeeded = true, status = strings.statusPermission(), statusIsError = false) }
             return
@@ -258,6 +299,7 @@ class VoiceImeController(
                 live = session
                 committed = ""
                 partial = ""
+                sessionInsertedBase = insertedText
                 input.setComposing("")
                 _state.update { withResolvedTarget(it.copy(preparing = false, listening = true, transcript = "", copied = false, status = strings.statusListening(), statusIsError = false)) }
                 liveJob?.cancel()
@@ -271,6 +313,7 @@ class VoiceImeController(
     }
 
     private suspend fun translateText(text: String, source: Language, target: Language): String {
+        invalidateTranslatorIfChanged()
         val tc = translateCatalog ?: throw TinyAsrException.ModelMissing("translation")
         if (tc.resolvePair(source, target) == null) {
             val bad = if (tc.resolve(source) == null) source.code else target.code
@@ -329,8 +372,10 @@ class VoiceImeController(
                     is AsrEvent.EndOfTurn -> Unit
                     is AsrEvent.Completed -> handleCompleted(ev)
                     is AsrEvent.Error -> {
-                        input.setComposing(Transcript.join(committed, partial))
+                        val display = Transcript.join(committed, partial)
+                        input.setComposing(display)
                         input.finishComposing()
+                        insertedText = sessionInsertedBase + display
                         _state.update {
                             withResolvedTarget(it.copy(
                                 listening = false, preparing = false, translating = false,
@@ -374,14 +419,16 @@ class VoiceImeController(
         val wantTranslate = base.translateEnabled && sourceText.isNotBlank()
         if (!wantTranslate) {
             input.finishComposing()
+            insertedText = sessionInsertedBase + sourceText
             _state.update { base.copy(transcript = sourceText, listening = false, preparing = false, translating = false, copied = false, status = strings.statusIdle(), statusIsError = false) }
             return
         }
         if (target == null || target.code == source.code || translateCatalog?.resolvePair(source, target) == null) {
             input.finishComposing()
-            val err = if (target == null || target.code == source.code) TinyAsrException.InvalidInput("sourceLanguage and targetLanguage must differ")
-            else TinyAsrException.UnsupportedLanguage(source.code)
-            _state.update { base.copy(transcript = sourceText, listening = false, preparing = false, translating = false, copied = false, status = strings.statusError(strings.error(err)), statusIsError = true) }
+            insertedText = sessionInsertedBase + sourceText
+            val msg = if (target == null || target.code == source.code) strings.translationSameLanguage()
+            else strings.error(TinyAsrException.UnsupportedLanguage(source.code))
+            _state.update { base.copy(transcript = sourceText, listening = false, preparing = false, translating = false, copied = false, status = strings.statusError(msg), statusIsError = true) }
             return
         }
         _state.update { base.copy(transcript = sourceText, listening = false, preparing = false, translating = true, copied = false, status = strings.statusTranslating(), statusIsError = false) }
@@ -391,6 +438,7 @@ class VoiceImeController(
             committed = translated
             input.setComposing(translated)
             input.finishComposing()
+            insertedText = sessionInsertedBase + translated
             _state.update { it.copy(transcript = translated, translating = false, listening = false, preparing = false, copied = false, status = strings.statusIdle(), statusIsError = false) }
         } catch (e: CancellationException) {
             input.finishComposing()
@@ -398,6 +446,7 @@ class VoiceImeController(
         } catch (e: Throwable) {
             input.finishComposing()
             committed = sourceText
+            insertedText = sessionInsertedBase + sourceText
             _state.update { it.copy(transcript = sourceText, translating = false, listening = false, preparing = false, copied = false, status = strings.statusError(strings.error(e)), statusIsError = true) }
         }
     }
@@ -432,8 +481,15 @@ class VoiceImeController(
         cancelLive()
         copyJob?.cancel()
         copyJob = null
+        // Drop any active composing span first, then remove the committed keyboard-inserted suffix
+        // only if it still sits right before the cursor (never delete unrelated user text).
         input.setComposing("")
         input.finishComposing()
+        if (insertedText.isNotEmpty()) {
+            input.deleteInsertedText(insertedText)
+            insertedText = ""
+        }
+        sessionInsertedBase = ""
         committed = ""
         partial = ""
         _state.update { it.copy(transcript = "", copied = false, listening = false, preparing = false, translating = false, status = strings.statusIdle(), statusIsError = false, detectedLanguage = null) }
@@ -505,9 +561,12 @@ class VoiceImeController(
         if (_state.value.listening || _state.value.preparing || _state.value.translating) {
             cancelLive()
             input.finishComposing()
+            insertedText = sessionInsertedBase + Transcript.join(committed, partial)
             _state.update { it.copy(listening = false, preparing = false, translating = false, status = strings.statusIdle(), statusIsError = false) }
         }
         input.commitText(text)
+        insertedText += text
+        sessionInsertedBase = insertedText
     }
 
     /** Backspace always works: cancels live dictation/translation first, finishes composing, then deletes one char. */
@@ -516,9 +575,15 @@ class VoiceImeController(
         if (_state.value.listening || _state.value.preparing || _state.value.translating) {
             cancelLive()
             input.finishComposing()
+            insertedText = sessionInsertedBase + Transcript.join(committed, partial)
             _state.update { it.copy(listening = false, preparing = false, translating = false, status = strings.statusIdle(), statusIsError = false) }
         }
         input.deleteBackward()
+        if (insertedText.isNotEmpty()) {
+            val drop = if (insertedText.length >= 2 && Character.isLowSurrogate(insertedText.last()) && Character.isHighSurrogate(insertedText[insertedText.length - 2])) 2 else 1
+            insertedText = insertedText.dropLast(drop)
+            sessionInsertedBase = insertedText
+        }
         val cur = _state.value.transcript
         if (cur.isNotEmpty()) {
             val drop = if (cur.length >= 2 && Character.isLowSurrogate(cur.last()) && Character.isHighSurrogate(cur[cur.length - 2])) 2 else 1
@@ -531,9 +596,12 @@ class VoiceImeController(
         if (_state.value.listening || _state.value.preparing || _state.value.translating) {
             cancelLive()
             input.finishComposing()
+            insertedText = sessionInsertedBase + Transcript.join(committed, partial)
             _state.update { it.copy(listening = false, preparing = false, translating = false, status = strings.statusIdle(), statusIsError = false) }
         }
         input.sendSpace()
+        insertedText += " "
+        sessionInsertedBase = insertedText
     }
 
     fun enter() {
@@ -541,9 +609,12 @@ class VoiceImeController(
         if (_state.value.listening || _state.value.preparing || _state.value.translating) {
             cancelLive()
             input.finishComposing()
+            insertedText = sessionInsertedBase + Transcript.join(committed, partial)
             _state.update { it.copy(listening = false, preparing = false, translating = false, status = strings.statusIdle(), statusIsError = false) }
         }
         input.sendEnter()
+        insertedText += "\n"
+        sessionInsertedBase = insertedText
     }
 
     /** Reloads persisted keyboard preferences when the IME view is shown again (e.g. changed in app settings). */
@@ -564,13 +635,24 @@ class VoiceImeController(
                 translateTarget = storedTarget,
                 numberRow = preferences.keyboardNumberRow(),
                 translationAvailable = translateCatalog != null,
+                presentationRevision = it.presentationRevision + 1,
             ))
         }
     }
 
     fun languageLabel(language: Language = _state.value.language): String = strings.languageLabel(language)
 
+    private fun cancelPendingBeforeHide() {
+        if (_state.value.preparing) {
+            startJob?.cancel()
+            startJob = null
+            _state.update { it.copy(preparing = false, status = strings.statusIdle(), statusIsError = false) }
+        }
+        if (_state.value.translating) cancelTranslation()
+    }
+
     fun hide() {
+        cancelPendingBeforeHide()
         if (_state.value.listening) stop(commit = true)
         input.hideKeyboard()
     }
@@ -583,12 +665,14 @@ class VoiceImeController(
     }
 
     fun onInputViewHidden() {
+        cancelPendingBeforeHide()
         if (_state.value.listening) stop(commit = true)
     }
 
     private fun cancelTranslation() {
         cancelLive()
         input.finishComposing()
+        insertedText = sessionInsertedBase + Transcript.join(committed, partial)
         _state.update { it.copy(listening = false, preparing = false, translating = false, status = strings.statusIdle(), statusIsError = false) }
     }
 

@@ -26,7 +26,11 @@ import com.tinyasr.sample.domain.AppPreferences
 import com.tinyasr.sample.domain.AsrEngine
 import com.tinyasr.sample.domain.AudioSource
 import com.tinyasr.sample.domain.ClipboardWriter
+import com.tinyasr.sample.domain.DownloadPhase
 import com.tinyasr.sample.domain.DownloadProgress
+import com.tinyasr.sample.domain.ModelUpdateCheck
+import com.tinyasr.sample.domain.ModelUpdateInfo
+import com.tinyasr.sample.domain.ModelUpdateProgress
 import com.tinyasr.sample.domain.InstalledModel
 import com.tinyasr.sample.domain.ModelRepository
 import com.tinyasr.sample.domain.ModelResolution
@@ -79,6 +83,33 @@ class MainControllerTest {
         override fun delete(assetId: String) = false
         override fun deletePack(packId: String) = false
         override fun clearAll(): Boolean { clearCalls++; installed = emptyList(); cacheBytes = 0; return true }
+        override var updatesConfigured: Boolean = false
+        var generation = 0L
+        override fun modelGeneration(): Long = generation
+        var checkResult: ModelUpdateCheck = ModelUpdateCheck.UpToDate(1)
+        var checkError: Throwable? = null
+        var checkBlock: (suspend () -> ModelUpdateCheck)? = null
+        var applyError: Throwable? = null
+        var applyResult = 0
+        var applyBlock: (suspend (List<ModelUpdateInfo>, (ModelUpdateProgress) -> Unit) -> Int)? = null
+        val checkCalls = mutableListOf<Unit>()
+        val applyCalls = mutableListOf<List<ModelUpdateInfo>>()
+        override suspend fun checkModelUpdates(): ModelUpdateCheck {
+            checkCalls.add(Unit)
+            checkBlock?.let { return it() }
+            checkError?.let { throw it }
+            return checkResult
+        }
+        override suspend fun applyModelUpdates(updates: List<ModelUpdateInfo>, onProgress: (ModelUpdateProgress) -> Unit): Int {
+            applyCalls.add(updates)
+            applyBlock?.let { return it(updates, onProgress) }
+            applyError?.let { throw it }
+            updates.forEachIndexed { i, u ->
+                onProgress(ModelUpdateProgress(u.assetId, i, updates.size, 0.5f, ((i + 0.5f) / updates.size).coerceIn(0f, 1f), u.gzipBytes / 2, updates.sumOf { it.gzipBytes }.coerceAtLeast(1L), DownloadPhase.DOWNLOADING))
+            }
+            generation++
+            return applyResult.takeIf { it > 0 } ?: updates.size
+        }
     }
 
     private class FakeSession : ListeningSession {
@@ -155,6 +186,7 @@ class MainControllerTest {
         var kbTranslate = false
         var kbTranslateTarget: String? = null
         var kbNumberRow = true
+        var autoUpdates = true
         override fun themeMode(): ThemeMode = theme
         override fun setThemeMode(mode: ThemeMode) { theme = mode }
         override fun appLanguage(): AppLanguage = lang
@@ -173,6 +205,8 @@ class MainControllerTest {
         override fun setKeyboardTranslateTarget(code: String?) { kbTranslateTarget = code }
         override fun keyboardNumberRow(): Boolean = kbNumberRow
         override fun setKeyboardNumberRow(enabled: Boolean) { kbNumberRow = enabled }
+        override fun autoModelUpdates(): Boolean = autoUpdates
+        override fun setAutoModelUpdates(enabled: Boolean) { autoUpdates = enabled }
     }
 
     private class FakeClipboard(var ok: Boolean = true) : ClipboardWriter {
@@ -233,7 +267,7 @@ class MainControllerTest {
         assertEquals(AppLanguage.Persian, s.appLanguage)
         assertEquals(AppLanguage.Persian, strings.currentLanguage)
         assertEquals(setOf("fa", "vad"), s.installedPacks)
-        assertEquals(CacheInfo(2, 1234L), s.cache)
+        assertEquals(CacheInfo(2, 1234L, 2), s.cache)
         assertEquals(38, s.packSizes.size)
         assertEquals(catalog, controller.catalog)
     }
@@ -545,6 +579,7 @@ class MainControllerTest {
         var out = "translated"
         var error: Throwable? = null
         var block: (suspend () -> String)? = null
+        var translateBlock: (suspend () -> String)? = null
         var closed = false
         override var isPrepared = false
         override var preparedPair: TranslatePair? = null
@@ -556,6 +591,7 @@ class MainControllerTest {
         }
         override suspend fun translate(text: String, options: TranslateOptions): String {
             calls.add("$text|${options.beamWidth}")
+            translateBlock?.let { return it() }
             block?.let { return it() }
             error?.let { throw it }
             return out
@@ -760,6 +796,431 @@ class MainControllerTest {
         bad.clearTranscript()
         assertFalse(bad.state.value.translating)
         c.dispose(); bad.dispose()
+    }
+
+    @Test fun autoUpdateOnInitChecksAppliesAndRecreatesEngine() = runTest {
+        val scope = newScope()
+        val repo = FakeRepository(com.tinyasr.android.loadTinyAsrCatalog()).apply {
+            updatesConfigured = true
+            cacheBytes = 1000
+            checkResult = ModelUpdateCheck.Available(
+                listOf(
+                    ModelUpdateInfo("p1", "old", "new", 400, 500, false),
+                    ModelUpdateInfo("tt_xx", "old2", "new2", 300, 350, true),
+                ),
+                700, 2,
+            )
+        }
+        val prefs = FakePrefs(); prefs.autoUpdates = true
+        val engines = mutableListOf<FakeEngine>()
+        val gate = kotlinx.coroutines.CompletableDeferred<ModelUpdateCheck>()
+        repo.checkBlock = { gate.await() }
+        lateinit var c: MainController
+        var stateDuringApply: MainUiState? = null
+        repo.applyBlock = { updates, cb ->
+            cb(ModelUpdateProgress(updates[0].assetId, 0, updates.size, 0.5f, 0.25f, 200, 700, DownloadPhase.DOWNLOADING))
+            stateDuringApply = c.state.value
+            updates.size
+        }
+        c = MainController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { cfg -> FakeEngine(cfg).also { engines.add(it) } },
+            preferences = prefs,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            scope = scope,
+        )
+        assertEquals(1, repo.checkCalls.size)
+        assertEquals(ModelUpdateUi.Checking, c.state.value.modelUpdate)
+        assertTrue(c.state.value.autoModelUpdates)
+        gate.complete(repo.checkResult)
+        advanceUntilIdle()
+        assertEquals(listOf(2), repo.applyCalls.map { it.size })
+        assertEquals(ModelUpdateUi.Updated(2), c.state.value.modelUpdate)
+        assertEquals(2, engines.size) // initial + recreated after apply
+        assertTrue(engines[0].closed)
+        assertFalse(engines[1].closed)
+        val during = stateDuringApply!!.modelUpdate
+        assertTrue(during is ModelUpdateUi.Updating)
+        during as ModelUpdateUi.Updating
+        assertEquals(2, during.totalAssets)
+        assertEquals(0.25f, during.progress!!.overallFraction)
+        assertEquals(0.5f, during.progress!!.assetFraction, 0.001f)
+        assertTrue(repo.applyCalls[0].all { it.assetId in setOf("p1", "tt_xx") })
+        c.dispose()
+    }
+
+    @Test fun autoUpdateSettingsPersistenceAndManualCheckPaths() = runTest {
+        val scope = newScope()
+        val repo = FakeRepository(com.tinyasr.android.loadTinyAsrCatalog()).apply {
+            updatesConfigured = true
+            cacheBytes = 500
+            checkResult = ModelUpdateCheck.UpToDate(5)
+        }
+        val prefs = FakePrefs(); prefs.autoUpdates = false
+        var c = MainController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { FakeEngine(it) },
+            preferences = prefs,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            scope = scope,
+        )
+        assertFalse(c.state.value.autoModelUpdates)
+        assertTrue(repo.checkCalls.isEmpty())
+        // enabling auto updates persists and triggers a check immediately
+        c.setAutoModelUpdates(true)
+        advanceUntilIdle()
+        assertTrue(prefs.autoUpdates)
+        assertTrue(c.state.value.autoModelUpdates)
+        assertEquals(1, repo.checkCalls.size)
+        assertEquals(ModelUpdateUi.UpToDate, c.state.value.modelUpdate)
+        assertTrue(repo.applyCalls.isEmpty())
+        // no-op toggle when already true
+        c.setAutoModelUpdates(true); advanceUntilIdle()
+        assertEquals(1, repo.checkCalls.size)
+        // manual check when disabled still works and applies available updates
+        c.setAutoModelUpdates(false)
+        assertFalse(prefs.autoUpdates)
+        assertFalse(c.state.value.autoModelUpdates)
+        repo.checkResult = ModelUpdateCheck.Available(listOf(ModelUpdateInfo("p1", "o", "n", 10, 20, false)), 10, 2)
+        c.checkForModelUpdates()
+        advanceUntilIdle()
+        assertEquals(2, repo.checkCalls.size)
+        assertEquals(1, repo.applyCalls.size)
+        assertEquals(ModelUpdateUi.Updated(1), c.state.value.modelUpdate)
+        c.dispose()
+
+        // not configured: manual check fails without network
+        val repo2 = FakeRepository(com.tinyasr.android.loadTinyAsrCatalog()).apply { updatesConfigured = false; cacheBytes = 500 }
+        val c2 = MainController(
+            repository = repo2,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { FakeEngine(it) },
+            preferences = FakePrefs().apply { autoUpdates = true },
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            scope = scope,
+        )
+        assertTrue(repo2.checkCalls.isEmpty())
+        c2.checkForModelUpdates(); advanceUntilIdle()
+        assertTrue(c2.state.value.modelUpdate is ModelUpdateUi.Failed)
+        assertTrue(repo2.checkCalls.isEmpty())
+        // no installed models -> auto check skipped even when configured
+        val repo3 = FakeRepository(com.tinyasr.android.loadTinyAsrCatalog()).apply { updatesConfigured = true; cacheBytes = 0 }
+        val c3 = MainController(
+            repository = repo3,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { FakeEngine(it) },
+            preferences = FakePrefs().apply { autoUpdates = true },
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            scope = scope,
+        )
+        assertTrue(repo3.checkCalls.isEmpty())
+        c2.dispose(); c3.dispose()
+    }
+
+    @Test fun updateFailuresRecoveryClearAndDispose() = runTest {
+        val scope = newScope()
+        val repo = FakeRepository(com.tinyasr.android.loadTinyAsrCatalog()).apply {
+            updatesConfigured = true
+            cacheBytes = 500
+            checkResult = ModelUpdateCheck.Available(listOf(ModelUpdateInfo("p1", "o", "n", 10, 20, false)), 10, 2)
+        }
+        val prefs = FakePrefs(); prefs.autoUpdates = false
+        val engines = mutableListOf<FakeEngine>()
+        val c = MainController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { cfg -> FakeEngine(cfg).also { engines.add(it) } },
+            preferences = prefs,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            scope = scope,
+        )
+        // prepare first so update re-prepares after recreating the engine
+        c.retryPrepare(); advanceUntilIdle()
+        assertEquals(PreparationUi.Ready, c.state.value.preparation)
+        assertEquals(1, engines.size)
+        // check failure surfaces localized message and leaves engine intact
+        repo.checkError = RuntimeException("check boom")
+        c.checkForModelUpdates(); advanceUntilIdle()
+        assertTrue((c.state.value.modelUpdate as ModelUpdateUi.Failed).message.contains("check boom"))
+        assertEquals(1, engines.size)
+        assertFalse(engines[0].closed)
+        repo.checkError = null
+        // apply failure keeps old model state, recreates engine and re-prepares
+        repo.applyError = RuntimeException("apply boom")
+        c.checkForModelUpdates(); advanceUntilIdle()
+        assertTrue((c.state.value.modelUpdate as ModelUpdateUi.Failed).message.contains("apply boom"))
+        assertEquals(2, engines.size)
+        assertTrue(engines[0].closed)
+        assertEquals(PreparationUi.Ready, c.state.value.preparation)
+        repo.applyError = null
+        // refresh cache after successful update
+        repo.installed = listOf("p1"); repo.cacheBytes = 4321
+        repo.checkResult = ModelUpdateCheck.Available(listOf(ModelUpdateInfo("p1", "o", "n", 10, 20, false)), 10, 2)
+        c.checkForModelUpdates(); advanceUntilIdle()
+        assertEquals(ModelUpdateUi.Updated(1), c.state.value.modelUpdate)
+        assertEquals(4321L, c.state.value.cache.bytes)
+        assertEquals(setOf("p1"), c.state.value.installedPacks)
+        // clearModels cancels an in-flight update check and resets status
+        val gate = kotlinx.coroutines.CompletableDeferred<ModelUpdateCheck>()
+        repo.checkBlock = { gate.await() }
+        c.checkForModelUpdates(); advanceUntilIdle()
+        assertEquals(ModelUpdateUi.Checking, c.state.value.modelUpdate)
+        c.clearModels(); advanceUntilIdle()
+        assertEquals(ModelUpdateUi.Idle, c.state.value.modelUpdate)
+        c.dispose()
+        c.dispose()
+        // UpToDate refreshCache path
+        val repo2 = FakeRepository(com.tinyasr.android.loadTinyAsrCatalog()).apply {
+            updatesConfigured = true; cacheBytes = 10; checkResult = ModelUpdateCheck.UpToDate(9)
+        }
+        val c2 = MainController(
+            repository = repo2,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { FakeEngine(it) },
+            preferences = FakePrefs().apply { autoUpdates = false },
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            scope = scope,
+        )
+        c2.checkForModelUpdates(); advanceUntilIdle()
+        assertEquals(ModelUpdateUi.UpToDate, c2.state.value.modelUpdate)
+        c2.dispose()
+    }
+
+    @Test fun autoTranslationTargetOppositeBothDirectionsAndLocalizedSameLanguage() = runTest {
+        val scope = newScope()
+        val prefs = FakePrefs().apply { transTarget = "auto"; transEnabled = true }
+        val repo = FakeRepository(com.tinyasr.android.loadTinyAsrCatalog())
+        val engine = FakeEngine(TinyAsrConfig(language = Language.AUTO))
+        val translator = FakeTranslator(loadTinyTranslateCatalog()).apply { out = "ترجمه" }
+        val strings = FakeStrings()
+        val c = MainController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { engine },
+            preferences = prefs,
+            clipboard = FakeClipboard(),
+            strings = strings,
+            scope = scope,
+            translateModelSource = object : TranslateModelSource { override suspend fun resolve(source: Language, target: Language): TranslateFiles? = null },
+            translatorFactory = { translator },
+        )
+        assertEquals(Language.AUTO, c.state.value.translationTarget)
+        // English speech + automatic target => Persian (out of the box EN->FA)
+        engine.transcribeResult = TranscriptionResult("Hello world", emptyList(), emptyList(), enInfo, 1f, null)
+        c.onFilePicked(AudioSource.LocalFile(File("/tmp/en.wav"))); advanceUntilIdle()
+        assertEquals(listOf("en->fa"), translator.pairs)
+        assertEquals("ترجمه", c.state.value.translatedText)
+        // Explicit Persian target with Persian source shows localized same-language error (not raw English)
+        c.selectTranslationTarget(Language.PERSIAN); advanceUntilIdle()
+        engine.transcribeResult = TranscriptionResult("سلام", emptyList(), emptyList(), faInfo, 1f, null)
+        c.onFilePicked(AudioSource.LocalFile(File("/tmp/fa.wav"))); advanceUntilIdle()
+        assertEquals(strings.translationSameLanguage(), c.state.value.error?.message)
+        assertEquals("", c.state.value.translatedText)
+        // Selecting automatic persists "auto"
+        c.selectTranslationTarget(Language.AUTO)
+        assertEquals("auto", prefs.transTarget)
+        assertEquals(Language.AUTO, c.state.value.translationTarget)
+        c.dispose()
+    }
+
+    @Test fun updateDeferredWhilePreparingThenManualUpdateWorks() = runTest {
+        val scope = newScope()
+        val repo = FakeRepository(com.tinyasr.android.loadTinyAsrCatalog()).apply {
+            updatesConfigured = true
+            cacheBytes = 500
+            checkResult = ModelUpdateCheck.Available(listOf(ModelUpdateInfo("p1", "o", "n", 10, 20, false, "og", "ng", 2)), 10, 2)
+        }
+        val prefs = FakePrefs().apply { autoUpdates = true }
+        val engines = mutableListOf<FakeEngine>()
+        val gate = kotlinx.coroutines.CompletableDeferred<ModelUpdateCheck>()
+        repo.checkBlock = { gate.await() }
+        val c = MainController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { cfg -> FakeEngine(cfg).also { engines.add(it) } },
+            preferences = prefs,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            scope = scope,
+        )
+        assertEquals(ModelUpdateUi.Checking, c.state.value.modelUpdate)
+        // User starts preparing while the launch check is in flight (suspended prepare)
+        val firstEngine = engines.single()
+        firstEngine.isPrepared = false
+        firstEngine.prepareBlock = { progress ->
+            progress(PrepareProgress.Loading(null))
+            kotlinx.coroutines.awaitCancellation()
+        }
+        c.retryPrepare(); advanceUntilIdle()
+        assertTrue(c.state.value.preparation is PreparationUi.Preparing)
+        gate.complete(repo.checkResult)
+        advanceUntilIdle()
+        // Update must NOT cancel preparation; it stays Available and preparation keeps going.
+        assertTrue(repo.applyCalls.isEmpty())
+        assertTrue(c.state.value.modelUpdate is ModelUpdateUi.Available)
+        assertTrue(c.state.value.preparation is PreparationUi.Preparing)
+        // Manual check while busy reports a localized busy message instead of cancelling work.
+        c.checkForModelUpdates(); advanceUntilIdle()
+        assertTrue((c.state.value.modelUpdate as ModelUpdateUi.Failed).message.contains("Stop recording or transcription"))
+        assertTrue(repo.applyCalls.isEmpty())
+        // If the prepare finishes normally (fake prepareBlock removed by recreating engine), manual update applies.
+        c.selectLanguage(Language.AUTO); advanceUntilIdle() // cancels prepare, recreates engine, prepares normally -> Ready
+        assertEquals(PreparationUi.Ready, c.state.value.preparation)
+        c.checkForModelUpdates(); advanceUntilIdle()
+        assertEquals(1, repo.applyCalls.size)
+        assertEquals(ModelUpdateUi.Updated(1), c.state.value.modelUpdate)
+        assertEquals(PreparationUi.Ready, c.state.value.preparation)
+        c.dispose()
+    }
+
+    @Test fun clearingModelsDuringApplyCancelsWithoutRecreatingOrPreparing() = runTest {
+        val scope = newScope()
+        val repo = FakeRepository(com.tinyasr.android.loadTinyAsrCatalog()).apply {
+            updatesConfigured = true
+            cacheBytes = 500
+            checkResult = ModelUpdateCheck.Available(listOf(ModelUpdateInfo("p1", "o", "n", 10, 20, false, "og", "ng", 2)), 10, 2)
+        }
+        val prefs = FakePrefs().apply { autoUpdates = false }
+        val engines = mutableListOf<FakeEngine>()
+        val gate = kotlinx.coroutines.CompletableDeferred<Int>()
+        repo.applyBlock = { _, _ -> gate.await() }
+        val c = MainController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { cfg -> FakeEngine(cfg).also { engines.add(it) } },
+            preferences = prefs,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            scope = scope,
+        )
+        c.retryPrepare(); advanceUntilIdle()
+        assertEquals(PreparationUi.Ready, c.state.value.preparation)
+        c.checkForModelUpdates(); advanceUntilIdle()
+        assertTrue(c.state.value.modelUpdate is ModelUpdateUi.Updating)
+        c.clearModels(); advanceUntilIdle()
+        assertEquals(ModelUpdateUi.Idle, c.state.value.modelUpdate)
+        assertEquals(PreparationUi.Idle, c.state.value.preparation)
+        assertEquals(CacheInfo.EMPTY, c.state.value.cache)
+        assertEquals(1, repo.clearCalls)
+        // No preparation was restarted after clearing (only the single engine created by clearModels remains).
+        val countAfterClear = engines.size
+        assertTrue(c.state.value.preparation !is PreparationUi.Preparing)
+        // Letting the cancelled apply coroutine settle must not recreate/prepare or resurrect state.
+        gate.complete(1); advanceUntilIdle()
+        assertEquals(countAfterClear, engines.size)
+        assertEquals(PreparationUi.Idle, c.state.value.preparation)
+        assertEquals(ModelUpdateUi.Idle, c.state.value.modelUpdate)
+        c.dispose()
+    }
+
+    @Test fun externalModelGenerationInvalidatesWarmEngineAndTranslationRetranslatesAfterUpdate() = runTest {
+        val scope = newScope()
+        val repo = FakeRepository(com.tinyasr.android.loadTinyAsrCatalog()).apply { cacheBytes = 500 }
+        val prefs = FakePrefs().apply { transTarget = "en"; transEnabled = true; autoUpdates = false }
+        val engines = mutableListOf<FakeEngine>()
+        val translators = mutableListOf<FakeTranslator>()
+        val c = MainController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { cfg -> FakeEngine(cfg).also { engines.add(it) } },
+            preferences = prefs,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            scope = scope,
+            translateModelSource = object : TranslateModelSource { override suspend fun resolve(source: Language, target: Language): TranslateFiles? = null },
+            translatorFactory = { FakeTranslator(loadTinyTranslateCatalog()).also { t -> t.out = "tr${translators.size}"; translators.add(t) } },
+        )
+        // Produce a translated transcript first
+        c.selectLanguage(Language.PERSIAN); advanceUntilIdle()
+        engines.last().transcribeResult = TranscriptionResult("سلام", emptyList(), emptyList(), faInfo, 1f, null)
+        c.onFilePicked(AudioSource.LocalFile(File("/tmp/fa.wav"))); advanceUntilIdle()
+        assertEquals("tr0", c.state.value.translatedText)
+        val enginesBefore = engines.size
+        val activeEngine = engines.last()
+        assertEquals(1, translators.size)
+        // External model update (e.g. from the keyboard repository) bumps generation
+        repo.generation = 7
+        repo.cacheBytes = 999
+        c.onRecordClick(); advanceUntilIdle()
+        assertEquals(enginesBefore + 1, engines.size)
+        assertTrue(activeEngine.closed)
+        assertTrue(translators[0].closed)
+        assertTrue(c.state.value.recording)
+        assertTrue(c.state.value.translatedText.isBlank())
+        c.onRecordClick(); advanceUntilIdle()
+        // Update flow success closes/recreates both and retranslates an existing final transcript
+        repo.updatesConfigured = true
+        repo.checkResult = ModelUpdateCheck.Available(listOf(ModelUpdateInfo("p1", "o", "n", 10, 20, false, "og", "ng", 2)), 10, 2)
+        // create a final transcript again
+        c.onFilePicked(AudioSource.LocalFile(File("/tmp/fa.wav"))); advanceUntilIdle()
+        engines.last().transcribeResult = TranscriptionResult("سلام دوباره", emptyList(), emptyList(), faInfo, 1f, null)
+        c.onFilePicked(AudioSource.LocalFile(File("/tmp/fa.wav"))); advanceUntilIdle()
+        val beforeUpdate = c.state.value.translatedText
+        assertTrue(beforeUpdate.isNotBlank())
+        val translatorsBefore = translators.size
+        c.checkForModelUpdates(); advanceUntilIdle()
+        assertEquals(ModelUpdateUi.Updated(1), c.state.value.modelUpdate)
+        assertTrue(translators.size > translatorsBefore)
+        assertEquals("tr${translators.size - 1}", c.state.value.translatedText)
+        c.dispose()
+    }
+
+    @Test fun disablingAutoCancelsInFlightCheckAndRenderStartsCancelStaleTranslation() = runTest {
+        val scope = newScope()
+        val repo = FakeRepository(com.tinyasr.android.loadTinyAsrCatalog()).apply {
+            updatesConfigured = true; cacheBytes = 500
+        }
+        val gate = kotlinx.coroutines.CompletableDeferred<ModelUpdateCheck>()
+        repo.checkBlock = { gate.await() }
+        val prefs = FakePrefs().apply { autoUpdates = true }
+        val c = MainController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { FakeEngine(it) },
+            preferences = prefs,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            scope = scope,
+        )
+        assertEquals(ModelUpdateUi.Checking, c.state.value.modelUpdate)
+        c.setAutoModelUpdates(false); advanceUntilIdle()
+        assertFalse(prefs.autoUpdates)
+        assertEquals(ModelUpdateUi.Idle, c.state.value.modelUpdate)
+        c.dispose()
+
+        // Starting recording while a translation is in flight cancels the stale translation.
+        val repo2 = FakeRepository(com.tinyasr.android.loadTinyAsrCatalog())
+        val tr = FakeTranslator(loadTinyTranslateCatalog())
+        val engines2 = mutableListOf<FakeEngine>()
+        val c2 = MainController(
+            repository = repo2,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            engineFactory = { cfg -> FakeEngine(cfg).also { engines2.add(it) } },
+            preferences = FakePrefs().apply { transTarget = "en"; transEnabled = true; autoUpdates = false },
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            scope = scope,
+            translateModelSource = object : TranslateModelSource { override suspend fun resolve(source: Language, target: Language): TranslateFiles? = null },
+            translatorFactory = { tr },
+        )
+        c2.selectLanguage(Language.PERSIAN); advanceUntilIdle()
+        engines2.last().transcribeResult = TranscriptionResult("سلام", emptyList(), emptyList(), faInfo, 1f, null)
+        tr.translateBlock = { kotlinx.coroutines.awaitCancellation() }
+        c2.onFilePicked(AudioSource.LocalFile(File("/tmp/fa.wav"))); advanceUntilIdle()
+        assertTrue(c2.state.value.translating)
+        c2.onRecordClick(); advanceUntilIdle()
+        assertFalse(c2.state.value.translating)
+        assertEquals("", c2.state.value.translatedText)
+        assertTrue(c2.state.value.recording)
+        c2.dispose()
     }
 
 }

@@ -202,4 +202,32 @@ class LivePipelineTest {
         assertTrue(t, t.contains("communication") || t.contains("channels") || t.contains("styles"))
         engine.close()
     }
+    @Test fun autoLiveDetectsLanguageAfterLeadingSilence() = runBlocking {
+        val speech = readWavFloat(TestAssets.sample("fa").wav)
+        val leadingSilence = FloatArray(16_000 * 8)
+        val samples = leadingSilence + speech
+        val engine = harness.engine(harness.config(language = Language.AUTO), faucetCapture(samples, repeatSilence = false))
+        val session = engine.startListening()
+        val events = withTimeout(120_000) { session.events.toList() }
+        val detected = events.filterIsInstance<AsrEvent.LanguageDetected>()
+        assertEquals(1, detected.size)
+        assertEquals("fa", detected[0].language.code)
+        val completed = events.filterIsInstance<AsrEvent.Completed>().single()
+        assertTrue(completed.result.text, completed.result.text.contains("سند"))
+        engine.close()
+    }
+
+    @Test fun listeningParagraphingOverrideFalseSkipsTinypar() = runBlocking {
+        val h = TestHarness(newTempDir("tinyasr-live-nopara"))
+        try {
+            h.install(listOf("fa", "vad")) // no tinypar available
+            val samples = readWavFloat(TestAssets.sample("fa").wav)
+            val engine = h.engine(h.config(language = Language.PERSIAN, paragraphing = true), faucetCapture(samples, repeatSilence = false))
+            val session = engine.startListening(ListeningOptions(paragraphing = false))
+            val result = withTimeout(60_000) { session.awaitResult() }
+            assertTrue(result.text.contains("سند"))
+            engine.close()
+        } finally { h.close() }
+    }
+
 }

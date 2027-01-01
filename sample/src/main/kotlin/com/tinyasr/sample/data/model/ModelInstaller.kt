@@ -10,14 +10,31 @@ import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 
 internal class ModelInstaller(private val store: ModelStore) {
+    private fun sha256Cancellable(file: File, checkCancelled: () -> Unit): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                checkCancelled()
+                val n = input.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return Hashing.hex(md.digest())
+    }
+
     /**
      * Verifies [partFile] (gzip SHA-256, gzip CRC/size, raw size and raw SHA-256) and atomically
-     * installs the decompressed payload. A valid already-installed file is never touched on
-     * failure; temp files are cleaned up.
+     * installs the decompressed payload. The old raw file + receipt are kept as backups until the
+     * new pair is verified and read back; any failure/cancellation restores the old model intact.
      */
-    fun verifyAndInstall(asset: AssetDescriptor, partFile: File): InstalledModel {
+    fun verifyAndInstall(
+        asset: AssetDescriptor, partFile: File, checkCancelled: () -> Unit = {}, keepBackup: Boolean = false,
+    ): InstalledModel {
+        checkCancelled()
         if (!partFile.isFile) throw ModelRepositoryException.CorruptAsset(asset.id, "download file missing")
-        val gzSha = try { Hashing.sha256(partFile) } catch (e: IOException) {
+        val gzSha = try { sha256Cancellable(partFile, checkCancelled) } catch (e: IOException) {
             throw ModelRepositoryException.CorruptAsset(asset.id, "cannot read download: ${e.message}")
         }
         if (!gzSha.equals(asset.sha256Gz, ignoreCase = true)) {
@@ -32,6 +49,7 @@ internal class ModelInstaller(private val store: ModelStore) {
                 FileOutputStream(installing).use { out ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
+                        checkCancelled()
                         val n = gz.read(buf)
                         if (n < 0) break
                         total += n
@@ -52,15 +70,54 @@ internal class ModelInstaller(private val store: ModelStore) {
             if (!rawSha.equals(asset.sha256Raw, ignoreCase = true)) {
                 throw ModelRepositoryException.CorruptAsset(asset.id, "raw sha256 mismatch")
             }
-            atomicMove(installing, store.finalFile(asset))
-            try {
-                store.writeMeta(asset)
-            } catch (e: IOException) {
-                store.finalFile(asset).delete()
-                throw ModelRepositoryException.CorruptAsset(asset.id, "metadata write failed: ${e.message}")
+            val installed = store.withDirectoryLock {
+                checkCancelled()
+                val finalFile = store.finalFile(asset)
+                val metaFile = store.metaFile(asset)
+                val rawBackup = store.backupFile(asset)
+                val metaBackup = store.metaBackupFile(asset)
+                rawBackup.delete()
+                metaBackup.delete()
+                val hadOldRaw = finalFile.isFile
+                val hadOldMeta = metaFile.isFile
+                if (hadOldRaw) atomicMove(finalFile, rawBackup)
+                if (hadOldMeta) {
+                    metaBackup.parentFile?.mkdirs()
+                    metaFile.copyTo(metaBackup, overwrite = true)
+                }
+                var committed = false
+                try {
+                    checkCancelled()
+                    atomicMove(installing, finalFile)
+                    store.writeMeta(asset)
+                    val result = store.installed(asset)
+                        ?: throw ModelRepositoryException.CorruptAsset(asset.id, "installed file missing after move")
+                    committed = true
+                    if (!keepBackup) {
+                        rawBackup.delete()
+                        metaBackup.delete()
+                    }
+                    result
+                } catch (e: Throwable) {
+                    // Roll back to the previous consistent raw + metadata pair.
+                    runCatching { if (finalFile.exists()) finalFile.delete() }
+                    runCatching { if (hadOldRaw && rawBackup.isFile) atomicMove(rawBackup, finalFile) }
+                    runCatching {
+                        if (hadOldMeta && metaBackup.isFile) atomicMove(metaBackup, metaFile)
+                        else if (!hadOldMeta && metaFile.exists()) metaFile.delete()
+                    }
+                    if (e is IOException) throw ModelRepositoryException.CorruptAsset(asset.id, "metadata write failed: ${e.message}")
+                    throw e
+                } finally {
+                    if (committed && !keepBackup) {
+                        runCatching { rawBackup.delete() }
+                        runCatching { metaBackup.delete() }
+                    }
+                }
             }
             partFile.delete()
-            return store.installed(asset) ?: throw ModelRepositoryException.CorruptAsset(asset.id, "installed file missing after move")
+            store.partStampFile(asset).delete()
+            return installed
         } catch (e: ModelRepositoryException.CorruptAsset) {
             installing.delete()
             throw e

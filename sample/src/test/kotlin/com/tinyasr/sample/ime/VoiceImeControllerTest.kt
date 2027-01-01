@@ -73,17 +73,45 @@ class VoiceImeControllerTest {
         override fun delete(assetId: String) = false
         override fun deletePack(packId: String) = false
         override fun clearAll() = false
+        var generation = 0L
+        var refreshCalls = 0
+        override fun modelGeneration(): Long = generation
+        override fun refreshModelMetadata() { refreshCalls++ }
     }
 
     private class FakeInput : ImeInput {
         val calls = mutableListOf<String>()
         var lastComposing: String? = null
-        override fun setComposing(text: String) { lastComposing = text; calls.add("compose:$text") }
-        override fun finishComposing() { calls.add("finish") }
-        override fun commitText(text: String) { calls.add("commit:$text") }
-        override fun deleteBackward() { calls.add("back") }
-        override fun sendSpace() { calls.add("space") }
-        override fun sendEnter() { calls.add("enter") }
+        var field = ""
+        private var composingActive = false
+        private var composingBase = 0
+        override fun setComposing(text: String) {
+            if (!composingActive) { composingBase = field.length; composingActive = true }
+            field = field.substring(0, composingBase.coerceAtMost(field.length)) + text
+            lastComposing = text; calls.add("compose:$text")
+        }
+        override fun finishComposing() { composingActive = false; calls.add("finish") }
+        override fun commitText(text: String) {
+            if (composingActive) finishComposing()
+            field += text
+            calls.add("commit:$text")
+        }
+        override fun deleteBackward() {
+            if (field.isNotEmpty()) {
+                val n = if (field.length >= 2 && Character.isLowSurrogate(field.last()) && Character.isHighSurrogate(field[field.length - 2])) 2 else 1
+                field = field.dropLast(n)
+            }
+            calls.add("back")
+        }
+        override fun deleteInsertedText(expected: String): Boolean {
+            calls.add("deleteInserted:$expected")
+            if (expected.isEmpty()) return false
+            if (!field.endsWith(expected)) return false
+            field = field.dropLast(expected.length)
+            return true
+        }
+        override fun sendSpace() { field += " "; calls.add("space") }
+        override fun sendEnter() { field += "\n"; calls.add("enter") }
         override fun hideKeyboard() { calls.add("hide") }
         override fun openApp() { calls.add("openApp") }
     }
@@ -928,6 +956,175 @@ class VoiceImeControllerTest {
         assertFalse(c.state.value.numberRow)
         c.clear()
         controller.dispose()
+        c.dispose()
+    }
+
+    @Test fun modelGenerationChangeInvalidatesWarmAsrAndTranslatorEngines() = runTest {
+        val pref = FakePrefs(keyboardLang = "fa").apply { kbTranslate = true; kbTranslateTarget = "en" }
+        val repo = FakeRepository(catalog)
+        val input = FakeInput()
+        val engines = mutableListOf<FakeEngine>()
+        val translators = mutableListOf<FakeTranslator>()
+        val c = VoiceImeController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = nullTranslateSource,
+            engineFactory = { cfg -> FakeEngine(cfg).also { engines.add(it) } },
+            translatorFactory = { FakeTranslator(loadTinyTranslateCatalog()).also { t ->
+                t.out = if (translators.isEmpty()) "translated" else "new"
+                translators.add(t)
+            } },
+            preferences = pref,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            input = input,
+            scope = newScope(),
+            hasMicPermission = { true },
+        )
+        c.onMicClick(); advanceUntilIdle()
+        engines[0].session.emit(AsrEvent.Completed(TranscriptionResult("سلام", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertEquals(1, engines.size); assertEquals(1, translators.size)
+        assertEquals("translated", c.state.value.transcript)
+        // Same generation -> engine/translator reused
+        c.onMicClick(); advanceUntilIdle()
+        assertEquals(1, engines.size); assertEquals(1, translators.size)
+        c.stop(commit = false); advanceUntilIdle()
+        // Model files updated -> old warm engines closed and recreated on next session
+        repo.generation = 42
+        c.onMicClick(); advanceUntilIdle()
+        assertEquals(2, engines.size)
+        assertTrue(engines[0].closed)
+        assertFalse(engines[1].closed)
+        assertTrue(translators[0].closed)
+        engines[1].session.emit(AsrEvent.Completed(TranscriptionResult("سلام دوباره", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertEquals(2, translators.size)
+        assertEquals("new", c.state.value.transcript)
+        c.dispose()
+        assertTrue(engines[1].closed)
+        assertTrue(translators[1].closed)
+    }
+
+    @Test fun hideWhilePreparingCancelsMicStartInsteadOfRecordingInBackground() = runTest {
+        val pref = FakePrefs(keyboardLang = "fa")
+        val repo = FakeRepository(catalog)
+        val engines = mutableListOf<FakeEngine>()
+        val c = VoiceImeController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = nullTranslateSource,
+            engineFactory = { cfg -> FakeEngine(cfg).also { engines.add(it) } },
+            translatorFactory = { FakeTranslator(loadTinyTranslateCatalog()) },
+            preferences = pref,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            input = FakeInput(),
+            scope = newScope(),
+            hasMicPermission = { true },
+        )
+        engines.clear()
+        // Force an engine with a suspending prepare by creating one via a quick session first.
+        c.onMicClick(); advanceUntilIdle()
+        c.onMicClick(); advanceUntilIdle() // stop
+        val eng = engines.single()
+        eng.isPrepared = false
+        eng.prepareBlock = { progress -> progress(PrepareProgress.Loading(null)); kotlinx.coroutines.awaitCancellation() }
+        c.onMicClick(); advanceUntilIdle()
+        assertTrue(c.state.value.preparing)
+        val startsBefore = eng.startCalls
+        c.hide(); advanceUntilIdle()
+        assertFalse(c.state.value.preparing)
+        assertFalse(c.state.value.listening)
+        assertEquals("idle", c.state.value.status)
+        assertEquals(startsBefore, eng.startCalls) // microphone never started after hide
+        c.dispose()
+    }
+
+    @Test fun clearDeletesInsertedFieldTextOnlyWhenCursorStillAdjacent() = runTest {
+        val pref = FakePrefs(keyboardLang = "fa").apply { kbTranslate = false }
+        val repo = FakeRepository(catalog)
+        val input = FakeInput()
+        // Build with captured engine
+        val engines = mutableListOf<FakeEngine>()
+        val c = VoiceImeController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = nullTranslateSource,
+            engineFactory = { cfg -> FakeEngine(cfg).also { engines.add(it) } },
+            translatorFactory = { FakeTranslator(loadTinyTranslateCatalog()) },
+            preferences = pref,
+            clipboard = FakeClipboard(),
+            strings = FakeStrings(),
+            input = input,
+            scope = newScope(),
+            hasMicPermission = { true },
+        )
+        c.onMicClick(); advanceUntilIdle()
+        engines.single().session.emit(AsrEvent.Completed(TranscriptionResult("سلام", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertEquals("سلام", input.field)
+        c.clear(); advanceUntilIdle()
+        assertEquals("", input.field)
+        assertTrue(input.calls.contains("deleteInserted:سلام"))
+        // If the cursor moved / field changed after insertion, Clear must not delete unrelated text.
+        c.onMicClick(); advanceUntilIdle()
+        engines.single().session.emit(AsrEvent.Completed(TranscriptionResult("دنیا", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertEquals("دنیا", input.field)
+        input.field = "دنیا!" // user typed/moved elsewhere
+        c.clear(); advanceUntilIdle()
+        assertEquals("دنیا!", input.field)
+        assertEquals("", c.state.value.transcript)
+        c.dispose()
+    }
+
+    @Test fun generationChangeDuringTranslationInvalidatesOnlyTranslatorThenAsrAtNextSession() = runTest {
+        val pref = FakePrefs(keyboardLang = "fa").apply { kbTranslate = true; kbTranslateTarget = "en" }
+        val repo = FakeRepository(catalog)
+        val input = FakeInput()
+        val strings = FakeStrings()
+        val engines = mutableListOf<FakeEngine>()
+        val translators = mutableListOf<FakeTranslator>()
+        val c = VoiceImeController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = nullTranslateSource,
+            engineFactory = { cfg -> FakeEngine(cfg).also { engines.add(it) } },
+            translatorFactory = { cfg -> FakeTranslator(loadTinyTranslateCatalog()).also { translators.add(it) } },
+            preferences = pref,
+            clipboard = FakeClipboard(),
+            strings = strings,
+            input = input,
+            scope = newScope(),
+            hasMicPermission = { true },
+        )
+        c.onMicClick(); advanceUntilIdle()
+        val eng = engines.single()
+        // Bump external generation while a session is active; translation completes on this session
+        repo.generation = 9
+        eng.session.emit(AsrEvent.Completed(TranscriptionResult("سلام", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertEquals(1, repo.refreshCalls)
+        assertFalse("ASR engine closed mid-session", eng.closed)
+        assertEquals("translated", c.state.value.transcript)
+        assertEquals(1, translators.size)
+        // Next session closes the old ASR engine and does not double-refresh metadata
+        c.onMicClick(); advanceUntilIdle()
+        assertEquals(1, repo.refreshCalls)
+        assertEquals(2, engines.size)
+        assertTrue(eng.closed)
+        assertTrue(translators[0].closed)
+        // Same-language target yields the localized same-language message
+        c.stop(commit = false); advanceUntilIdle()
+        pref.kbTranslateTarget = "fa"
+        c.refreshPreferences()
+        c.onMicClick(); advanceUntilIdle()
+        engines.last().session.emit(AsrEvent.Completed(TranscriptionResult("متن", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertTrue(c.state.value.status.startsWith("error:"))
+        assertTrue(c.state.value.status.contains("different"))
+        assertTrue(input.field.endsWith("متن"))
         c.dispose()
     }
 

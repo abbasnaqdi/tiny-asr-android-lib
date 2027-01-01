@@ -109,3 +109,25 @@ Fetch translator fixtures for tests:
 ```bash
 python3 tools/fetch_test_assets.py translate fa en
 ```
+
+## Model update manifest (auto/manual updates of installed models)
+
+The sample app checks for newer versions of already-installed speech and translation models through
+[`catalog/model-update-manifest.json`](../catalog/model-update-manifest.json) (96 KB; `manifestVersion`, schema 1,
+`catalogEpoch` 1, all 41 speech + 247 translation assets with gz/raw sizes + SHA-256, and pinned download bases):
+
+`https://raw.githubusercontent.com/abbasnaqdi/tiny-asr-android-lib/main/catalog/model-update-manifest.json`
+
+- **Automatic**: on launch (with at least one installed model) when *Settings → Model updates → Automatic model
+  updates* is on (default, persisted), the app downloads/validates the manifest, finds installed assets whose
+  content changed, verifies the new gzip/raw SHA-256, atomically replaces the old raw file + `.meta` receipt and
+  invalidates warm ASR/translator engines. Old files are kept intact if verification/download fails.
+- **Manual**: *Check & update models* always checks and applies available updates with progress/status.
+- **Only installed assets** are updated by a manifest; uninstalled assets are fetched at the latest manifest
+  version/URL/hash when first used because the accepted manifest is persisted in `filesDir/models` across restarts.
+- **Publishing**: maintainers regenerate catalogs, run
+  `python3 tools/build_update_manifest.py --version N` (version must be greater than the committed manifest
+  version; omitting `--version` auto-increments it), verify with `--check`, and commit the manifest. Apps reject
+  rollbacks and same-version content mutations, updates apply as an atomic all-or-nothing batch with backups, and
+  old models remain usable if an update fails/cancels.
+- Full behavior, validation rules, security properties and tests: [`docs/MODEL_UPDATES.md`](MODEL_UPDATES.md).

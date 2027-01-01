@@ -22,6 +22,14 @@ app side. No cloud service; audio, transcripts and translated text stay on the d
   beam/low-CPU/paragraphing options and battery-aware `PowerMode`.
 - **Audio:** WAV decoder in Kotlin; AAC/M4A, MP3, Opus/OGG, FLAC, Vorbis, AMR via `MediaExtractor`/`MediaCodec`;
   native Kaiser-sinc resampler; bounded-memory streaming/file pipelines.
+- **Model updates:** automatic (on launch, default on + persisted) and manual **Check & update models** in
+  Settings → Model updates. A pinned HTTPS manifest (`catalog/model-update-manifest.json`) reports newer
+  speech/translation packs for already-installed assets; updates verify double SHA-256 and apply as an
+  **all-or-nothing batch** with backups/crash recovery (a failed/cancelled/partial update rolls back every asset
+  and keeps old models usable offline), reject manifest rollbacks/same-version mutations/unsafe names/stale plans,
+  cancel safely when storage is cleared, and invalidate warm ASR/translator engines (including long-lived IME
+  repositories via `refreshModelMetadata`/generation). Uninstalled packs are fetched at the latest version when
+  first used. See [`docs/MODEL_UPDATES.md`](docs/MODEL_UPDATES.md).
 - **ABIs:** prebuilt `arm64-v8a`, `armeabi-v7a` (NEON), `x86_64`; minSdk 26, target/compileSdk 37.1.
 
 | Empty (Google/Gboard light) | Translation result (Auto → Persian→English) | Clean Gboard keyboard | Language sheet (EN/FA pinned) |
@@ -34,20 +42,20 @@ More screenshots: `docs/screenshots/` (`04_settings_light.png`, `05_empty_dark.p
 `10_persian_ui_light.png`, `11_persian_settings_light.png`, `13_settings_keyboard_light.png`,
 `14_voice_keyboard_translate_light.png`, `08_english_result_light.png`, `09_recording_light.png`).
 
-## Direct downloads (v1.4.0, no GitHub Actions needed)
+## Direct downloads (v1.5.0, no GitHub Actions needed)
 
 Committed under [`releases/`](releases/README.md); raw base URL:
 `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/`
 
 | File | Size | Description |
 | --- | --- | --- |
-| [`tinyasr-sample-1.4.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.4.0.apk) | 16.0 MB | Installable sample APK (debug-key signed; speech + translation models downloaded in-app) |
-| [`tinyasr-android-1.4.0.aar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.4.0.aar) | 3.51 MB | Universal engine AAR (all 3 ABIs + static catalogs for speech & translation) |
-| [`tinyasr-android-1.4.0.jar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.4.0.jar) | 437 KB | Classes + catalog resources (`classes.jar` extracted from AAR) |
+| [`tinyasr-sample-1.5.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.5.0.apk) | 16.1 MB | Installable sample APK (debug-key signed; speech + translation models downloaded in-app) |
+| [`tinyasr-android-1.5.0.aar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.5.0.aar) | 3.51 MB | Universal engine AAR (all 3 ABIs + static catalogs for speech & translation) |
+| [`tinyasr-android-1.5.0.jar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.5.0.jar) | 439 KB | Classes + catalog resources (`classes.jar` extracted from AAR) |
 | [`SHA256SUMS`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/SHA256SUMS) | — | Checksums (`sha256sum -c` passes) |
 
 GitHub Actions were removed (account billing lock; no Actions/payment used). A GitHub Release object can be
-created manually via the web UI or with `GH_TOKEN=... tools/publish_github_release.sh 1.4.0 v1.4.0` (free
+created manually via the web UI or with `GH_TOKEN=... tools/publish_github_release.sh 1.5.0 v1.5.0` (free
 fine-grained PAT). JitPack still returns 401 for this public repo; use the direct files or local Maven.
 
 ## Quick start (library)
@@ -163,7 +171,7 @@ sample/   reference app (com.tinyasr.sample, fully Jetpack Compose)
                 AppPreferences, ClipboardWriter, UiStrings), repository contract/errors
   data.model/   DefaultModelRepository, Downloader, ModelStore, ModelInstaller, Hashing, RepositoryModelSource
   data.prefs/   AppPrefs (persists theme, app language, recognition settings, translation settings,
-                keyboard language/number-row/translate/target), locale context helper
+                keyboard language/number-row/translate/target, automatic model updates), locale context helper
   ime/          VoiceImeService, VoiceImePanel (full Gboard-style Compose keyboard + translation UI),
                 VoiceImeController (pure), AndroidImeStrings
 native/   Rust crate tinyasr-jni + vendored tinyasr (c2e03f2) + vendored tinytranslate (7a5531c)
@@ -194,18 +202,27 @@ tools/    catalog/fixtures/tests/coverage/build/release scripts
   (persisted, RTL), theme toggle, searchable language sheets (EN/FA pinned + all 94 ASR or 82 translation
   languages), info dialogs and recommended defaults. Every setting (recognition, translation, keyboard,
   appearance) is persisted in SharedPreferences and survives restarts/updates.
-- **Optional translation (main app):** Settings → **Translate transcripts** (default off). Choose any of the 82
-  target languages; finished transcripts are translated on-device with TinyTranslate (beam 4) and shown in a
-  translation card with its own Copy button. Models download on first use and are cached with SHA-256 receipts.
+- **Optional translation (main app):** Settings → **Translate transcripts** (default off). Target defaults to
+  **Automatic (opposite language)** (fa↔en; English fallback), or any of the 82 languages; finished transcripts are
+  translated on-device with TinyTranslate (beam 4) and shown in a translation card with its own Copy button.
+  Same-language selections show a localized message; stale translation jobs are cancelled on new recordings/files.
+  Models download on first use and are cached with SHA-256 receipts.
+- **Model updates:** Settings → **Model updates** has a persisted **Automatic model updates** switch (default on)
+  and a **Check & update models** button with live status/progress; manifests are validated and updates replace
+  old files atomically (old model preserved on any failure). See [`docs/MODEL_UPDATES.md`](docs/MODEL_UPDATES.md).
 - **TinyASR Voice keyboard** (`InputMethodService`, `com.tinyasr.sample/.ime.VoiceImeService`, fully Compose
   `VoiceImePanel`):
   1. Open the sample app → Settings → **Voice typing keyboard** → **Enable keyboard**.
   2. Tap **Choose keyboard** (or the keyboard switcher in any text field) and pick **TinyASR Voice**.
-  3. **Gboard-style ergonomics:** large 50dp keys, English QWERTY + Shift/Caps, Persian layout, optional top
-     number row (on by default, toggle in keyboard options or app settings), numbers/symbols pages, comma/period,
-     Space with language label, Enter, Blue mic key, hold-to-delete backspace. **Backspace always works while
-     recording** — it cancels live dictation, commits the composing span and deletes text; manual keys/space/
-     enter do the same. No brand text and no duplicated transcript preview: text goes only into the focused field.
+  3. **Gboard-style ergonomics:** large 50dp keys, English QWERTY + Shift/Caps, full 32-letter Persian layout
+     (incl. ژ) with Persian digit number row, optional top number row (on by default, toggle in keyboard options or
+     app settings), numbers/symbols pages, comma/period, Space with language label, Enter, Blue mic key,
+     hold-to-delete backspace. **Backspace always works while recording** — it cancels live dictation, commits the
+     composing span and deletes text; manual keys/space/enter do the same. **Clear removes the keyboard-inserted
+     text from the field** (verified by cursor-adjacent suffix check so unrelated user text is never deleted).
+     Hiding cancels preparing/translation so the mic can never start in the background. The responsive toolbar
+     keeps all controls reachable on narrow screens; locale/theme refresh on keyboard show. No brand text and no
+     duplicated transcript preview: text goes only into the focused field.
   4. **Voice language picker** for all 94 ASR catalog languages + Auto (persisted); Auto shows the detected
      language in the toolbar and switches keyboard layout; faster LID thresholds improve short utterances.
   5. **Toolbar translation toggle** (`A文` icon): speak Persian (or English) and the finished utterance is
@@ -226,32 +243,33 @@ tools/    catalog/fixtures/tests/coverage/build/release scripts
 export PATH="$HOME/.cargo/bin:$PATH"
 python3 tools/fetch_test_assets.py smoke
 python3 tools/fetch_test_assets.py translate fa en
-./build.sh --version 1.4.0                 # native verify, tests, AAR, dist variants, sizes doc
+./build.sh --version 1.5.0                 # native verify, tests, AAR, dist variants, sizes doc
 ./gradlew :sample:assembleRelease          # sample APK
-tools/stage_release_assets.sh 1.4.0        # stage releases/ (APK, universal AAR, JAR, SHA256SUMS)
+tools/stage_release_assets.sh 1.5.0        # stage releases/ (APK, universal AAR, JAR, SHA256SUMS)
 TASKS=":library:connectedDebugAndroidTest :sample:connectedDebugAndroidTest" tools/run-instrumented-tests.sh
 ```
 
-- Tests (all passing locally): **59** library JVM, **11** library instrumented, **56** sample JVM, **45**
-  sample instrumented (Compose UI, translation UI, Gboard keyboard panel/pages/target picker/options, ViewModel
-  end-to-end with real ASR + TinyTranslate, persistence), **21** Rust wrapper unit tests (`cargo test --lib`,
-  including 6 TinyTranslate wrapper tests); real-model integration lives in the library JVM/Android suites.
-- Coverage measured (unit + instrumentation merged, JaCoCo 0.8.16): library **90.27% line / 70.77% branch /
-  88.10% method / 82.57% instruction**; sample **92.92% line / 72.11% branch / 85.33% method / 91.16%
+- Tests (all passing locally): **61** library JVM, **11** library instrumented, **83** sample JVM, **51**
+  sample instrumented (Compose UI, translation UI incl. auto target, Gboard keyboard panel/pages/target picker/
+  options/compact toolbar/Persian letters + digits, model-update settings/banner/FastSheet, ViewModel end-to-end
+  with real ASR + TinyTranslate + manifest persistence), **21** Rust wrapper unit tests.
+- Coverage measured (unit + instrumentation merged, JaCoCo 0.8.16): library **89.90% line / 70.15% branch /
+  87.76% method / 82.60% instruction**; sample **93.15% line / 71.41% branch / 85.17% method / 90.45%
   instruction**; Rust wrapper (`native/src`, llvm-cov) **90.88% line / 90.16% function / 86.03% region**.
   **The 100% coverage target is not yet met**; gaps are documented in [`docs/TESTING.md`](docs/TESTING.md)
   and regression floors in `tools/coverage-policy.json` pass. No files are excluded.
-- Release APK 1.4.0 verified on the API 34 x86_64 emulator: Auto detected Persian and TinyTranslate produced
-  English on-device (`This document is based on this information leak…`), Gboard keyboard typing/number row/
-  translation toggle/target options/Persian layout, settings persistence across recreation. ARM ABIs are
-  compiled and ELF-verified (35 JNI exports, 16 KB aligned) but not run on physical ARM hardware here.
+- Release APK 1.5.0 verified on the API 34 x86_64 emulator: Auto detected Persian and TinyTranslate produced
+  English on-device, Gboard keyboard typing/number row/translation toggle/target options/Persian layout,
+  settings persistence across recreation, live model-update check against the published HTTPS manifest, and
+  transactional update/rollback tests with a real local HTTP server. ARM ABIs are compiled and ELF-verified
+  (35 JNI exports, 16 KB aligned) but not run on physical ARM hardware here.
 
 ## Docs & license
 
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/API.md`](docs/API.md) · [`docs/BUILDING.md`](docs/BUILDING.md) ·
 [`docs/MODELS.md`](docs/MODELS.md) · [`docs/LANGUAGES.md`](docs/LANGUAGES.md) · [`docs/TESTING.md`](docs/TESTING.md) ·
 [`docs/VERIFICATION.md`](docs/VERIFICATION.md) · [`docs/PUBLISHING.md`](docs/PUBLISHING.md) ·
-[`docs/ARTIFACT_SIZES.md`](docs/ARTIFACT_SIZES.md) · [`docs/USAGE_FA.md`](docs/USAGE_FA.md).
+[`docs/MODEL_UPDATES.md`](docs/MODEL_UPDATES.md) · [`docs/ARTIFACT_SIZES.md`](docs/ARTIFACT_SIZES.md) · [`docs/USAGE_FA.md`](docs/USAGE_FA.md).
 
 Apache License 2.0 (`LICENSE`). Upstream TinyASR/TinyTranslate engines and models Apache-2.0; Silero VAD MIT;
 YODAS v3 CC BY 3.0; FLEURS test clips CC BY 4.0; Vazirmatn OFL-1.1. See `NOTICE`.

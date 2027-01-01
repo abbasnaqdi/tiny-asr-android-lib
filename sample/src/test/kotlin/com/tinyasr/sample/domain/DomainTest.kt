@@ -54,7 +54,7 @@ class DomainTest {
         assertFalse(s.effectiveLowCpu())
         assertEquals(Threading.Auto, s.threading())
         assertEquals(TranscribeOptions(beamWidth = null, paragraphing = true), s.transcribeOptions())
-        assertEquals(ListeningOptions(beamWidth = null, lowCpuMode = false), s.listeningOptions())
+        assertEquals(ListeningOptions(beamWidth = null, lowCpuMode = false, paragraphing = true), s.listeningOptions())
     }
 
     @Test fun recognitionModesMapToRealLibraryOptions() {
@@ -69,8 +69,10 @@ class DomainTest {
         assertEquals(Threading.Fixed(2), RecognitionSettings(threads = 2).threading())
         assertEquals(TranscribeOptions(beamWidth = 8, paragraphing = false),
             RecognitionSettings(recognitionMode = RecognitionMode.Accurate, paragraphing = false).transcribeOptions())
-        assertEquals(ListeningOptions(beamWidth = 1, lowCpuMode = true),
+        assertEquals(ListeningOptions(beamWidth = 1, lowCpuMode = true, paragraphing = true),
             RecognitionSettings(recognitionMode = RecognitionMode.Fast).listeningOptions())
+        assertEquals(ListeningOptions(beamWidth = 8, lowCpuMode = false, paragraphing = false),
+            RecognitionSettings(recognitionMode = RecognitionMode.Accurate, paragraphing = false).listeningOptions())
     }
 
     @Test fun settingsWithersCoerceBounds() {

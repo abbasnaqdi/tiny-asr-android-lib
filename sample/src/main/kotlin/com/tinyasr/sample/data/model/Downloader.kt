@@ -14,6 +14,7 @@ class DownloadException(message: String, cause: Throwable? = null) : Exception(m
 class Downloader(
     private val connectTimeoutMs: Int = 15_000,
     private val readTimeoutMs: Int = 60_000,
+    private val totalTimeoutMs: Long = 10 * 60 * 1000L,
 ) {
     private fun isAllowedUrl(url: URL): Boolean {
         if (url.protocol == "https") return true
@@ -54,8 +55,11 @@ class Downloader(
         }
         var url = initialUrl
         var redirects = 0
+        val deadline = System.nanoTime() + totalTimeoutMs * 1_000_000L
+        fun checkBudget() { if (System.nanoTime() > deadline) throw DownloadException("download timed out for $initialUrl") }
         while (true) {
             checkCancelled()
+            checkBudget()
             var conn: HttpURLConnection? = null
             try {
                 conn = (url.openConnection() as? HttpURLConnection) ?: throw DownloadException("not an HTTP URL: $url")
@@ -107,6 +111,7 @@ class Downloader(
                         var total = existing
                         while (true) {
                             checkCancelled()
+                            checkBudget()
                             val n = input.read(buf)
                             if (n < 0) break
                             if (total + n > asset.gzipBytes) {

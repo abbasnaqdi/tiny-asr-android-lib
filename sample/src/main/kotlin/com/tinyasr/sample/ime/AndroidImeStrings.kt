@@ -12,7 +12,7 @@ import com.tinyasr.sample.domain.Transcript
 /** Android resource strings for the voice keyboard, localized to the app's interface language. */
 class AndroidImeStrings(context: Context) : ImeStrings {
     private val app = context.applicationContext
-    private val ctx: Context = app.withAppLocale(AppPrefs(app).appLanguage(), setDefault = false)
+    private var ctx: Context = app.withAppLocale(AppPrefs(app).appLanguage(), setDefault = false)
 
     private fun s(id: Int): String = ctx.getString(id)
 
@@ -41,7 +41,7 @@ class AndroidImeStrings(context: Context) : ImeStrings {
         is TinyAsrException.NoSpeechDetected -> s(R.string.error_no_speech)
         is TinyAsrException.ModelIncompatible -> s(R.string.error_incompatible)
         is TinyAsrException.AudioDecode -> s(R.string.error_audio_decode)
-        is TinyAsrException.InvalidInput -> throwable.message ?: s(R.string.error_invalid_input_generic)
+        is TinyAsrException.InvalidInput -> s(R.string.error_invalid_input_generic)
         is TinyAsrException.Inference -> ctx.getString(R.string.error_inference, throwable.message ?: "unknown error")
         is ModelRepositoryException.Download -> s(R.string.error_download)
         is ModelRepositoryException.CorruptAsset -> s(R.string.error_corrupt)
@@ -90,4 +90,8 @@ class AndroidImeStrings(context: Context) : ImeStrings {
     override fun keyboardOptionsTitle(): String = s(R.string.ime_keyboard_options_title)
     override fun layoutEnglish(): String = s(R.string.ime_layout_english)
     override fun layoutPersian(): String = s(R.string.ime_layout_persian)
+    override fun translationSameLanguage(): String = s(R.string.error_translation_same_language)
+    override fun refresh() {
+        ctx = app.withAppLocale(AppPrefs(app).appLanguage(), setDefault = false)
+    }
 }

@@ -185,4 +185,36 @@
     <string name="keyboard_number_row_title">ردیف اعداد</string>
     <string name="keyboard_number_row_summary">نمایش ردیف ۱ تا ۰ شبیه Gboard در بالای حروف کیبورد.</string>
     <string name="keyboard_number_row_info">نمایش یا پنهان‌کردن ردیف اعداد در بالای کیبورد حروف. از پنل تنظیمات کیبورد هم قابل تغییر است.</string>
+    <string name="section_model_updates">به‌روزرسانی مدل‌ها</string>
+    <string name="model_updates_auto_title">به‌روزرسانی خودکار مدل‌ها</string>
+    <string name="model_updates_auto_summary">مدل‌های نصب‌شدهٔ گفتار و ترجمه هنگام اجرا بررسی و نسخه‌های جدید خودکار اعمال شوند.</string>
+    <string name="model_updates_info">برنامه یک مانیفست به‌روزرسانی کوچک را روی HTTPS دریافت می‌کند، فقط مدل‌های نصب‌شدهٔ گفتار/ترجمه را مقایسه می‌کند، SHA-256 فشرده و خام را بررسی می‌کند و سپس فایل‌های قدیمی را اتمیک جایگزین می‌کند. دانلود ناموفق یا لغوشده مدل قبلی را دست‌نخورده نگه می‌دارد. مدل‌های دانلودنشده هنگام اولین استفاده با آخرین نسخه دریافت می‌شوند. بررسی و به‌روزرسانی دستی همیشه در دسترس است.</string>
+    <string name="model_updates_check">بررسی و به‌روزرسانی مدل‌ها</string>
+    <string name="model_updates_checking">در حال بررسی به‌روزرسانی مدل‌ها…</string>
+    <plurals name="model_updates_available">
+        <item quantity="one">%1$d به‌روزرسانی پیدا شد · %2$s</item>
+        <item quantity="other">%1$d به‌روزرسانی پیدا شد · %2$s</item>
+    </plurals>
+    <string name="model_updates_updating">در حال به‌روزرسانی مدل‌ها… %1$d / %2$d</string>
+    <string name="model_updates_updating_bytes">در حال به‌روزرسانی مدل‌ها… %1$d / %2$d · %3$s / %4$s</string>
+    <string name="model_updates_up_to_date">همهٔ مدل‌های نصب‌شده به‌روز هستند.</string>
+    <plurals name="model_updates_updated">
+        <item quantity="one">%1$d فایل مدل به‌روزرسانی شد.</item>
+        <item quantity="other">%1$d فایل مدل به‌روزرسانی شد.</item>
+    </plurals>
+    <plurals name="models_installed_count">
+        <item quantity="one">%1$d فایل مدل · %2$s</item>
+        <item quantity="other">%1$d فایل مدل · %2$s</item>
+    </plurals>
+    <string name="model_updates_failed">به‌روزرسانی ناموفق بود: %1$s</string>
+    <string name="model_updates_not_configured">به‌روزرسانی مدل‌ها در این نسخه فعال نشده است.</string>
+    <string name="model_updates_busy">پیش از بررسی به‌روزرسانی مدل‌ها، ضبط یا رونویسی را متوقف کنید.</string>
+    <string name="model_updates_action_update">اکنون به‌روزرسانی کن</string>
+    <string name="model_updates_action_retry">تلاش دوباره</string>
+    <string name="error_update_manifest">مانیفست به‌روزرسانی مدل‌ها تأیید نشد. لطفاً بعداً دوباره تلاش کنید.</string>
+    <string name="error_update_required">این به‌روزرسانی مدل به نسخهٔ جدیدتری از برنامه نیاز دارد.</string>
+    <string name="error_translation_same_language">زبان مبدأ و مقصد ترجمه باید متفاوت باشند.</string>
+    <string name="translation_auto_label">خودکار</string>
+    <string name="translation_target_auto">خودکار (زبان مقابل)</string>
+    <string name="no_languages_found">زبانی پیدا نشد</string>
 </resources>

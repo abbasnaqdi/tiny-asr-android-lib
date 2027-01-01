@@ -4,14 +4,25 @@ import com.tinyasr.android.Language
 import com.tinyasr.android.LanguageInfo
 import com.tinyasr.android.TranslateLanguageInfo
 import com.tinyasr.sample.domain.AppLanguage
+import com.tinyasr.sample.domain.ModelUpdateProgress
 import com.tinyasr.sample.domain.RecognitionSettings
 import com.tinyasr.sample.domain.ThemeMode
 import com.tinyasr.sample.domain.Transcript
 
 data class UiError(val message: String)
 
-data class CacheInfo(val installedPacks: Int = 0, val bytes: Long = 0) {
+data class CacheInfo(val installedPacks: Int = 0, val bytes: Long = 0, val installedAssets: Int = 0) {
     companion object { val EMPTY = CacheInfo() }
+}
+
+sealed interface ModelUpdateUi {
+    data object Idle : ModelUpdateUi
+    data object Checking : ModelUpdateUi
+    data class Available(val count: Int, val totalBytes: Long) : ModelUpdateUi
+    data class Updating(val progress: ModelUpdateProgress?, val completedAssets: Int, val totalAssets: Int) : ModelUpdateUi
+    data object UpToDate : ModelUpdateUi
+    data class Updated(val count: Int) : ModelUpdateUi
+    data class Failed(val message: String) : ModelUpdateUi
 }
 
 sealed interface PreparationUi {
@@ -59,6 +70,9 @@ data class MainUiState(
     val translateLanguageSheetOpen: Boolean = false,
     val copiedTranslation: Boolean = false,
     val keyboardNumberRow: Boolean = true,
+    // Model updates (remote manifest; installed speech + translation packs)
+    val autoModelUpdates: Boolean = true,
+    val modelUpdate: ModelUpdateUi = ModelUpdateUi.Idle,
 )
 
 class MainActions(
@@ -92,4 +106,6 @@ class MainActions(
     val onSelectTranslationTarget: (Language) -> Unit = {},
     val onCopyTranslation: () -> Unit = {},
     val onToggleKeyboardNumberRow: (Boolean) -> Unit = {},
+    val onCheckModelUpdates: () -> Unit = {},
+    val onToggleAutoModelUpdates: (Boolean) -> Unit = {},
 )

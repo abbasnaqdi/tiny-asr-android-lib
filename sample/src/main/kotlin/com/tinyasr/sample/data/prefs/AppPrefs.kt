@@ -61,7 +61,7 @@ class AppPrefs(context: Context) : AppPreferences {
         prefs.edit().putBoolean(KEY_TRANSLATE_ENABLED, enabled).apply()
     }
 
-    override fun translationTarget(): String = prefs.getString(KEY_TRANSLATE_TARGET, "en") ?: "en"
+    override fun translationTarget(): String = prefs.getString(KEY_TRANSLATE_TARGET, "auto") ?: "auto"
 
     override fun setTranslationTarget(code: String) {
         prefs.edit().putString(KEY_TRANSLATE_TARGET, code).apply()
@@ -87,6 +87,12 @@ class AppPrefs(context: Context) : AppPreferences {
         prefs.edit().putBoolean(KEY_KB_NUMBER_ROW, enabled).apply()
     }
 
+    override fun autoModelUpdates(): Boolean = prefs.getBoolean(KEY_AUTO_MODEL_UPDATES, true)
+
+    override fun setAutoModelUpdates(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_MODEL_UPDATES, enabled).apply()
+    }
+
     companion object {
         private const val FILE = "tinyasr_sample_prefs"
         private const val KEY_LANGUAGE = "app_language"
@@ -102,6 +108,7 @@ class AppPrefs(context: Context) : AppPreferences {
         private const val KEY_KB_TRANSLATE_ENABLED = "keyboard_translate_enabled"
         private const val KEY_KB_TRANSLATE_TARGET = "keyboard_translate_target"
         private const val KEY_KB_NUMBER_ROW = "keyboard_number_row"
+        private const val KEY_AUTO_MODEL_UPDATES = "auto_model_updates"
 
         fun clear(context: Context) {
             context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().clear().apply()

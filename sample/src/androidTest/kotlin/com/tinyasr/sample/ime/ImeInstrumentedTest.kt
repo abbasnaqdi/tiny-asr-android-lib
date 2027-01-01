@@ -38,6 +38,9 @@ class ImeInstrumentedTest {
             assertTrue(ui.liveFailed().isNotBlank())
             assertTrue(ui.transcriptionFailed().isNotBlank())
             assertTrue(ui.transcriptLabel().isNotBlank())
+            assertTrue(ui.modelUpdatesNotConfigured().isNotBlank())
+            assertTrue(ui.modelUpdatesBusy().isNotBlank())
+            assertTrue(ui.translationSameLanguage().isNotBlank())
             val errors = listOf<Throwable>(
                 TinyAsrException.NativeLoad("x"), TinyAsrException.UnsupportedAbi(listOf("x")),
                 TinyAsrException.UnsupportedLanguage("xx"), TinyAsrException.UnsupportedDetectedLanguage("ca", 0.5f),
@@ -49,6 +52,7 @@ class ImeInstrumentedTest {
                 ModelRepositoryException.InvalidInput("ri"), ModelRepositoryException.InsufficientStorage(1, 0),
                 ModelRepositoryException.ModelMissing("fa"), ModelRepositoryException.Download("fa", "net"),
                 ModelRepositoryException.CorruptAsset("fa", "sha"),
+                ModelRepositoryException.UpdateManifest("bad"), ModelRepositoryException.UpdateRequired("new app"),
             )
             for (e in errors) assertTrue(ui.error(e).isNotBlank())
             val ime = AndroidImeStrings(localized)
@@ -60,6 +64,10 @@ class ImeInstrumentedTest {
                 ime.languageLabel(Language.AUTO), ime.languageLabel(Language.ENGLISH), ime.languageLabel(Language.PERSIAN), ime.languageLabel(Language.GERMAN),
                 ime.languageTitle(), ime.searchLanguages(), ime.automaticTitle(), ime.shift(), ime.letters(), ime.symbols(),
                 ime.switchLayout(), ime.languageButtonLabel(), ime.numbersKey(),
+                ime.statusTranslating(), ime.translate(), ime.translateSpeechDesc(), ime.translateOnDesc(), ime.translateOffDesc(),
+                ime.translateTargetTitle(), ime.translateAutoTarget(), ime.translateTargetButtonLabel(), ime.options(), ime.numberRow(),
+                ime.keyboardOptionsTitle(), ime.layoutEnglish(), ime.layoutPersian(), ime.capsLock(), ime.translationSameLanguage(),
+                ime.statusDownloading("core", 1, 2), ime.statusDownloading("tt_fa", 1, 2), ime.statusDownloading("tt_en_in", 1, 2),
             )) assertTrue(f.isNotBlank())
             for (e in errors) assertTrue(ime.error(e).isNotBlank())
         }
@@ -117,6 +125,22 @@ class ImeInstrumentedTest {
             sh("am force-stop com.tinyasr.sample.test")
             AppPrefs.clear(context)
         }
+    }
+
+    @Test fun androidImeStringsRefreshUpdatesLocaleAndNewErrorCodes() {
+        AppPrefs.clear(context)
+        val prefs = AppPrefs(context)
+        prefs.setAppLanguage(AppLanguage.English)
+        val strings = AndroidImeStrings(context)
+        val english = strings.micStart()
+        prefs.setAppLanguage(AppLanguage.Persian)
+        strings.refresh()
+        val persian = strings.micStart()
+        assertNotEquals(english, persian)
+        assertTrue(strings.translationSameLanguage().isNotBlank())
+        assertTrue(strings.error(TinyAsrException.InvalidInput("raw english must not leak")).isNotBlank())
+        assertFalse(strings.error(TinyAsrException.InvalidInput("raw english must not leak")).contains("raw english"))
+        AppPrefs.clear(context)
     }
 
 }

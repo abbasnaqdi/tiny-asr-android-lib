@@ -8,6 +8,7 @@ import com.tinyasr.sample.domain.*
 import com.tinyasr.android.TinyAsrCatalog
 import com.tinyasr.android.TinyTranslateCatalog
 import com.tinyasr.android.TranslateFiles
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -20,6 +21,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.MalformedURLException
 import java.net.URL
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 internal const val STORAGE_SLACK_BYTES = 8L * 1024 * 1024
@@ -34,6 +36,8 @@ class DefaultModelRepository(
     private val spaceProvider: (File) -> Long,
     private val ioDispatcher: CoroutineDispatcher,
     override val translateCatalog: TinyTranslateCatalog? = null,
+    private val manifestUrl: String? = null,
+    private val manifestFetcher: ManifestFetcher? = null,
 ) : ModelRepository {
     private val store = ModelStore(
         modelDirectory, catalog,
@@ -41,16 +45,34 @@ class DefaultModelRepository(
         translateCatalog?.upstream?.revision,
     )
     private val installer = ModelInstaller(store)
-    private val locks = ConcurrentHashMap<String, Mutex>()
     private val callbacks = HashMap<String, MutableList<(DownloadProgress) -> Unit>>()
     private val callbacksLock = Any()
+    @Volatile private var acceptedManifestVersion: Int? = null
+    @Volatile private var acceptedManifestSha256: String? = null
     private val _progress = kotlinx.coroutines.flow.MutableStateFlow<DownloadProgress?>(null)
     override val progress: kotlinx.coroutines.flow.StateFlow<DownloadProgress?> = _progress
 
     init {
         validateBaseUrl(baseUrl)
         translateCatalog?.upstream?.downloadBase?.let { validateBaseUrl(it) }
+        manifestUrl?.let { validateBaseUrl(it) }
+        loadSavedManifest()
     }
+
+    override val updatesConfigured: Boolean get() = manifestUrl != null && manifestFetcher != null
+    override fun modelGeneration(): Long = store.generation()
+
+    override fun installedAssetCount(): Int = store.allAssetIds().count { store.hasInstalledContent(it) }
+
+    override fun refreshModelMetadata() = store.withDirectoryLock {
+        store.resetOverrides()
+        acceptedManifestVersion = null
+        acceptedManifestSha256 = null
+        loadSavedManifest()
+    }
+
+    private fun sha256Text(text: String): String =
+        Hashing.hex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)))
 
     private fun validateBaseUrl(url: String) {
         val u = try { URL(url) } catch (e: MalformedURLException) { throw ModelRepositoryException.InvalidInput("Invalid download base URL: $url") }
@@ -59,8 +81,7 @@ class DefaultModelRepository(
         throw ModelRepositoryException.InvalidInput("Insecure download base URL: $url")
     }
 
-    private fun findAsset(assetId: String): AssetDescriptor? =
-        catalog.asset(assetId) ?: translateCatalog?.asset(assetId)
+    private fun findAsset(assetId: String): AssetDescriptor? = store.asset(assetId)
 
     private fun requireAsset(assetId: String): AssetDescriptor =
         findAsset(assetId) ?: throw ModelRepositoryException.InvalidInput("Unknown asset: $assetId")
@@ -110,7 +131,7 @@ class DefaultModelRepository(
     }
 
     /** Verifies and installs a raw (already decompressed) bundled stream using the catalog's raw SHA-256. */
-    private fun installRawBundled(asset: AssetDescriptor, input: InputStream, partFile: File, check: () -> Unit) {
+    private fun installRawBundled(asset: AssetDescriptor, input: InputStream, partFile: File, check: () -> Unit, storageEpoch: Long) {
         val installing = store.installingFile(asset)
         installing.parentFile?.mkdirs()
         try {
@@ -132,11 +153,40 @@ class DefaultModelRepository(
             }
             if (total != asset.rawBytes) throw ModelRepositoryException.CorruptAsset(asset.id, "bundled raw size mismatch: got $total, expected ${asset.rawBytes}")
             if (!Hashing.hex(md.digest()).equals(asset.sha256Raw, ignoreCase = true)) throw ModelRepositoryException.CorruptAsset(asset.id, "bundled raw sha256 mismatch")
-            atomicMove(installing, store.finalFile(asset))
-            try { store.writeMeta(asset) } catch (e: IOException) {
-                store.finalFile(asset).delete()
-                throw ModelRepositoryException.CorruptAsset(asset.id, "metadata write failed: ${e.message}")
+            store.withDirectoryLock {
+                check()
+                val finalFile = store.finalFile(asset)
+                val metaFile = store.metaFile(asset)
+                val rawBackup = store.backupFile(asset)
+                val metaBackup = store.metaBackupFile(asset)
+                rawBackup.delete(); metaBackup.delete()
+                val hadOld = finalFile.isFile
+                val hadOldMeta = metaFile.isFile
+                if (hadOld) atomicMove(finalFile, rawBackup)
+                if (hadOldMeta) { metaBackup.parentFile?.mkdirs(); metaFile.copyTo(metaBackup, overwrite = true) }
+                var committed = false
+                try {
+                    atomicMove(installing, finalFile)
+                    store.writeMeta(asset)
+                    val installed = store.installed(asset)
+                        ?: throw ModelRepositoryException.CorruptAsset(asset.id, "installed file missing after move")
+                    committed = true
+                    rawBackup.delete(); metaBackup.delete()
+                    installed
+                } catch (e: Throwable) {
+                    runCatching { if (finalFile.exists()) finalFile.delete() }
+                    runCatching { if (hadOld && rawBackup.isFile) atomicMove(rawBackup, finalFile) }
+                    runCatching {
+                        if (hadOldMeta && metaBackup.isFile) atomicMove(metaBackup, metaFile)
+                        else if (!hadOldMeta && metaFile.exists()) metaFile.delete()
+                    }
+                    throw e
+                } finally {
+                    if (committed) { runCatching { rawBackup.delete() }; runCatching { metaBackup.delete() } }
+                }
             }
+            if (store.storageEpoch() != storageEpoch) throw ModelRepositoryException.InvalidInput("Model storage changed during install")
+            store.bumpGeneration()
             partFile.delete()
         } catch (e: ModelRepositoryException) {
             installing.delete()
@@ -150,22 +200,40 @@ class DefaultModelRepository(
         }
     }
 
-    private suspend fun ensureAsset(assetId: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledModel {
+    private suspend fun ensureAsset(
+        assetId: String,
+        onProgress: (DownloadProgress) -> Unit = {},
+        forceTarget: Boolean = false,
+        keepBackup: Boolean = false,
+    ): InstalledModel {
         val asset = requireAsset(assetId)
         register(assetId, onProgress)
         try {
-            store.installed(asset)?.let { return it }
-            val lock = locks.computeIfAbsent(assetId) { Mutex() }
+            if (forceTarget) store.installed(asset)?.let { return it }
+            else store.usableInstalled(asset)?.let { return it }
+            val lock = store.ensureLock(assetId)
             return lock.withLock {
-                store.installed(asset)?.let { return@withLock it }
-                val bundled = openBundled(asset)
+                if (forceTarget) store.installed(asset)?.let { return@withLock it }
+                else store.usableInstalled(asset)?.let { return@withLock it }
+                // Bundled payloads only match the embedded catalog revision; never use stale bundled
+                // bytes after a manifest update changed the target descriptor.
+                val embedded = catalog.asset(assetId)
+                val bundledMatches = embedded != null && embedded.sha256Gz.equals(asset.sha256Gz, true) &&
+                    embedded.sha256Raw.equals(asset.sha256Raw, true) && embedded.rawBytes == asset.rawBytes &&
+                    embedded.gzipBytes == asset.gzipBytes
+                val bundled = if (bundledMatches) openBundled(asset) else null
                 if (bundled != null) {
                     val (stream, isGzip) = bundled
                     val context = currentCoroutineContext()
                     return@withLock withContext(ioDispatcher) {
-                        val check = { context.ensureActive() }
+                        val epoch = store.storageEpoch()
+                        val check = {
+                            context.ensureActive()
+                            if (store.storageEpoch() != epoch) throw ModelRepositoryException.InvalidInput("Model storage changed during install")
+                        }
                         check()
-                        checkStorage(asset)
+                        val replacing = if (store.installed(asset) == null && store.hasInstalledContent(asset.id)) store.finalFile(asset).length() else 0L
+                        checkStorage(asset, replacing)
                         val part = store.partFile(asset)
                         emit(progress(asset, 0, DownloadPhase.CONNECTING))
                         stream.use {
@@ -174,10 +242,10 @@ class DefaultModelRepository(
                                     throw ModelRepositoryException.CorruptAsset(asset.id, "bundled asset unreadable: ${e.message}")
                                 }
                                 check()
-                                installVerified(asset, part)
+                                installVerified(asset, part, check, keepBackup)
                             } else {
                                 emit(progress(asset, asset.rawBytes, DownloadPhase.INSTALLING))
-                                installRawBundled(asset, it, part, check)
+                                installRawBundled(asset, it, part, check, epoch)
                                 emit(progress(asset, asset.rawBytes, DownloadPhase.DONE))
                                 store.installed(asset) ?: throw ModelRepositoryException.CorruptAsset(asset.id, "installed file missing")
                             }
@@ -187,10 +255,25 @@ class DefaultModelRepository(
                 if (!networkAllowed) throw ModelRepositoryException.ModelMissing(assetId)
                 val context = currentCoroutineContext()
                 withContext(ioDispatcher) {
-                    val check = { context.ensureActive() }
+                    val epoch = store.storageEpoch()
+                    val check = {
+                        context.ensureActive()
+                        if (store.storageEpoch() != epoch) throw ModelRepositoryException.InvalidInput("Model storage changed during download")
+                    }
                     check()
-                    checkStorage(asset)
+                    val replacing = if (store.installed(asset) == null && store.hasInstalledContent(asset.id)) store.finalFile(asset).length() else 0L
+                    checkStorage(asset, replacing)
                     val part = store.partFile(asset)
+                    val stamp = store.partStampFile(asset)
+                    // Never resume a partial download created for a different target hash.
+                    if (part.isFile && stamp.isFile && stamp.readText(Charsets.UTF_8).trim() != asset.sha256Gz) {
+                        part.delete()
+                        stamp.delete()
+                    }
+                    try {
+                        stamp.parentFile?.mkdirs()
+                        stamp.writeText(asset.sha256Gz, Charsets.UTF_8)
+                    } catch (_: IOException) { }
                     emit(progress(asset, if (part.isFile) part.length() else 0L, DownloadPhase.CONNECTING))
                     try {
                         downloader.download(asset, asset.downloadBase ?: baseUrl, part,
@@ -198,8 +281,14 @@ class DefaultModelRepository(
                             checkCancelled = check)
                     } catch (e: DownloadException) {
                         throw ModelRepositoryException.Download(asset.id, e.message ?: "download failed", e)
+                    } catch (e: ModelRepositoryException.InvalidInput) {
+                        part.delete(); stamp.delete(); throw e
                     }
-                    installVerified(asset, part)
+                    try {
+                        installVerified(asset, part, check, keepBackup)
+                    } catch (e: ModelRepositoryException.InvalidInput) {
+                        part.delete(); stamp.delete(); throw e
+                    }
                 }
             }
         } finally {
@@ -207,15 +296,17 @@ class DefaultModelRepository(
         }
     }
 
-    private fun installVerified(asset: AssetDescriptor, part: File): InstalledModel {
+    private fun installVerified(asset: AssetDescriptor, part: File, check: () -> Unit = {}, keepBackup: Boolean = false): InstalledModel {
         emit(progress(asset, asset.gzipBytes, DownloadPhase.VERIFYING))
         emit(progress(asset, asset.rawBytes, DownloadPhase.INSTALLING))
         val installed = try {
-            installer.verifyAndInstall(asset, part)
+            installer.verifyAndInstall(asset, part, check, keepBackup)
         } catch (e: ModelRepositoryException.CorruptAsset) {
             part.delete()
+            store.partStampFile(asset).delete()
             throw e
         }
+        store.bumpGeneration()
         emit(progress(asset, asset.rawBytes, DownloadPhase.DONE))
         return installed
     }
@@ -250,7 +341,7 @@ class DefaultModelRepository(
         val asset = requireAsset(assetId)
         register(assetId, onProgress)
         try {
-            val lock = locks.computeIfAbsent(assetId) { Mutex() }
+            val lock = store.ensureLock(assetId)
             return lock.withLock {
                 store.installed(asset)?.let { return@withLock it }
                 if (!networkAllowed) throw ModelRepositoryException.ModelMissing(assetId)
@@ -258,7 +349,8 @@ class DefaultModelRepository(
                 withContext(ioDispatcher) {
                     val check = { context.ensureActive() }
                     check()
-                    checkStorage(asset)
+                    val replacing = if (store.installed(asset) == null && store.hasInstalledContent(asset.id)) store.finalFile(asset).length() else 0L
+                    checkStorage(asset, replacing)
                     val part = store.partFile(asset)
                     emit(progress(asset, 0, DownloadPhase.CONNECTING))
                     try {
@@ -299,17 +391,22 @@ class DefaultModelRepository(
     ): InstalledModel {
         register(asset.id, onProgress)
         try {
-            val lock = locks.computeIfAbsent(asset.id) { Mutex() }
+            val lock = store.ensureLock(asset.id)
             return lock.withLock {
                 val context = currentCoroutineContext()
                 withContext(ioDispatcher) {
-                    val check = { context.ensureActive() }
+                    val epoch = store.storageEpoch()
+                    val check = {
+                        context.ensureActive()
+                        if (store.storageEpoch() != epoch) throw ModelRepositoryException.InvalidInput("Model storage changed during install")
+                    }
                     check()
-                    checkStorage(asset)
+                    val replacing = if (store.installed(asset) == null && store.hasInstalledContent(asset.id)) store.finalFile(asset).length() else 0L
+                    checkStorage(asset, replacing)
                     val part = store.partFile(asset)
                     copy(part, check)
                     check()
-                    installVerified(asset, part)
+                    installVerified(asset, part, check)
                 }
             }
         } finally {
@@ -344,6 +441,9 @@ class DefaultModelRepository(
     }
 
     private fun hasBundled(asset: AssetDescriptor): Boolean {
+        val embedded = catalog.asset(asset.id) ?: return false
+        if (!embedded.sha256Gz.equals(asset.sha256Gz, true) || !embedded.sha256Raw.equals(asset.sha256Raw, true) ||
+            embedded.rawBytes != asset.rawBytes || embedded.gzipBytes != asset.gzipBytes) return false
         val opener = assetOpener ?: return false
         val opened = openBundled(asset) ?: return false
         try { opened.first.close() } catch (_: IOException) { }
@@ -352,37 +452,39 @@ class DefaultModelRepository(
 
     override fun resolve(language: Language, packId: String?): ModelResolution {
         if (language == Language.AUTO) {
-            val lidAsset = catalog.asset("tinylid")!!
-            val vadAsset = catalog.asset("vad")!!
+            val lidAsset = store.asset("tinylid") ?: catalog.asset("tinylid")!!
+            val vadAsset = store.asset("vad") ?: catalog.asset("vad")!!
             return ModelResolution.Auto(
-                lidInstalled = store.isInstalled(lidAsset),
-                vadInstalled = store.isInstalled(vadAsset),
+                lidInstalled = store.usableInstalled(lidAsset) != null,
+                vadInstalled = store.usableInstalled(vadAsset) != null,
                 lidGzipBytes = lidAsset.gzipBytes,
             )
         }
         if (packId != null) {
             val resolved = catalog.resolve(language.code, packId) ?: return ModelResolution.Unsupported(language.code)
-            val asset = catalog.asset(resolved.pack.id)!!
-            val inst = store.installed(asset)
+            val asset = store.asset(resolved.pack.id) ?: catalog.asset(resolved.pack.id)!!
+            val inst = store.usableInstalled(asset)
             return when {
                 inst != null -> ModelResolution.Ready(resolved.language, resolved.pack, inst)
                 hasBundled(asset) -> ModelResolution.Bundled(resolved.language, resolved.pack)
-                else -> ModelResolution.NeedsDownload(resolved.language, resolved.pack, resolved.pack.gzipBytes)
+                else -> ModelResolution.NeedsDownload(resolved.language, resolved.pack, asset.gzipBytes)
             }
         }
         val candidates = catalog.packs.mapNotNull { p -> catalog.resolve(language.code, p.id) }
         if (candidates.isEmpty()) return ModelResolution.Unsupported(language.code)
-        val installed = candidates.filter { store.isInstalled(catalog.asset(it.pack.id)!!) }
+        val installed = candidates.filter { store.usableInstalled(store.asset(it.pack.id) ?: catalog.asset(it.pack.id)!!) != null }
         if (installed.size == 1) {
             val r = installed[0]
-            return ModelResolution.Ready(r.language, r.pack, store.installed(catalog.asset(r.pack.id)!!)!!)
+            val asset = store.asset(r.pack.id) ?: catalog.asset(r.pack.id)!!
+            return ModelResolution.Ready(r.language, r.pack, store.usableInstalled(asset)!!)
         }
         if (installed.size > 1) return ModelResolution.Ambiguous(language.code, installed.map { it.language })
-        val bundled = candidates.filter { hasBundled(catalog.asset(it.pack.id)!!) }
+        val bundled = candidates.filter { hasBundled(store.asset(it.pack.id) ?: catalog.asset(it.pack.id)!!) }
         if (bundled.size == 1) return ModelResolution.Bundled(bundled[0].language, bundled[0].pack)
         if (bundled.size > 1) return ModelResolution.Ambiguous(language.code, bundled.map { it.language })
         val canonical = catalog.resolve(language.code, null) ?: candidates.first()
-        return ModelResolution.NeedsDownload(canonical.language, canonical.pack, canonical.pack.gzipBytes)
+        val canonicalAsset = store.asset(canonical.pack.id) ?: catalog.asset(canonical.pack.id)!!
+        return ModelResolution.NeedsDownload(canonical.language, canonical.pack, canonicalAsset.gzipBytes)
     }
 
     internal fun deepVerify(assetId: String): Boolean {
@@ -390,23 +492,39 @@ class DefaultModelRepository(
         return store.verifyDeep(asset)
     }
 
-    override fun installed(assetId: String): InstalledModel? = findAsset(assetId)?.let { store.installed(it) }
+    override fun installed(assetId: String): InstalledModel? = findAsset(assetId)?.let { store.usableInstalled(it) }
 
-    override fun installedPacks(): List<String> = catalog.packs.filter { store.isInstalled(requireAsset(it.id)) }.map { it.id }
+    override fun installedPacks(): List<String> = catalog.packs.filter { store.hasInstalledContent(it.id) }.map { it.id }
 
     override fun cacheSizeBytes(): Long = store.cacheSizeBytes()
 
     override fun delete(assetId: String): Boolean {
         val asset = findAsset(assetId) ?: return false
-        return store.delete(asset)
+        val deleted = store.delete(asset)
+        if (deleted) store.bumpGeneration()
+        return deleted
     }
 
     override fun deletePack(packId: String): Boolean {
         if (catalog.packsById[packId] == null) return false
-        return store.delete(requireAsset(packId))
+        val deleted = store.delete(requireAsset(packId))
+        if (deleted) store.bumpGeneration()
+        return deleted
     }
 
-    override fun clearAll(): Boolean = store.clearAll()
+    override fun clearAll(): Boolean = store.withDirectoryLock {
+        var any = store.clearAll()
+        modelDirectory.listFiles()?.forEach { f ->
+            if (f.name == MANIFEST_FILE || (f.name.startsWith("$MANIFEST_FILE.") && f.name.endsWith(".tmp"))) {
+                if (f.exists() && f.delete()) any = true
+            }
+        }
+        store.resetOverrides()
+        acceptedManifestVersion = null
+        acceptedManifestSha256 = null
+        store.bumpGeneration()
+        any
+    }
 
     /** Ensures one translator asset (core / language / encoder / decoder) is installed and verified. */
     suspend fun ensureTranslateAsset(assetId: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledModel {
@@ -426,13 +544,13 @@ class DefaultModelRepository(
     override fun translatePairInstalled(source: Language, target: Language): Boolean {
         val c = translateCatalog ?: return false
         val pair = try { translatePair(source, target) } catch (_: ModelRepositoryException.InvalidInput) { return false }
-        return c.assetsFor(pair.source, pair.target).all { store.isInstalled(it) }
+        return c.assetsFor(pair.source, pair.target).all { a -> store.asset(a.id)?.let { store.usableInstalled(it) != null } ?: false }
     }
 
     override fun translatePairBytes(source: Language, target: Language): Long {
         val c = translateCatalog ?: return 0L
         val pair = try { translatePair(source, target) } catch (_: ModelRepositoryException.InvalidInput) { return 0L }
-        return c.assetsFor(pair.source, pair.target).sumOf { it.gzipBytes }
+        return c.assetsFor(pair.source, pair.target).sumOf { a -> store.asset(a.id)?.gzipBytes ?: a.gzipBytes }
     }
 
     override suspend fun translateFiles(source: Language, target: Language): TranslateFiles? {
@@ -443,6 +561,224 @@ class DefaultModelRepository(
             core = File(installed[0].path), source = File(installed[1].path), sourceInput = File(installed[2].path),
             target = File(installed[3].path), targetOutput = File(installed[4].path),
         )
+    }
+
+    // ------------------------------------------------------------------ model updates (remote manifest)
+
+    private fun validateManifestOverrides(manifest: ModelUpdateManifest): Pair<Map<String, AssetDescriptor>, Map<String, AssetDescriptor>> {
+        val speechManifest = manifest.speech.assets.associateBy { it.id }
+        val transManifest = manifest.translation.assets.associateBy { it.id }
+        val missingSpeech = store.originalSpeechIds() - speechManifest.keys
+        val missingTrans = store.originalTranslationIds() - transManifest.keys
+        if (missingSpeech.isNotEmpty()) throw ManifestException("manifest is missing speech assets: ${missingSpeech.take(4).joinToString()}")
+        if (missingTrans.isNotEmpty()) throw ManifestException("manifest is missing translation assets: ${missingTrans.take(4).joinToString()}")
+        val speech = LinkedHashMap<String, AssetDescriptor>()
+        val translation = LinkedHashMap<String, AssetDescriptor>()
+        for (a in manifest.speech.assets) {
+            if (store.isOriginalTranslation(a.id)) throw ManifestException("translation asset in speech catalog: ${a.id}")
+            val originalFile = store.originalFile(a.id)
+            if (originalFile == null) {
+                // Unknown future assets are validated syntactically but ignored by older apps.
+                continue
+            }
+            if (a.file != originalFile) throw ManifestException("asset file rename not supported for ${a.id}")
+            speech[a.id] = a.toDescriptor(manifest.speech.downloadBase)
+        }
+        for (a in manifest.translation.assets) {
+            if (store.isOriginalSpeech(a.id)) throw ManifestException("speech asset in translation catalog: ${a.id}")
+            val originalFile = store.originalFile(a.id)
+            if (originalFile == null) continue
+            if (a.file != originalFile) throw ManifestException("asset file rename not supported for ${a.id}")
+            translation[a.id] = a.toDescriptor(manifest.translation.downloadBase)
+        }
+        return speech to translation
+    }
+
+
+    override suspend fun checkModelUpdates(): ModelUpdateCheck {
+        val url = manifestUrl ?: throw ModelRepositoryException.InvalidInput("Model updates are not configured")
+        val fetcher = manifestFetcher ?: throw ModelRepositoryException.InvalidInput("Model updates are not configured")
+        if (!networkAllowed) throw ModelRepositoryException.Download(MANIFEST_ID, "Network is disabled")
+        val context = currentCoroutineContext()
+        return withContext(ioDispatcher) {
+            context.ensureActive()
+            val text = try {
+                fetcher.fetch(url)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ManifestFetchException) {
+                throw ModelRepositoryException.Download(MANIFEST_ID, e.message ?: "manifest fetch failed", e)
+            } catch (e: Exception) {
+                throw ModelRepositoryException.Download(MANIFEST_ID, e.message ?: "manifest fetch failed", e)
+            }
+            context.ensureActive()
+            if (text.toByteArray(Charsets.UTF_8).size > UPDATE_MANIFEST_MAX_BYTES) {
+                throw ModelRepositoryException.UpdateManifest("manifest too large")
+            }
+            val manifest = try { ModelUpdateManifestParser.parse(text) } catch (e: ManifestException) {
+                throw if (e.appUpdateRequired) ModelRepositoryException.UpdateRequired(e.message ?: "newer app required")
+                else ModelRepositoryException.UpdateManifest(e.message ?: "invalid manifest")
+            }
+            val (speechOverrides, transOverrides) = try { validateManifestOverrides(manifest) } catch (e: ManifestException) {
+                throw if (e.appUpdateRequired) ModelRepositoryException.UpdateRequired(e.message ?: "newer app required")
+                else ModelRepositoryException.UpdateManifest(e.message ?: "invalid manifest")
+            }
+            val speechRevision = manifest.speech.modelRevision
+                ?: throw ModelRepositoryException.UpdateManifest("missing speech modelRevision")
+            val textSha = sha256Text(text)
+            acceptedManifestVersion?.let { prev ->
+                if (manifest.manifestVersion < prev) {
+                    throw ModelRepositoryException.UpdateManifest("manifestVersion ${manifest.manifestVersion} is older than accepted $prev")
+                }
+                val prevSha = acceptedManifestSha256
+                if (manifest.manifestVersion == prev && prevSha != null && textSha != prevSha) {
+                    throw ModelRepositoryException.UpdateManifest("manifestVersion ${manifest.manifestVersion} changed without a version bump")
+                }
+            }
+            context.ensureActive()
+            return@withContext store.withDirectoryLock {
+                context.ensureActive()
+                val installed = HashMap<String, InstalledReceipt>()
+                for (id in store.allAssetIds()) store.installedReceipt(id)?.let { installed[id] = it }
+                // Persist the accepted manifest FIRST (atomically). If writing fails, neither the in-memory
+                // target descriptors nor installed receipts have been mutated yet.
+                saveManifest(text)
+                acceptedManifestVersion = manifest.manifestVersion
+                acceptedManifestSha256 = textSha
+                store.applyManifestOverrides(speechOverrides, speechRevision, transOverrides, manifest.translation.revision)
+                // Compute changes against receipts captured before applying the new descriptors.
+                val updates = ArrayList<ModelUpdateInfo>()
+                for ((id, receipt) in installed) {
+                    val target = store.asset(id) ?: continue
+                    val isTranslation = store.isTranslationAsset(id)
+                    if (!(if (isTranslation) transOverrides else speechOverrides).containsKey(id)) continue
+                    val changed = !receipt.meta.sha256Raw.equals(target.sha256Raw, ignoreCase = true) ||
+                        !receipt.meta.sha256Gz.equals(target.sha256Gz, ignoreCase = true) ||
+                        receipt.file.length() != target.rawBytes
+                    if (changed) {
+                        updates += ModelUpdateInfo(
+                            assetId = id, oldSha256 = receipt.meta.sha256Raw, newSha256 = target.sha256Raw,
+                            gzipBytes = target.gzipBytes, rawBytes = target.rawBytes, translation = isTranslation,
+                            oldSha256Gz = receipt.meta.sha256Gz, newSha256Gz = target.sha256Gz,
+                            manifestVersion = manifest.manifestVersion,
+                        )
+                    } else {
+                        try { store.writeMeta(target) } catch (_: IOException) { }
+                    }
+                }
+                val sorted = updates.sortedBy { it.assetId }
+                if (sorted.isEmpty()) ModelUpdateCheck.UpToDate(manifest.manifestVersion)
+                else ModelUpdateCheck.Available(sorted, sorted.sumOf { it.gzipBytes }, manifest.manifestVersion)
+            }
+        }
+    }
+
+    override suspend fun applyModelUpdates(updates: List<ModelUpdateInfo>, onProgress: (ModelUpdateProgress) -> Unit): Int {
+        if (updates.isEmpty()) return 0
+        if (updates.map { it.assetId }.toSet().size != updates.size) {
+            throw ModelRepositoryException.InvalidInput("Duplicate asset in update plan")
+        }
+        val totalAssets = updates.size
+        val totalBytes = updates.sumOf { it.gzipBytes }.coerceAtLeast(1L)
+        var bytesBefore = 0L
+        var updated = 0
+        val assets = updates.associate { it.assetId to requireAsset(it.assetId) }
+        try {
+            for ((index, update) in updates.withIndex()) {
+                currentCoroutineContext().ensureActive()
+                val asset = assets.getValue(update.assetId)
+                val accepted = acceptedManifestVersion
+                val validPlan = update.manifestVersion > 0 && accepted != null && update.manifestVersion == accepted &&
+                    asset.sha256Raw.equals(update.newSha256, ignoreCase = true) &&
+                    asset.sha256Gz.equals(update.newSha256Gz, ignoreCase = true) &&
+                    asset.gzipBytes == update.gzipBytes && asset.rawBytes == update.rawBytes &&
+                    store.isTranslationAsset(update.assetId) == update.translation
+                if (!validPlan) {
+                    throw ModelRepositoryException.CorruptAsset(update.assetId, "stale update plan; check for updates again")
+                }
+                val receipt = store.installedReceipt(update.assetId)
+                    ?: throw ModelRepositoryException.CorruptAsset(update.assetId, "asset is no longer installed")
+                if (!receipt.meta.sha256Raw.equals(update.oldSha256, ignoreCase = true) ||
+                    !receipt.meta.sha256Gz.equals(update.oldSha256Gz, ignoreCase = true)) {
+                    throw ModelRepositoryException.CorruptAsset(update.assetId, "stale update plan; check for updates again")
+                }
+                val offset = bytesBefore
+                ensureAsset(update.assetId, onProgress = { p ->
+                    val frac = p.fraction.coerceIn(0f, 1f)
+                    val overallBytes = offset + (frac * update.gzipBytes).toLong()
+                    onProgress(ModelUpdateProgress(
+                        assetId = p.assetId, assetIndex = index, totalAssets = totalAssets,
+                        assetFraction = frac, overallFraction = (overallBytes.toFloat() / totalBytes).coerceIn(0f, 1f),
+                        bytesDownloaded = overallBytes, totalBytes = totalBytes, phase = p.phase,
+                    ))
+                }, forceTarget = true, keepBackup = true)
+                val installed = store.installed(asset)
+                    ?: throw ModelRepositoryException.CorruptAsset(update.assetId, "updated asset missing after install")
+                if (!installed.sha256.equals(update.newSha256, ignoreCase = true)) {
+                    throw ModelRepositoryException.CorruptAsset(update.assetId, "updated asset hash mismatch")
+                }
+                updated++
+                bytesBefore += update.gzipBytes
+                onProgress(ModelUpdateProgress(
+                    assetId = update.assetId, assetIndex = index, totalAssets = totalAssets,
+                    assetFraction = 1f, overallFraction = (bytesBefore.toFloat() / totalBytes).coerceIn(0f, 1f),
+                    bytesDownloaded = bytesBefore, totalBytes = totalBytes, phase = DownloadPhase.DONE,
+                ))
+            }
+            // Batch commit: only now drop the old raw/meta backups for every updated asset.
+            store.withDirectoryLock { assets.values.forEach { store.commitBackup(it) } }
+            if (updated > 0) store.bumpGeneration()
+            return updated
+        } catch (e: Throwable) {
+            // All-or-nothing: restore every updated asset's previous raw+meta pair so a partially
+            // updated pack set (especially translation core/encoder/decoder) is never exposed.
+            withContext(kotlinx.coroutines.NonCancellable) {
+                store.withDirectoryLock { assets.values.forEach { store.restoreBackup(it) } }
+            }
+            if (updated > 0) runCatching { store.bumpGeneration() }
+            throw e
+        }
+    }
+
+    private fun saveManifest(text: String) {
+        try {
+            modelDirectory.mkdirs()
+            val tmp = File.createTempFile("$MANIFEST_FILE.", ".tmp", modelDirectory)
+            try {
+                tmp.writeText(text, Charsets.UTF_8)
+                atomicMove(tmp, File(modelDirectory, MANIFEST_FILE))
+            } finally {
+                if (tmp.exists()) tmp.delete()
+            }
+        } catch (e: IOException) {
+            throw ModelRepositoryException.UpdateManifest("cannot save update manifest: ${e.message}")
+        }
+    }
+
+    private fun loadSavedManifest() = store.withDirectoryLock {
+        val f = File(modelDirectory, MANIFEST_FILE)
+        if (!f.isFile || f.length() <= 0L || f.length() > UPDATE_MANIFEST_MAX_BYTES) return@withDirectoryLock
+        try {
+            val text = f.readText(Charsets.UTF_8)
+            val manifest = ModelUpdateManifestParser.parse(text)
+            val (speech, trans) = validateManifestOverrides(manifest)
+            val speechRevision = manifest.speech.modelRevision ?: return@withDirectoryLock
+            store.applyManifestOverrides(speech, speechRevision, trans, manifest.translation.revision)
+            acceptedManifestVersion = manifest.manifestVersion
+            acceptedManifestSha256 = sha256Text(text)
+            // Heal receipts whose content already matches the saved manifest (e.g. crash between save and rewrite).
+            for (id in store.allAssetIds()) {
+                val target = store.asset(id) ?: continue
+                val receipt = store.installedReceipt(id) ?: continue
+                if (receipt.meta.sha256Raw.equals(target.sha256Raw, true) && receipt.file.length() == target.rawBytes) {
+                    try { store.writeMeta(target) } catch (_: IOException) { }
+                }
+            }
+        } catch (_: Throwable) {
+            // Corrupt/incompatible saved manifest: fall back to embedded catalog descriptors/receipts.
+            acceptedManifestVersion = null
+            acceptedManifestSha256 = null
+        }
     }
 
     /** Resolves/downloads/bundled-installs local files for the library [ModelSource] contract. */
@@ -467,6 +803,10 @@ class DefaultModelRepository(
         val vad = ensureComponent("vad")
         val para = ensureComponent("tinypar")
         return ModelFiles(packId = packId, asr = File(asr.path), vad = File(vad.path), paragraph = File(para.path))
+    }
+    companion object {
+        private const val MANIFEST_FILE = "model-update-manifest.json"
+        private const val MANIFEST_ID = "update-manifest"
     }
 }
 

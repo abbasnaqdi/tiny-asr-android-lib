@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -26,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,7 +59,8 @@ internal fun FastSheet(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.42f * progress))
-                .clickable(role = null, onClick = onDismiss),
+                .clickable(role = null, onClick = onDismiss)
+                .testTag("fast_sheet_scrim"),
         )
         Box(
             Modifier
@@ -67,7 +70,15 @@ internal fun FastSheet(
                 .graphicsLayer { translationY = (1f - progress) * 260f }
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                 .background(cs.surface)
-                .windowInsetsPadding(WindowInsets.navigationBars),
+                // Consume pointer events on the sheet surface without adding clickable semantics
+                // (which would merge descendants and hide sheet content from accessibility/tests).
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) { awaitPointerEvent() }
+                    }
+                }
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .testTag("fast_sheet_surface"),
         ) {
             Column(Modifier.fillMaxSize()) {
                 Box(

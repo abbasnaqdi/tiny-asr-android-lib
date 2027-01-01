@@ -7,11 +7,13 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -118,8 +120,8 @@ fun VoiceImePanel(
         }
         shiftMode = ShiftState.Off
     }
-    LaunchedEffect(state.listening, state.translating) {
-        if (state.listening || state.translating) overlay = ImeOverlay.None
+    LaunchedEffect(state.listening, state.preparing, state.translating) {
+        if (state.listening || state.preparing || state.translating) overlay = ImeOverlay.None
     }
 
     Column(
@@ -143,6 +145,7 @@ fun VoiceImePanel(
             kb = kb,
             errorColor = cs.error,
             voiceLanguageLabel = voiceLanguageLabel,
+            voiceLanguageShortLabel = if (state.language == Language.AUTO) strings.languageLabel(Language.AUTO) else voiceLanguageLabel,
             onOverlay = { next ->
                 overlay = if (overlay == next) ImeOverlay.None else next
                 query = ""
@@ -182,7 +185,7 @@ fun VoiceImePanel(
                 when (page) {
                     ImePage.Letters -> {
                         if (state.numberRow) {
-                            NumberRow(kb = kb, actions = actions)
+                            NumberRow(kb = kb, actions = actions, persian = layout == TypingLayout.Persian)
                             Spacer(Modifier.height(6.dp))
                         }
                         if (layout == TypingLayout.English) {
@@ -264,6 +267,7 @@ private fun KeyboardToolbar(
     kb: GboardKeyboardPalette,
     errorColor: Color,
     voiceLanguageLabel: String,
+    voiceLanguageShortLabel: String,
     onOverlay: (ImeOverlay) -> Unit,
 ) {
     val statusColor = when {
@@ -271,123 +275,131 @@ private fun KeyboardToolbar(
         state.translating || state.listening -> kb.accent
         else -> kb.subtleText
     }
-    Row(
-        Modifier.fillMaxWidth().height(48.dp).background(kb.toolbar).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (state.status.isNotEmpty() && (state.status != strings.statusIdle() || state.statusIsError || state.permissionNeeded)) {
-            Text(
-                state.status,
-                style = MaterialTheme.typography.labelMedium,
-                color = statusColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(start = 6.dp).testTag("ime_status"),
-            )
-        } else {
-            Spacer(Modifier.weight(1f))
-        }
-        if (state.permissionNeeded) {
-            ImeTextAction(
-                text = strings.openApp(),
-                onClick = actions.onOpenApp,
-                color = kb.accent,
-                tag = "ime_open_app_button",
-            )
-        }
-        if (state.transcript.isNotBlank()) {
-            ToolbarIconButton(
-                icon = if (state.copied) AppIcons.check(kb.accent) else AppIcons.copy(if (state.copied) kb.accent else kb.keyText),
-                contentDescription = if (state.copied) strings.copied() else strings.copy(),
-                tag = "ime_copy_button",
-                onClick = actions.onCopy,
-                tint = if (state.copied) kb.accent else kb.keyText,
-            )
-            ToolbarIconButton(
-                icon = AppIcons.close(kb.keyText),
-                contentDescription = strings.clear(),
-                tag = "ime_clear_button",
-                onClick = actions.onClear,
-                tint = kb.keyText,
-            )
-        }
-        // Voice recognition language button (all 94 catalog languages + Auto)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(48.dp).background(kb.toolbar)) {
+        val compact = maxWidth < 460.dp
         Row(
-            Modifier
-                .clip(RoundedCornerShape(20.dp))
-                .clickable(role = Role.Button) { onOverlay(ImeOverlay.VoiceLanguages) }
-                .testTag("ime_language_button")
-                .semantics {
-                    contentDescription = strings.languageButtonLabel()
-                    role = Role.Button
-                    stateDescription = strings.languageLabel(state.language)
-                }
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+            Modifier.fillMaxSize().padding(horizontal = if (compact) 2.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AppIcon(AppIcons.globe(kb.keyText), kb.keyText, Modifier.size(20.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(
-                voiceLanguageLabel,
-                style = MaterialTheme.typography.labelMedium,
-                color = kb.keyText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 108.dp),
-            )
-        }
-        if (state.translationAvailable) {
-            ToolbarIconButton(
-                icon = AppIcons.translate(if (state.translateEnabled) kb.accent else kb.keyText),
-                contentDescription = if (state.translateEnabled) strings.translateOnDesc() else strings.translateOffDesc(),
-                tag = "ime_translate_toggle",
-                onClick = actions.onTranslateToggle,
-                tint = if (state.translateEnabled) kb.accent else kb.keyText,
-                highlighted = state.translateEnabled,
-                highlightColor = kb.accent.copy(alpha = 0.14f),
-            )
-            if (state.translateEnabled) {
-                val targetCode = state.resolvedTarget?.code
-                val targetInfo = translateLanguages.firstOrNull { it.code == targetCode }
-                val label = targetInfo?.nativeName ?: targetCode?.uppercase() ?: strings.languageLabel(Language.AUTO)
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(kb.accent.copy(alpha = 0.14f))
-                        .clickable(role = Role.Button) { onOverlay(ImeOverlay.TranslateTargets) }
-                        .testTag("ime_translate_target_button")
-                        .semantics {
-                            contentDescription = strings.translateTargetButtonLabel()
-                            role = Role.Button
-                        }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = kb.accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 58.dp),
-                    )
+            if (state.status.isNotEmpty() && (state.status != strings.statusIdle() || state.statusIsError || state.permissionNeeded)) {
+                Text(
+                    state.status,
+                    style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                    color = statusColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = if (compact) 3.dp else 6.dp).testTag("ime_status"),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            if (state.permissionNeeded) {
+                ImeTextAction(
+                    text = strings.openApp(),
+                    onClick = actions.onOpenApp,
+                    color = kb.accent,
+                    tag = "ime_open_app_button",
+                )
+            }
+            if (state.transcript.isNotBlank()) {
+                ToolbarIconButton(
+                    icon = if (state.copied) AppIcons.check(kb.accent) else AppIcons.copy(if (state.copied) kb.accent else kb.keyText),
+                    contentDescription = if (state.copied) strings.copied() else strings.copy(),
+                    tag = "ime_copy_button",
+                    onClick = actions.onCopy,
+                    tint = if (state.copied) kb.accent else kb.keyText,
+                    compact = compact,
+                )
+                ToolbarIconButton(
+                    icon = AppIcons.close(kb.keyText),
+                    contentDescription = strings.clear(),
+                    tag = "ime_clear_button",
+                    onClick = actions.onClear,
+                    tint = kb.keyText,
+                    compact = compact,
+                )
+            }
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable(role = Role.Button) { onOverlay(ImeOverlay.VoiceLanguages) }
+                    .testTag("ime_language_button")
+                    .semantics {
+                        contentDescription = strings.languageButtonLabel()
+                        role = Role.Button
+                        stateDescription = strings.languageLabel(state.language)
+                    }
+                    .padding(horizontal = if (compact) 5.dp else 8.dp, vertical = if (compact) 7.dp else 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AppIcon(AppIcons.globe(kb.keyText), kb.keyText, Modifier.size(if (compact) 18.dp else 20.dp))
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    if (compact) voiceLanguageShortLabel else voiceLanguageLabel,
+                    style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                    color = kb.keyText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = if (compact) 46.dp else 108.dp),
+                )
+            }
+            if (state.translationAvailable) {
+                ToolbarIconButton(
+                    icon = AppIcons.translate(if (state.translateEnabled) kb.accent else kb.keyText),
+                    contentDescription = if (state.translateEnabled) strings.translateOnDesc() else strings.translateOffDesc(),
+                    tag = "ime_translate_toggle",
+                    onClick = actions.onTranslateToggle,
+                    tint = if (state.translateEnabled) kb.accent else kb.keyText,
+                    highlighted = state.translateEnabled,
+                    highlightColor = kb.accent.copy(alpha = 0.14f),
+                    compact = compact,
+                )
+                if (state.translateEnabled) {
+                    val targetCode = state.resolvedTarget?.code
+                    val targetInfo = translateLanguages.firstOrNull { it.code == targetCode }
+                    val label = if (compact) (targetCode?.uppercase() ?: strings.languageLabel(Language.AUTO))
+                        else targetInfo?.nativeName ?: targetCode?.uppercase() ?: strings.languageLabel(Language.AUTO)
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(kb.accent.copy(alpha = 0.14f))
+                            .clickable(role = Role.Button) { onOverlay(ImeOverlay.TranslateTargets) }
+                            .testTag("ime_translate_target_button")
+                            .semantics {
+                                contentDescription = strings.translateTargetButtonLabel()
+                                role = Role.Button
+                            }
+                            .padding(horizontal = if (compact) 5.dp else 8.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            label,
+                            style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                            color = kb.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = if (compact) 36.dp else 58.dp),
+                        )
+                    }
                 }
             }
+            ToolbarIconButton(
+                icon = AppIcons.sliders(kb.keyText),
+                contentDescription = strings.options(),
+                tag = "ime_options_button",
+                onClick = { onOverlay(ImeOverlay.Options) },
+                tint = kb.keyText,
+                compact = compact,
+            )
+            ToolbarIconButton(
+                icon = AppIcons.chevronDown(kb.keyText),
+                contentDescription = strings.hide(),
+                tag = "ime_hide_button",
+                onClick = actions.onHide,
+                tint = kb.keyText,
+                compact = compact,
+            )
         }
-        ToolbarIconButton(
-            icon = AppIcons.sliders(kb.keyText),
-            contentDescription = strings.options(),
-            tag = "ime_options_button",
-            onClick = { onOverlay(ImeOverlay.Options) },
-            tint = kb.keyText,
-        )
-        ToolbarIconButton(
-            icon = AppIcons.chevronDown(kb.keyText),
-            contentDescription = strings.hide(),
-            tag = "ime_hide_button",
-            onClick = actions.onHide,
-            tint = kb.keyText,
-        )
     }
 }
 
@@ -400,10 +412,11 @@ private fun ToolbarIconButton(
     tint: Color,
     highlighted: Boolean = false,
     highlightColor: Color = Color.Transparent,
+    compact: Boolean = false,
 ) {
     Box(
         Modifier
-            .size(40.dp)
+            .size(if (compact) 34.dp else 40.dp)
             .clip(CircleShape)
             .background(if (highlighted) highlightColor else Color.Transparent)
             .clickable(role = Role.Button, onClick = onClick)
@@ -414,7 +427,7 @@ private fun ToolbarIconButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        AppIcon(icon, tint, Modifier.size(22.dp))
+        AppIcon(icon, tint, Modifier.size(if (compact) 20.dp else 22.dp))
     }
 }
 
@@ -439,26 +452,29 @@ private fun ImeTextAction(
 }
 
 @Composable
-private fun NumberRow(kb: GboardKeyboardPalette, actions: ImePanelActions) {
+private fun NumberRow(kb: GboardKeyboardPalette, actions: ImePanelActions, persian: Boolean = false) {
+    val latin = "1234567890"
+    val persianDigits = "۱۲۳۴۵۶۷۸۹۰"
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        for (digit in "1234567890") {
+        for ((i, digit) in latin.withIndex()) {
+            val shown = if (persian) persianDigits[i].toString() else digit.toString()
             Box(
                 Modifier
                     .weight(1f)
                     .height(40.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(kb.key)
-                    .clickable(role = Role.Button) { actions.onKey(digit.toString()) }
+                    .clickable(role = Role.Button) { actions.onKey(shown) }
                     .testTag("ime_number_$digit")
-                    .semantics { contentDescription = digit.toString(); role = Role.Button },
+                    .semantics { contentDescription = shown; role = Role.Button },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    digit.toString(),
+                    shown,
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, fontSize = 19.sp),
                     color = kb.keyText,
                     maxLines = 1,
@@ -892,7 +908,7 @@ private fun PersianLayout(
             }
         }
         KeyRow {
-            for (ch in "ظطزرذدپو") {
+            for (ch in "ظطزرذدپوژ") {
                 ImeKey(label = ch.toString(), modifier = Modifier.weight(1f), kb = kb, onClick = { actions.onKey(ch.toString()) })
             }
             ImeRepeatIconKey(

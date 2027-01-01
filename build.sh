@@ -30,6 +30,7 @@ if [ -d "${TINYASR_UPSTREAM:-$HOME/Sandbox/tinyasr}" ] && command -v python3 >/d
   python3 tools/build_catalog.py --check-upstream catalog/tinyasr-catalog.json || echo "note: HF upstream check skipped/failed (network?)"
 fi
 python3 tools/build_translate_catalog.py --verify
+python3 tools/build_update_manifest.py --check
 if [ "$SKIP_NATIVE" -eq 0 ]; then
   echo "==> Building host + Android native libraries"
   tools/build-host-native.sh

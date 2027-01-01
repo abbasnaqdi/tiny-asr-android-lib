@@ -9,6 +9,7 @@ import android.os.Build
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import android.inputmethodservice.InputMethodService
 import androidx.compose.runtime.collectAsState
@@ -88,6 +89,7 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        strings.refresh()
         controller.refreshPreferences()
         if (lifecycleRegistry.currentState != Lifecycle.State.RESUMED) lifecycleRegistry.currentState = Lifecycle.State.RESUMED
     }
@@ -120,7 +122,20 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
 
     override fun deleteBackward() {
         val ic: InputConnection = currentInputConnection ?: return
-        if (!ic.deleteSurroundingText(1, 0)) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+        if (!ic.deleteSurroundingTextInCodePoints(1, 0)) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+    }
+
+    override fun deleteInsertedText(expected: String): Boolean {
+        if (expected.isEmpty()) return false
+        val ic = currentInputConnection ?: return false
+        return try {
+            val extracted = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return false
+            val text = extracted.text ?: return false
+            val end = extracted.selectionEnd
+            val start = end - expected.length
+            if (start < 0 || end > text.length || text.subSequence(start, end).toString() != expected) return false
+            ic.deleteSurroundingTextInCodePoints(expected.codePointCount(0, expected.length), 0)
+        } catch (_: Throwable) { false }
     }
 
     override fun sendSpace() {

@@ -8,6 +8,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tinyasr.android.Language
 import com.tinyasr.android.RecognitionMode
+import com.tinyasr.android.loadTinyAsrCatalog
+import com.tinyasr.android.loadTinyTranslateCatalog
+import com.tinyasr.sample.data.model.ManifestFetcher
+import com.tinyasr.sample.presentation.ModelUpdateUi
+import java.util.concurrent.atomic.AtomicInteger
 import com.tinyasr.sample.data.prefs.AppPrefs
 import com.tinyasr.sample.domain.AppLanguage
 import com.tinyasr.sample.domain.ThemeMode
@@ -36,7 +41,7 @@ class MainViewModelInstrumentedTest {
 
     private fun newVm(modelDir: File = models): Pair<ViewModelStore, MainViewModel> {
         val store = ViewModelStore()
-        val vm = ViewModelProvider(store, MainViewModelFactory(app, modelDir))[MainViewModel::class.java]
+        val vm = ViewModelProvider(store, MainViewModelFactory(app, modelDir, updateManifestUrl = null))[MainViewModel::class.java]
         return store to vm
     }
 
@@ -124,13 +129,14 @@ class MainViewModelInstrumentedTest {
         srcModels.listFiles()?.forEach { f -> f.copyTo(File(dir, f.name), overwrite = true) }
         AppPrefs.clear(app)
         val store1 = ViewModelStore()
-        val vm1 = ViewModelProvider(store1, MainViewModelFactory(app, dir))[MainViewModel::class.java]
+        val vm1 = ViewModelProvider(store1, MainViewModelFactory(app, dir, updateManifestUrl = null))[MainViewModel::class.java]
         try {
             vm1.selectLanguage(Language.PERSIAN)
             vm1.awaitState { it.preparation == PreparationUi.Ready }
             vm1.setLowCpu(true)
             vm1.setParagraphing(false)
             vm1.setKeyboardNumberRow(false)
+            assertEquals(Language.AUTO, vm1.state.value.translationTarget)
             vm1.selectTranslationTarget(Language.ENGLISH)
             vm1.setTranslationEnabled(true)
             assertTrue(vm1.state.value.translationEnabled)
@@ -155,7 +161,7 @@ class MainViewModelInstrumentedTest {
         }
         // recreated ViewModel restores persisted recognition/translation/keyboard preferences
         val store2 = ViewModelStore()
-        val vm2 = ViewModelProvider(store2, MainViewModelFactory(app, dir))[MainViewModel::class.java]
+        val vm2 = ViewModelProvider(store2, MainViewModelFactory(app, dir, updateManifestUrl = null))[MainViewModel::class.java]
         try {
             val s = vm2.state.value
             assertTrue(s.settings.lowCpu)
@@ -174,4 +180,75 @@ class MainViewModelInstrumentedTest {
             dir.deleteRecursively()
         }
     }
+    private fun manifestJsonFromCatalogs(version: Int = 7): String {
+        val asr = loadTinyAsrCatalog()
+        val tr = loadTinyTranslateCatalog()
+        fun q(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        fun asset(id2: String, file: String, dl: String, kind: String, gz: Long, raw: Long, sg: String, sr: String) =
+            "{\"id\":${q(id2)},\"file\":${q(file)},\"downloadFile\":${q(dl)},\"kind\":${q(kind)},\"gzSize\":$gz,\"rawSize\":$raw,\"sha256Gz\":${q(sg)},\"sha256Raw\":${q(sr)}}"
+        val speech = buildList {
+            listOf(asr.components.vad, asr.components.tinylid, asr.components.tinypar).forEach { c ->
+                add(asset(c.id, c.file, c.downloadFile, c.kind, c.gzipBytes, c.rawBytes, c.sha256Gz, c.sha256Raw))
+            }
+            asr.packs.forEach { p ->
+                add(asset(p.id, p.file, p.downloadFile, "pack", p.gzipBytes, p.rawBytes, p.sha256Gz, p.sha256Raw))
+            }
+        }
+        val translation = tr.assets.values.map { a ->
+            asset(a.id, a.file, a.downloadFile, "asset", a.gzipBytes, a.rawBytes, a.sha256Gz, a.sha256Raw)
+        }
+        return "{\"schema\":1,\"manifestVersion\":$version,\"catalogEpoch\":1," +
+            "\"speech\":{\"repository\":${q(asr.upstream.repository)},\"revision\":${q(asr.upstream.revision)},\"modelRevision\":${q(asr.upstream.modelRevision)},\"downloadBase\":${q(asr.upstream.downloadBase)},\"assets\":[${speech.joinToString(",")}]}," +
+            "\"translation\":{\"repository\":${q(tr.upstream.repository)},\"revision\":${q(tr.upstream.revision)},\"downloadBase\":${q(tr.upstream.downloadBase)},\"assets\":[${translation.joinToString(",")}]}}"
+    }
+
+    @Test fun modelUpdatesCheckAutoToggleSavedManifestAndPersistence() {
+        val dir = File(app.cacheDir, "vm-updates-${System.nanoTime()}").apply { mkdirs() }
+        val srcModels = File(assetsRoot, "models")
+        srcModels.listFiles()?.forEach { f -> f.copyTo(File(dir, f.name), overwrite = true) }
+        AppPrefs.clear(app)
+        val prefs = AppPrefs(app)
+        prefs.setAutoModelUpdates(false)
+        val manifestJson = manifestJsonFromCatalogs()
+        val fetches = AtomicInteger()
+        val fetcher = ManifestFetcher { fetches.incrementAndGet(); manifestJson }
+        val store1 = ViewModelStore()
+        val vm1 = ViewModelProvider(store1, MainViewModelFactory(app, dir, "https://updates.example/manifest.json", fetcher))[MainViewModel::class.java]
+        try {
+            assertEquals(ModelUpdateUi.Idle, vm1.state.value.modelUpdate)
+            assertEquals(0, fetches.get()) // auto off: no launch fetch
+            vm1.checkForModelUpdates()
+            val upToDate = vm1.awaitState { it.modelUpdate == ModelUpdateUi.UpToDate }
+            assertEquals(1, fetches.get())
+            assertTrue(File(dir, "model-update-manifest.json").isFile)
+            assertTrue(upToDate.modelUpdate == ModelUpdateUi.UpToDate)
+            // enabling auto-check persists and triggers an immediate check
+            vm1.setAutoModelUpdates(true)
+            vm1.awaitState { prefs.autoModelUpdates() && it.modelUpdate == ModelUpdateUi.UpToDate && fetches.get() >= 2 }
+            assertEquals(2, fetches.get())
+            // no duplicate check while already on
+            vm1.setAutoModelUpdates(true)
+            Thread.sleep(150)
+            assertEquals(2, fetches.get())
+        } finally {
+            AppPrefs.clear(app)
+            store1.clear()
+        }
+        // fresh ViewModel with persisted autoModelUpdates=true checks automatically on launch (no manual call)
+        val prefs2 = AppPrefs(app)
+        prefs2.setAutoModelUpdates(true)
+        val fetches2 = AtomicInteger()
+        val fetcher2 = ManifestFetcher { fetches2.incrementAndGet(); manifestJson }
+        val store2 = ViewModelStore()
+        val vm2 = ViewModelProvider(store2, MainViewModelFactory(app, dir, "https://updates.example/manifest.json", fetcher2))[MainViewModel::class.java]
+        try {
+            vm2.awaitState { it.modelUpdate == ModelUpdateUi.UpToDate }
+            assertEquals(1, fetches2.get())
+        } finally {
+            store2.clear()
+            AppPrefs.clear(app)
+            dir.deleteRecursively()
+        }
+    }
+
 }

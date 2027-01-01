@@ -36,6 +36,7 @@ internal fun JsonObject.obj(key: String): JsonObject = this[key].asObject()
 internal fun JsonObject.array(key: String): JsonArray = this[key].asArray()
 internal fun JsonObject.optString(key: String): String? = opt(key)?.let { if (it is JsonNull) null else it.asString() }
 internal fun JsonObject.optBool(key: String): Boolean? = opt(key)?.let { if (it is JsonNull) null else it.asBool() }
+internal fun JsonObject.optLong(key: String): Long? = opt(key)?.let { if (it is JsonNull) null else it.asLong() }
 internal fun JsonObject.stringList(key: String): List<String> = array(key).items.map { it.asString() }
 
 internal object Json {
@@ -144,6 +145,7 @@ internal object Json {
                 skipWs()
                 if (pos >= s.length || s[pos] != '"') throw JsonParseException("expected key at $pos")
                 val k = str()
+                if (m.containsKey(k)) throw JsonParseException("duplicate object key: $k")
                 skipWs()
                 if (pos >= s.length || s[pos] != ':') throw JsonParseException("expected ':' at $pos")
                 pos++

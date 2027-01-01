@@ -112,6 +112,7 @@ internal fun AccentButton(
             .clip(RoundedCornerShape(26.dp))
             .background(bg)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .semantics {
                 if (contentDescription != null) this.contentDescription = contentDescription
                 role = Role.Button
@@ -146,6 +147,7 @@ internal fun OutlineButton(
             .clip(RoundedCornerShape(24.dp))
             .border(BorderStroke(1.dp, if (enabled) cs.outline else cs.outlineVariant), RoundedCornerShape(24.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .semantics {
                 if (contentDescription != null) this.contentDescription = contentDescription
                 role = Role.Button

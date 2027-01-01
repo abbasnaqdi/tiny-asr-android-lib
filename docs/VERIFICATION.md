@@ -1,4 +1,4 @@
-# Verification Record (v1.4.0, 2026-12-31)
+# Verification Record (v1.5.0, 2026-12-31)
 
 Environment: Linux x86_64, JDK 21.0.13.1, Android SDK 37.1 / build-tools 37.0.0, NDK 28.2.13676358 (r28c),
 rustup 1.101.0, Gradle 9.9.4, AGP 9.5.3, Kotlin 2.5.0, Compose BOM 2026.12.00, JaCoCo 0.8.16, Kover 0.9.11,
@@ -164,3 +164,76 @@ jni 0.22.5, API 34 x86_64 emulator (`sdk_gphone64_x86_64`, Android 14).
   (`versionCode=5`, `versionName=1.4.0`, `ime list -a -s` shows VoiceImeService), models + translator packs
   were installed, and an end-to-end file transcription confirmed Auto → `Detected · فارسی` → translated English
   card with zero FATAL EXCEPTION log entries.
+
+
+## v1.5.0 — model updates (auto/manual) + critical review council fixes (2026-12-31)
+
+### Feature: automatic & manual model updates
+- Added committed HTTPS update manifest `catalog/model-update-manifest.json` (schema 1, catalogEpoch 1, manifestVersion 1):
+  41 speech assets (VAD/TinyLID/tinypar + 38 packs) + 247 TinyTranslate assets, generated/verified by
+  `tools/build_update_manifest.py` (`--check` wired into `build.sh`; version must increase on regeneration).
+- Sample repository: `HttpManifestFetcher` (HTTPS/localhost, redirect re-validation, 2 MB cap, connect/read/total
+  timeouts, cancellation), strict `ModelUpdateManifestParser` (duplicate JSON keys rejected, safe tokens, unique
+  ids *and* file/download names, namespace/epoch/completeness/anti-rollback/same-version hash checks),
+  `checkModelUpdates()` (updates only installed assets, persists accepted manifest + `rawSize` receipts, refreshes
+  unchanged receipts), `applyModelUpdates()` (stale/deleted/duplicate plan rejection, target-hash part stamps,
+  double SHA-256 verification, per-asset raw+meta backups, **all-or-nothing batch commit/rollback** on failure or
+  cancellation, crash recovery with `recoverBackups()` at startup, read-back metadata verification, storage epoch
+  checks preventing resurrection after clear/delete, shared per-directory/asset locks + atomic `StoreState`).
+  Legacy receipts without `rawSize` are SHA-verified before fallback; old models stay resolvable/usable offline
+  while an update is pending/failed. Saved manifest persists overrides for future uninstalled downloads;
+  `refreshModelMetadata()` reloads it for long-lived keyboard repositories.
+- UI/controller: Settings → Model updates with persisted **Automatic model updates** toggle (default on) and
+  **Check & update models** button + progress/status (localized errors/plurals/live region), plus main-screen
+  update banner. Auto-check runs on launch when models exist, defers while recording/transcribing/preparing,
+  manual check reports localized busy state instead of cancelling work; during Updating Record/Open-file/language/
+  translation controls are disabled/guarded; Clear cancels in-flight apply without recreating/preparing; updates
+  recreate engine, re-prepare when needed, retranslate existing results; keyboard invalidates translator without
+  closing an active ASR session and closes ASR at next session boundary. Cache count now counts all installed
+  model files (speech+translation) and Clear enables accordingly.
+
+### Critical review council (3 specialist subagents) — findings fixed
+- **Security/correctness reviewer:** identified manifest-before-apply making old models unusable on failure
+  (fixed with usable fallback + rawSize/legacy hash verification + batch rollback/backups/crash recovery);
+  stale second repository downgrade risk (fixed with `refreshModelMetadata` + generation split + shared
+  directory/asset locks + atomic store state); check/clear/install cancellation races (added cancellation checks
+  through fetch/hash/decompress/final commit, storage epoch, NonCancellable rollback, controller cancelled-finally
+  guard); post-move meta failure losing old model (raw+meta backups + read-back verification); unescaped
+  revisions/duplicate JSON keys (token regex + strict JSON parser + read-back); weak stale-plan validation
+  (manifest version/old+new raw/gz hashes/sizes/translation flag/receipt match/not-deleted); manifest rollback and
+  same-version mutation (accepted version+hash enforcement + generator version bump rule); duplicate file/download
+  names and stale `.part` reuse (unique names + target-hash sidecar stamp); unbounded total fetch deadline (total
+  timeout + cancellation checks).
+- **Flow/UI/testing reviewer:** fixed update during `Preparing` leaving stuck state (pre-checks defer updates while
+  busy; preparation always reset before recreate/re-prepare); disabled actions/guarded controller during Updating;
+  main-screen update indicator; clear-during-apply cleanup; external generation invalidation in MainController;
+  retranslation after update; localized update errors/plurals/InvalidInput no raw English; cache/clear counting for
+  translation-only installs; auto-off cancels in-flight check; progress includes byte counts; main-screen banner
+  and busy disables; added tests for all above.
+- **Product/architecture reviewer:** fixed corrupted/legacy receipt acceptance (rawSize + hash verification); fixed
+  keyboard hide-during-prepare starting mic in background; fixed keyboard Clear leaving committed field text
+  (tracked inserted span + cursor-adjacent suffix check + `deleteSurroundingTextInCodePoints`, surrogate-safe
+  backspace); applied paragraphing to live dictation via `ListeningOptions.paragraphing` (file already used
+  `TranscribeOptions`) and corrected tinypar download wording; hardened auto-LID against leading silence
+  (per-second retries, silent pre-roll trim, overflow sliding window with confidence floor) + test; main-app
+  translation target defaults to Automatic/opposite (fa↔en) with localized same-language error and target picker
+  auto row; keyboard repository metadata refresh; locale/theme refresh on keyboard show; added missing Persian
+  letter «ژ» and Persian number-row digits (all 32 letters tested); FastSheet consumes surface taps without hiding
+  semantics + tests; responsive compact keyboard toolbar; stale translation cancellation on record/file; atomic
+  batch update rollback; minor localization/RTL/no-results/copy fixes.
+
+### Tests, coverage, verification (all green)
+- Tests: library JVM **61**, library instrumented **11**, sample JVM **83**, sample instrumented **51**, Rust
+  wrapper **21** unit. New suites cover manifest/parser/fetcher safety, HTTP update/rollback/cancellation/clear
+  races/recovery/stale-repo, controller auto/manual/busy/deferral/generation flows, keyboard hide-clear-refresh
+  flows, panel Persian letters/digits/compact toolbar, FastSheet surface/scrim, settings/banner, real ViewModel
+  manifest auto/manual persistence on Android.
+- Coverage (merged JaCoCo 0.8.16): library **89.90% line / 70.15% branch / 87.76% method / 82.60% instruction**;
+  sample **93.15% line / 71.41% branch / 85.17% method / 90.45% instruction**; Rust wrapper **90.88% line /
+  90.16% function / 86.03% region**. Regression gate OK with updated floors; **100% target still not met** (gaps
+  documented in `docs/TESTING.md`).
+- Emulator (API 34 x86_64): debug keyboard screenshots regenerated (clean compact toolbar, translate target
+  chip, options panel, complete Persian layout with ژ and Persian digits); new screenshot 18 shows Settings →
+  Model updates + file-based model storage count. Release 1.5.0 built, staged and verified (AAR/JAR/APK checksums,
+  AAR verification, 35 JNI exports); release APK installed/launched on emulator with live HTTPS manifest check
+  verified against raw GitHub main.

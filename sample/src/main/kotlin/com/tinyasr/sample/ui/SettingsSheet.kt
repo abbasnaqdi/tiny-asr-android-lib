@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,12 +30,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.tinyasr.android.Language
 import com.tinyasr.android.RecognitionMode
 import com.tinyasr.sample.R
 import com.tinyasr.sample.domain.AppLanguage
@@ -42,6 +46,7 @@ import com.tinyasr.sample.domain.ThemeMode
 import com.tinyasr.sample.domain.Transcript
 import com.tinyasr.sample.presentation.MainActions
 import com.tinyasr.sample.presentation.MainUiState
+import com.tinyasr.sample.presentation.ModelUpdateUi
 
 private data class SettingNote(val titleRes: Int, val bodyRes: Int)
 
@@ -50,8 +55,10 @@ internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
     val cs = MaterialTheme.colorScheme
     var note by remember { mutableStateOf<SettingNote?>(null) }
     val settings = state.settings
+    val updating = state.modelUpdate is ModelUpdateUi.Checking || state.modelUpdate is ModelUpdateUi.Updating
     val targetInfo = state.translationLanguages.firstOrNull { it.code == state.translationTarget.code }
-    val targetLabel = targetInfo?.nativeName ?: state.translationTarget.code.uppercase()
+    val targetLabel = if (state.translationTarget == Language.AUTO) stringResource(R.string.translation_target_auto)
+        else targetInfo?.nativeName ?: state.translationTarget.code.uppercase()
     FastSheet(heightFraction = 0.92f, onDismiss = actions.onDismissSettings) {
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.titleLarge)
@@ -155,6 +162,7 @@ internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
                 switchTag = "switch_translation",
                 infoTag = "info_translation",
                 onInfo = { note = SettingNote(R.string.translation_enable_title, R.string.translation_info) },
+                switchEnabled = !updating,
             )
             Hairline()
             SettingRow(
@@ -169,7 +177,7 @@ internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
                         .height(48.dp)
                         .clip(RoundedCornerShape(24.dp))
                         .background(cs.surfaceVariant)
-                        .clickable(enabled = state.translationLanguages.isNotEmpty(), role = Role.Button, onClick = actions.onTranslationTargetClick)
+                        .clickable(enabled = state.translationLanguages.isNotEmpty() && !updating, role = Role.Button, onClick = actions.onTranslationTargetClick)
                         .testTag("translation_target_row")
                         .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -235,19 +243,46 @@ internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
             }
             Hairline()
 
+            // Model updates
+            SectionHeader(stringResource(R.string.section_model_updates), Modifier.padding(top = 14.dp, bottom = 4.dp))
+            SwitchRow(
+                title = stringResource(R.string.model_updates_auto_title),
+                summary = stringResource(R.string.model_updates_auto_summary),
+                checked = state.autoModelUpdates,
+                onChange = actions.onToggleAutoModelUpdates,
+                switchTag = "switch_auto_model_updates",
+                infoTag = "info_model_updates",
+                onInfo = { note = SettingNote(R.string.model_updates_auto_title, R.string.model_updates_info) },
+            )
+            Hairline()
+            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                val updating = state.modelUpdate is ModelUpdateUi.Checking || state.modelUpdate is ModelUpdateUi.Updating
+                AccentButton(
+                    text = stringResource(R.string.model_updates_check),
+                    icon = null,
+                    onClick = actions.onCheckModelUpdates,
+                    enabled = !updating,
+                    tag = "check_model_updates",
+                )
+                ModelUpdateStatus(state.modelUpdate)
+            }
+            Hairline()
+
             // Model storage
             SectionHeader(stringResource(R.string.section_model_storage), Modifier.padding(top = 14.dp, bottom = 4.dp))
+            val fileCount = if (state.cache.installedAssets > 0) state.cache.installedAssets else state.cache.installedPacks
             Text(
-                pluralStringResource(R.plurals.packs_count, state.cache.installedPacks, state.cache.installedPacks, Transcript.formatBytes(state.cache.bytes)),
+                pluralStringResource(R.plurals.models_installed_count, fileCount, fileCount, Transcript.formatBytes(state.cache.bytes)),
                 style = MaterialTheme.typography.bodyMedium,
                 color = cs.onSurface,
                 modifier = Modifier.testTag("cache_info"),
             )
+            val hasCache = state.cache.bytes > 0L || state.cache.installedAssets > 0 || state.cache.installedPacks > 0
             GhostTextButton(
                 text = stringResource(R.string.clear_models),
                 onClick = actions.onClearModels,
-                enabled = state.cache.installedPacks > 0,
-                color = if (state.cache.installedPacks > 0) cs.error else cs.onSurfaceVariant,
+                enabled = hasCache,
+                color = if (hasCache) cs.error else cs.onSurfaceVariant,
                 modifier = Modifier.testTag("clear_models").padding(top = 2.dp),
             )
             Spacer(Modifier.height(10.dp))
@@ -296,6 +331,39 @@ internal fun SettingsSheet(state: MainUiState, actions: MainActions) {
 }
 
 @Composable
+private fun ModelUpdateStatus(update: ModelUpdateUi) {
+    val cs = MaterialTheme.colorScheme
+    val text: String? = modelUpdateStatusText(update)
+    if (text != null) {
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (update is ModelUpdateUi.Failed) cs.error else cs.onSurfaceVariant,
+            modifier = Modifier.testTag("model_update_status").semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+    if (update is ModelUpdateUi.Updating) {
+        Spacer(Modifier.height(8.dp))
+        val fraction = update.progress?.overallFraction
+        if (fraction != null) {
+            LinearProgressIndicator(
+                progress = { fraction.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).testTag("model_update_progress"),
+                color = cs.primary,
+                trackColor = cs.surfaceVariant,
+            )
+        } else {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).testTag("model_update_progress"),
+                color = cs.primary,
+                trackColor = cs.surfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
 private fun SettingRow(
     title: String,
     summary: String,
@@ -332,6 +400,7 @@ private fun SwitchRow(
     switchTag: String,
     infoTag: String,
     onInfo: () -> Unit,
+    switchEnabled: Boolean = true,
 ) {
     val cs = MaterialTheme.colorScheme
     val infoDesc = stringResource(R.string.setting_info_title)
@@ -346,7 +415,7 @@ private fun SwitchRow(
                 tag = infoTag,
                 modifier = Modifier.size(38.dp),
             )
-            NeoSwitch(checked = checked, onCheckedChange = onChange, modifier = Modifier.testTag(switchTag))
+            NeoSwitch(checked = checked, onCheckedChange = onChange, modifier = Modifier.testTag(switchTag), enabled = switchEnabled)
         }
         Text(summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, end = 8.dp))
     }

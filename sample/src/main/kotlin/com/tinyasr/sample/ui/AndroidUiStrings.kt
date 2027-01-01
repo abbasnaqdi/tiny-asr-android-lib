@@ -58,11 +58,13 @@ class AndroidUiStrings(context: Context, language: AppLanguage) : UiStrings {
     }
 
     private fun repositoryError(e: ModelRepositoryException): String = when (e) {
-        is ModelRepositoryException.InvalidInput -> e.message ?: str(R.string.error_invalid_input_generic)
+        is ModelRepositoryException.InvalidInput -> str(R.string.error_invalid_input_generic)
         is ModelRepositoryException.InsufficientStorage -> str(R.string.error_storage)
         is ModelRepositoryException.ModelMissing -> str(R.string.error_model_missing)
         is ModelRepositoryException.Download -> str(R.string.error_download)
         is ModelRepositoryException.CorruptAsset -> str(R.string.error_corrupt)
+        is ModelRepositoryException.UpdateManifest -> str(R.string.error_update_manifest)
+        is ModelRepositoryException.UpdateRequired -> str(R.string.error_update_required)
     }
 
     override fun permissionDenied(): String = str(R.string.error_permission)
@@ -70,4 +72,7 @@ class AndroidUiStrings(context: Context, language: AppLanguage) : UiStrings {
     override fun liveFailed(): String = str(R.string.live_failed)
     override fun transcriptionFailed(): String = str(R.string.transcription_failed)
     override fun transcriptLabel(): String = str(R.string.transcript_label)
+    override fun modelUpdatesNotConfigured(): String = str(R.string.model_updates_not_configured)
+    override fun modelUpdatesBusy(): String = str(R.string.model_updates_busy)
+    override fun translationSameLanguage(): String = str(R.string.error_translation_same_language)
 }

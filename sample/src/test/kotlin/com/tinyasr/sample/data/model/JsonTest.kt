@@ -40,6 +40,7 @@ class JsonTest {
         bad("{\"a\":[1,]}")
         bad("[1 2]")
         bad("{\"a\":1,}")
+        bad("{\"a\":1,\"a\":2}", "duplicate")
         bad("tru")
         bad("nul")
         bad("fals")

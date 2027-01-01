@@ -65,8 +65,8 @@
 
     <string name="section_recognition">RECOGNITION</string>
     <string name="paragraphing_title">Paragraph formatting</string>
-    <string name="paragraphing_summary">Adds paragraph and line breaks to long transcripts. Recommended: on for long notes; turn off to skip the extra 0.7 MB paragraph model.</string>
-    <string name="paragraphing_info">Uses TinyASR\'s optional paragraph model (tinypar, about 0.7 MB) to insert line and paragraph breaks into long text. What to choose: keep it on for articles, letters and long dictation; turn it off for short commands, fastest startup, or if you want fewer downloads.</string>
+    <string name="paragraphing_summary">Adds paragraph and line breaks to long transcripts (live and file). Recommended on for long notes; when off, paragraphing is skipped (tinypar ships once with the language pack).</string>
+    <string name="paragraphing_info">Uses TinyASR\'s optional paragraph model (tinypar, about 0.7 MB) to insert line and paragraph breaks into long text. Applies per request to both live microphone dictation and file transcription; turning it off skips the paragraph pass (the small tinypar asset is still downloaded alongside a new language pack, but is not loaded when disabled).</string>
     <string name="lowcpu_title">Low CPU mode</string>
     <string name="lowcpu_summary">Lighter live re-decoding for older phones and battery saving. Recommended: off when speed matters; on for long sessions or low battery.</string>
     <string name="lowcpu_info">Turns on the engine\'s low-CPU live mode, reducing how often live streaming is re-decoded. What to choose: leave off on modern phones for the smoothest live text; turn on if your phone gets hot, drops frames, or you want to stretch battery during long sessions.</string>
@@ -185,4 +185,36 @@
     <string name="keyboard_number_row_title">Number row</string>
     <string name="keyboard_number_row_summary">Show a Gboard-style 1–0 row above the keyboard letters.</string>
     <string name="keyboard_number_row_info">Show or hide the number row at the top of the letter keyboard. You can also toggle it from the keyboard options panel.</string>
+    <string name="section_model_updates">MODEL UPDATES</string>
+    <string name="model_updates_auto_title">Automatic model updates</string>
+    <string name="model_updates_auto_summary">Check installed speech and translation models on launch and apply newer versions automatically.</string>
+    <string name="model_updates_info">The app fetches a small update manifest over HTTPS, compares only already-installed speech/translation models, verifies gzip and raw SHA-256, then atomically replaces the old files. Failed or cancelled downloads keep the old model intact. Uninstalled models are downloaded at the latest version when first used. Manual check and update is always available.</string>
+    <string name="model_updates_check">Check &amp; update models</string>
+    <string name="model_updates_checking">Checking for model updates…</string>
+    <plurals name="model_updates_available">
+        <item quantity="one">%1$d update found · %2$s</item>
+        <item quantity="other">%1$d updates found · %2$s</item>
+    </plurals>
+    <string name="model_updates_updating">Updating models… %1$d / %2$d</string>
+    <string name="model_updates_updating_bytes">Updating models… %1$d / %2$d · %3$s / %4$s</string>
+    <string name="model_updates_up_to_date">All installed models are up to date.</string>
+    <plurals name="model_updates_updated">
+        <item quantity="one">%1$d model file updated.</item>
+        <item quantity="other">%1$d model files updated.</item>
+    </plurals>
+    <plurals name="models_installed_count">
+        <item quantity="one">%1$d model file · %2$s</item>
+        <item quantity="other">%1$d model files · %2$s</item>
+    </plurals>
+    <string name="model_updates_failed">Update failed: %1$s</string>
+    <string name="model_updates_not_configured">Model updates are not configured in this build.</string>
+    <string name="model_updates_busy">Stop recording or transcription before checking for model updates.</string>
+    <string name="model_updates_action_update">Update now</string>
+    <string name="model_updates_action_retry">Retry</string>
+    <string name="error_update_manifest">The model update manifest could not be verified. Please try again later.</string>
+    <string name="error_update_required">This model update requires a newer version of the app.</string>
+    <string name="error_translation_same_language">Source and target languages must be different.</string>
+    <string name="translation_auto_label">Automatic</string>
+    <string name="translation_target_auto">Automatic (opposite language)</string>
+    <string name="no_languages_found">No languages found</string>
 </resources>

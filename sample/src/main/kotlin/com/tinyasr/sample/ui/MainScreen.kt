@@ -62,6 +62,7 @@ import com.tinyasr.sample.R
 import com.tinyasr.sample.domain.Transcript
 import com.tinyasr.sample.presentation.MainActions
 import com.tinyasr.sample.presentation.MainUiState
+import com.tinyasr.sample.presentation.ModelUpdateUi
 import com.tinyasr.sample.presentation.PreparationUi
 import com.tinyasr.sample.presentation.TranscriptUi
 import com.tinyasr.sample.presentation.UiError
@@ -92,6 +93,7 @@ fun MainScreen(state: MainUiState, actions: MainActions) {
                 AnimatedVisibility(state.language == Language.AUTO && state.detectedLanguage != null) {
                     state.detectedLanguage?.let { DetectedChip(it) }
                 }
+                ModelUpdateBanner(state, actions)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (state.transcript.isEmpty) {
                         if (state.recording) ListeningState() else EmptyState()
@@ -145,6 +147,7 @@ private fun TopBar(actions: MainActions, darkTheme: Boolean) {
 @Composable
 private fun LanguageRow(actions: MainActions, state: MainUiState) {
     val cs = MaterialTheme.colorScheme
+    val updating = state.modelUpdate is ModelUpdateUi.Updating
     val autoLabel = stringResource(R.string.auto_label)
     val chooseDesc = stringResource(R.string.choose_language_desc)
     val pillLabel = if (state.language == Language.AUTO) autoLabel else (state.languageInfo?.nativeName ?: state.language.code)
@@ -154,7 +157,7 @@ private fun LanguageRow(actions: MainActions, state: MainUiState) {
                 .height(40.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(cs.surfaceVariant)
-                .clickable(role = Role.Button, onClick = actions.onLanguageClick)
+                .clickable(enabled = !updating, role = Role.Button, onClick = actions.onLanguageClick)
                 .testTag("language_pill")
                 .semantics {
                     contentDescription = chooseDesc
@@ -183,6 +186,65 @@ private fun LanguageRow(actions: MainActions, state: MainUiState) {
                 color = cs.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
+        }
+    }
+}
+
+@Composable
+private fun ModelUpdateBanner(state: MainUiState, actions: MainActions) {
+    val cs = MaterialTheme.colorScheme
+    val update = state.modelUpdate
+    if (update is ModelUpdateUi.Idle || update is ModelUpdateUi.UpToDate) return
+    val text = modelUpdateStatusText(update) ?: return
+    val busy = update is ModelUpdateUi.Checking || update is ModelUpdateUi.Updating
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(cs.surfaceVariant)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag("model_update_banner")
+            .semantics(mergeDescendants = true) {},
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (update is ModelUpdateUi.Failed) cs.error else cs.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            val actionLabel = when (update) {
+                is ModelUpdateUi.Failed -> stringResource(R.string.model_updates_action_retry)
+                is ModelUpdateUi.Available -> stringResource(R.string.model_updates_action_update)
+                else -> null
+            }
+            if (!busy && actionLabel != null) {
+                GhostTextButton(
+                    text = actionLabel,
+                    onClick = actions.onCheckModelUpdates,
+                    color = cs.primary,
+                    modifier = Modifier.testTag("model_update_banner_action"),
+                )
+            }
+        }
+        if (update is ModelUpdateUi.Updating) {
+            Spacer(Modifier.height(6.dp))
+            val fraction = update.progress?.overallFraction
+            if (fraction != null) {
+                LinearProgressIndicator(
+                    progress = { fraction.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                    color = cs.primary,
+                    trackColor = cs.surfaceContainerHighest,
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                    color = cs.primary,
+                    trackColor = cs.surfaceContainerHighest,
+                )
+            }
         }
     }
 }
@@ -364,7 +426,8 @@ private fun TranscriptArea(state: MainUiState, actions: MainActions) {
 private fun TranslationCard(state: MainUiState, actions: MainActions) {
     val cs = MaterialTheme.colorScheme
     val targetInfo = state.translationLanguages.firstOrNull { it.code == state.translationTarget.code }
-    val targetLabel = targetInfo?.nativeName ?: state.translationTarget.code.uppercase()
+    val targetLabel = if (state.translationTarget == Language.AUTO) stringResource(R.string.translation_auto_label)
+        else targetInfo?.nativeName ?: state.translationTarget.code.uppercase()
     Column(
         Modifier
             .fillMaxWidth()
@@ -480,11 +543,13 @@ private fun ErrorBanner(error: UiError, state: MainUiState, actions: MainActions
 @Composable
 private fun ActionDock(state: MainUiState, actions: MainActions) {
     val cs = MaterialTheme.colorScheme
-    val fileEnabled = !state.recording && !state.transcribingFile
+    val updating = state.modelUpdate is ModelUpdateUi.Updating
+    val fileEnabled = !state.recording && !state.transcribingFile && !updating
     Column(Modifier.fillMaxWidth().testTag("action_dock")) {
         Hairline()
         Row(Modifier.fillMaxWidth().padding(top = 10.dp).height(58.dp), verticalAlignment = Alignment.CenterVertically) {
             val fileTint = if (fileEnabled) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.4f)
+            val openDesc = stringResource(R.string.open_audio_desc)
             Row(
                 Modifier
                     .heightIn(min = 48.dp)
@@ -492,7 +557,7 @@ private fun ActionDock(state: MainUiState, actions: MainActions) {
                     .clickable(enabled = fileEnabled, role = Role.Button, onClick = actions.onOpenFile)
                     .testTag("open_file_button")
                     .semantics {
-                        contentDescription = "Open audio file"
+                        contentDescription = openDesc
                         role = Role.Button
                     }
                     .padding(horizontal = 8.dp, vertical = 10.dp),
@@ -512,7 +577,7 @@ private fun ActionDock(state: MainUiState, actions: MainActions) {
 private fun RecordButton(state: MainUiState, actions: MainActions) {
     val cs = MaterialTheme.colorScheme
     val recording = state.recording
-    val enabled = !state.transcribingFile && state.preparation !is PreparationUi.Preparing
+    val enabled = !state.transcribingFile && state.preparation !is PreparationUi.Preparing && state.modelUpdate !is ModelUpdateUi.Updating
     val fg = if (enabled || recording) cs.onPrimary else cs.onPrimary.copy(alpha = 0.5f)
     val startDesc = stringResource(R.string.start_recording_desc)
     val stopDesc = stringResource(R.string.stop_recording_desc)

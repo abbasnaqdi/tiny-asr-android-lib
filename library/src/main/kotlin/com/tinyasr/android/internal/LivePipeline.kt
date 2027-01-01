@@ -325,6 +325,21 @@ internal class LivePipeline(
             return det to speech
         }
 
+        private fun trimBufferTail(buf: FloatBuffer, snapshot: FloatArray, keep: Int) {
+            buf.clear()
+            val start = (snapshot.size - keep).coerceAtLeast(0)
+            buf.append(snapshot, start, snapshot.size - start)
+        }
+
+        private suspend fun tryLock(snapshot: FloatArray, minConfidenceFloor: Float?, remainder: FloatArray? = null): Boolean {
+            val (det, speech) = tryDetect(snapshot) ?: return false
+            val req = requiredConfidence(speech) ?: return false
+            val threshold = if (minConfidenceFloor != null) minOf(req, minConfidenceFloor) else req
+            if (det.confidence < threshold) return false
+            lockAndPrepare(det, snapshot, det.confidence, remainder, drain = true)
+            return true
+        }
+
         suspend fun run() {
             val cap = try {
                 captureFactory(audioConfig)
@@ -366,7 +381,10 @@ internal class LivePipeline(
                         }
                     }
                     var locked = !auto
-                    var milestoneIdx = 0
+                    // Retry LID every ~1 s of buffered audio regardless of leading silence, using VAD
+                    // speech seconds for the required confidence. On overflow keep a sliding window
+                    // and require a confidence threshold (never lock a silent/low-confidence window).
+                    var nextAttemptSecs = 0.5f
                     try {
                     for (chunk in channelAudio) {
                         processPendingSwitches()
@@ -382,8 +400,8 @@ internal class LivePipeline(
                         if (!wouldOverflow) {
                             buf.append(pcm, 0, pcm.size)
                             val secs = buf.size / 16_000f
-                            if (milestoneIdx < LID_AT.size && secs >= LID_AT[milestoneIdx].first) {
-                                milestoneIdx++
+                            if (secs >= nextAttemptSecs) {
+                                nextAttemptSecs = secs + 1f
                                 val snapshot = buf.toArray()
                                 val d = tryDetect(snapshot)
                                 if (d != null) {
@@ -393,33 +411,36 @@ internal class LivePipeline(
                                         buf.clear()
                                         lockAndPrepare(det, snapshot, det.confidence, null, drain = true)
                                         lockedNow = true
+                                    } else if (secs > 4f && speech < 0.25f) {
+                                        // No speech detected yet: keep only the newest ~2 s of pre-roll so
+                                        // leading silence never exhausts milestones or scans a growing buffer.
+                                        trimBufferTail(buf, snapshot, 2 * 16_000)
+                                        nextAttemptSecs = (buf.size / 16_000f) + 0.5f
                                     }
+                                } else if (secs > 4f) {
+                                    trimBufferTail(buf, snapshot, 2 * 16_000)
+                                    nextAttemptSecs = (buf.size / 16_000f) + 0.5f
                                 }
                             }
                         } else {
-                            // pre-roll would overflow: decide with what we have before dropping anything
                             val snapshot = buf.toArray()
-                            if (snapshot.isEmpty()) {
-                                val tail = if (pcm.size > MAX_PREROLL_SAMPLES) pcm.copyOfRange(pcm.size - MAX_PREROLL_SAMPLES, pcm.size) else pcm
-                                val d = tryDetect(tail)
-                                if (d != null) {
-                                    lockAndPrepare(d.first, tail, d.first.confidence, null, drain = true)
-                                    lockedNow = true
-                                } else {
-                                    buf.append(tail, 0, tail.size)
-                                }
+                            if (snapshot.isNotEmpty() && tryLock(snapshot, minConfidenceFloor = 0.5f, remainder = pcm)) {
+                                buf.clear()
+                                lockedNow = true
                             } else {
-                                val d = tryDetect(snapshot)
-                                if (d != null) {
-                                    buf.clear()
-                                    lockAndPrepare(d.first, snapshot, d.first.confidence, pcm, drain = true)
-                                    lockedNow = true
-                                } else {
-                                    // 32 s without any speech: reset and keep listening
-                                    buf.clear()
-                                    milestoneIdx = 0
-                                    buf.append(pcm, 0, minOf(pcm.size, MAX_PREROLL_SAMPLES))
+                                val keep = 8 * 16_000
+                                val pcmTail = if (pcm.size > keep) pcm.copyOfRange(pcm.size - keep, pcm.size) else pcm
+                                val src = if (snapshot.isNotEmpty()) snapshot else pcmTail
+                                val keepFromSrc = (keep - pcmTail.size).coerceAtLeast(0).coerceAtMost(src.size)
+                                buf.clear()
+                                if (keepFromSrc > 0) buf.append(src, src.size - keepFromSrc, keepFromSrc)
+                                if (snapshot.isEmpty()) {
+                                    if (keepFromSrc == 0) buf.append(pcmTail, 0, pcmTail.size)
+                                } else if (pcmTail.isNotEmpty()) {
+                                    val room = buf.capacity - buf.size
+                                    if (room > 0) buf.append(pcmTail, 0, minOf(room, pcmTail.size))
                                 }
+                                nextAttemptSecs = (buf.size / 16_000f) + 500f / 16_000f
                             }
                         }
                         if (lockedNow) locked = true
@@ -466,7 +487,7 @@ internal class LivePipeline(
         val auto = requested == Language.AUTO
         val beam = options.beamWidth ?: config.beamWidth
         val lowCpu = options.lowCpuMode ?: config.lowCpuMode
-        val paragraphing = config.paragraphing
+        val paragraphing = options.paragraphing ?: config.paragraphing
         val hints = options.contextHints ?: config.contextHints
         val channelAudio = Channel<FloatArray>(AUDIO_CHANNEL_CAPACITY)
         try {

@@ -38,6 +38,7 @@ data class RecognitionSettings(
     fun listeningOptions(): ListeningOptions = ListeningOptions(
         beamWidth = beamOverride(),
         lowCpuMode = effectiveLowCpu(),
+        paragraphing = paragraphing,
     )
 
     fun withParagraphing(value: Boolean) = copy(paragraphing = value)

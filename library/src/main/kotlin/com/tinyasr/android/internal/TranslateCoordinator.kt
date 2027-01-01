@@ -168,7 +168,7 @@ internal class TranslateCoordinator(
     override suspend fun translate(text: String, options: TranslateOptions): String {
         validateTranslateOptions(options)
         requireClosed()
-        if (text.isEmpty()) return ""
+        if (text.isBlank()) return ""
         return opLock.withLock {
             requireClosed()
             if (handle == 0L) loadPairLocked(pairFor(activeSource, activeTarget))

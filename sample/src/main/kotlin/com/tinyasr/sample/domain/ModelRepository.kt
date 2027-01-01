@@ -65,6 +65,16 @@ sealed class ModelRepositoryException(message: String, cause: Throwable? = null)
         ModelRepositoryException("Corrupt asset $assetId: $reason") {
         override val code: String get() = "CORRUPT_ASSET"
     }
+
+    class UpdateManifest(reason: String) :
+        ModelRepositoryException("Model update manifest error: $reason") {
+        override val code: String get() = "UPDATE_MANIFEST"
+    }
+
+    class UpdateRequired(reason: String) :
+        ModelRepositoryException("App update required for model manifest: $reason") {
+        override val code: String get() = "UPDATE_REQUIRED"
+    }
 }
 
 /**
@@ -82,6 +92,8 @@ interface ModelRepository {
     fun resolve(language: Language, packId: String? = null): ModelResolution
     fun installed(assetId: String): InstalledModel?
     fun installedPacks(): List<String>
+    /** Number of installed model assets across speech + translation catalogs. */
+    fun installedAssetCount(): Int = installedPacks().size
     fun cacheSizeBytes(): Long
 
     suspend fun ensurePack(packId: String, onProgress: (DownloadProgress) -> Unit = {}): InstalledModel
@@ -103,4 +115,20 @@ interface ModelRepository {
     fun translatePairBytes(source: Language, target: Language): Long = 0L
     /** Downloads/verifies/installs the five packs and returns local files for the library engine. */
     suspend fun translateFiles(source: Language, target: Language): TranslateFiles? = null
+
+    /** True when a remote update-manifest source is configured (always in the production app). */
+    val updatesConfigured: Boolean get() = false
+    /** Monotonic marker bumped whenever model files are installed/updated/deleted (for warm-engine invalidation). */
+    fun modelGeneration(): Long = 0L
+    /** Reloads persisted update-manifest descriptors/receipts from disk (used by long-lived IME repositories). */
+    fun refreshModelMetadata() {}
+    /**
+     * Fetches/validates the remote update manifest, persists its metadata, rewrites receipts for
+     * unchanged installed assets and returns the installed assets whose content changed.
+     * Throws [ModelRepositoryException] on network/manifest errors.
+     */
+    suspend fun checkModelUpdates(): ModelUpdateCheck =
+        throw ModelRepositoryException.InvalidInput("Model updates are not configured")
+    /** Downloads/verifies/atomically replaces each updated asset; returns the number applied. */
+    suspend fun applyModelUpdates(updates: List<ModelUpdateInfo>, onProgress: (ModelUpdateProgress) -> Unit = {}): Int = 0
 }

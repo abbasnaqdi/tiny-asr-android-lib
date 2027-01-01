@@ -53,6 +53,7 @@ data class ListeningOptions(
     val language: Language? = null,
     val beamWidth: Int? = null,
     val lowCpuMode: Boolean? = null,
+    val paragraphing: Boolean? = null,
     val audioConfig: AudioConfig? = null,
     val contextHints: ContextHints? = null,
     val stopOnSilence: Boolean = false,
