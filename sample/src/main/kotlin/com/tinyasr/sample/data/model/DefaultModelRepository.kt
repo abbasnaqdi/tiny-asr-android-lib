@@ -38,6 +38,7 @@ class DefaultModelRepository(
     override val translateCatalog: TinyTranslateCatalog? = null,
     manifestUrl: String? = null,
     private val manifestFetcher: ManifestFetcher? = null,
+    private val fallbackBases: (assetId: String, primaryBase: String) -> List<String> = DownloadMirrors::candidates,
 ) : ModelRepository {
     @Volatile private var manifestUrl: String? = manifestUrl
     private val store = ModelStore(
@@ -336,14 +337,31 @@ class DefaultModelRepository(
                         stamp.writeText(asset.sha256Gz, Charsets.UTF_8)
                     } catch (_: IOException) { }
                     emit(progress(asset, if (part.isFile) part.length() else 0L, DownloadPhase.CONNECTING))
-                    try {
-                        downloader.download(asset, asset.downloadBase ?: baseUrl, part,
-                            onProgress = { got, _ -> emit(DownloadProgress(asset.id, got, asset.gzipBytes, if (asset.gzipBytes > 0) (got.toDouble() / asset.gzipBytes).toFloat().coerceIn(0f, 1f) else 0f, DownloadPhase.DOWNLOADING)) },
-                            checkCancelled = check)
-                    } catch (e: DownloadException) {
-                        throw ModelRepositoryException.Download(asset.id, e.message ?: "download failed", e)
-                    } catch (e: ModelRepositoryException.InvalidInput) {
-                        part.delete(); stamp.delete(); throw e
+                    val primaryBase = asset.downloadBase ?: baseUrl
+                    val bases = fallbackBases(asset.id, primaryBase).ifEmpty { listOf(primaryBase) }
+                    var lastFailure: DownloadException? = null
+                    for (base in bases) {
+                        try {
+                            downloader.download(asset, base, part,
+                                onProgress = { got, _ -> emit(DownloadProgress(asset.id, got, asset.gzipBytes, if (asset.gzipBytes > 0) (got.toDouble() / asset.gzipBytes).toFloat().coerceIn(0f, 1f) else 0f, DownloadPhase.DOWNLOADING)) },
+                                checkCancelled = check)
+                            lastFailure = null
+                            break
+                        } catch (e: DownloadException) {
+                            lastFailure = e
+                            val msg = e.message.orEmpty()
+                            // Drop partial/corrupt payloads before trying the next mirror; keep resumable partials otherwise.
+                            if (!part.isFile || part.length() > asset.gzipBytes ||
+                                msg.contains("incomplete", true) || msg.contains("exceeds", true) || msg.contains("HTTP", true)) {
+                                part.delete(); stamp.delete()
+                                try { stamp.parentFile?.mkdirs(); stamp.writeText(asset.sha256Gz, Charsets.UTF_8) } catch (_: IOException) { }
+                            }
+                        } catch (e: ModelRepositoryException.InvalidInput) {
+                            part.delete(); stamp.delete(); throw e
+                        }
+                    }
+                    if (lastFailure != null) {
+                        throw ModelRepositoryException.Download(asset.id, lastFailure.message ?: "download failed", lastFailure)
                     }
                     try {
                         installVerified(asset, part, check, keepBackup)

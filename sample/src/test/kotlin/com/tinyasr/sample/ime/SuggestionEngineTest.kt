@@ -52,4 +52,26 @@ class SuggestionEngineTest {
         assertTrue(e.suggestions("", persian = true).isNotEmpty())
         assertTrue(SuggestionEngine.normalizeWord("a".repeat(41)) == null)
     }
+
+    @Test fun contextBigramsImportedDictionaryAndPersianNextWord() {
+        val e = SuggestionEngine(importedWords = listOf("Nazanin", "نازیلا", "x"))
+        assertTrue(e.suggestions("", persian = false, previousWord = "hello").first() == "how")
+        assertTrue(e.suggestions("", persian = false, previousWord = "thanks").contains("for"))
+        assertTrue(e.suggestions("", persian = false, previousWord = "please").contains("check"))
+        assertTrue(e.suggestions("na", persian = false).contains("nazanin"))
+        // Persian next-word prediction and imported system dictionary words.
+        val fa = e.suggestions("", persian = true, previousWord = "سلام")
+        assertTrue(fa.first() == "چطوری")
+        assertTrue(fa.contains("خوبی"))
+        val prev = e.suggestions("س", persian = true, limit = 3)
+        assertTrue(prev.isNotEmpty())
+        assertTrue(fa.all { it.any { ch -> ch.code in 0x0600..0x06FF } })
+        val p = SuggestionEngine(importedWords = listOf("نازیلا"))
+        assertTrue(p.suggestions("نا", persian = true).contains("نازیلا"))
+        // Imported words are not re-exported as user-learned words.
+        assertTrue(p.exportUserWords().isEmpty())
+        assertTrue(e.suggestions("", persian = false).none { it == "x" })
+        assertTrue(SuggestionEngine.ENGLISH_WORDS.size > 400)
+        assertTrue(SuggestionEngine.PERSIAN_WORDS.size > 300)
+    }
 }

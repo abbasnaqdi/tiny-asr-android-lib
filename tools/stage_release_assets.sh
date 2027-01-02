@@ -12,13 +12,13 @@ OUT="$ROOT/releases"
 [ -f "$DIST/tinyasr-android-$VERSION.aar" ] || { echo "missing $DIST/tinyasr-android-$VERSION.aar; run ./build.sh"; exit 1; }
 [ -f "$APK" ] || { echo "missing $APK; run ./gradlew :sample:assembleRelease"; exit 1; }
 mkdir -p "$OUT"
-rm -f "$OUT"/tinyasr-*.apk "$OUT"/tinyasr-*.aar "$OUT"/tinyasr-*.jar "$OUT/SHA256SUMS"
-cp "$APK" "$OUT/tinyasr-sample-$VERSION.apk"
-cp "$DIST/tinyasr-android-$VERSION.aar" "$OUT/"
+rm -f "$OUT"/tinyasr-*.apk "$OUT"/tinyasr-*.aar "$OUT"/tinyasr-*.jar "$OUT"/nava-*.apk "$OUT"/nava-*.aar "$OUT"/nava-*.jar "$OUT/SHA256SUMS"
+cp "$APK" "$OUT/nava-sample-$VERSION.apk"
+cp "$DIST/tinyasr-android-$VERSION.aar" "$OUT/nava-android-$VERSION.aar"
 # Classes (and catalog resource) JAR extracted from the universal AAR; native .so stay in the AAR.
-unzip -p "$DIST/tinyasr-android-$VERSION.aar" classes.jar > "$OUT/tinyasr-android-$VERSION.jar"
-jar tf "$OUT/tinyasr-android-$VERSION.jar" | grep -q "com/tinyasr/android/TinyAsr.class" || { echo "JAR missing TinyAsr.class"; exit 1; }
-jar tf "$OUT/tinyasr-android-$VERSION.jar" | grep -q "com/tinyasr/android/tinyasr-catalog.json" || { echo "JAR missing catalog resource"; exit 1; }
-(cd "$OUT" && sha256sum tinyasr-* > SHA256SUMS)
+unzip -p "$DIST/tinyasr-android-$VERSION.aar" classes.jar > "$OUT/nava-android-$VERSION.jar"
+jar tf "$OUT/nava-android-$VERSION.jar" | grep -q "com/tinyasr/android/TinyAsr.class" || { echo "JAR missing TinyAsr.class"; exit 1; }
+jar tf "$OUT/nava-android-$VERSION.jar" | grep -q "com/tinyasr/android/tinyasr-catalog.json" || { echo "JAR missing catalog resource"; exit 1; }
+(cd "$OUT" && sha256sum nava-* > SHA256SUMS)
 echo "Staged release $VERSION into $OUT:"
-ls -lh "$OUT"/tinyasr-* "$OUT/SHA256SUMS"
+ls -lh "$OUT"/nava-* "$OUT/SHA256SUMS"

@@ -40,7 +40,11 @@ import com.tinyasr.sample.data.prefs.AppPrefs
 import com.tinyasr.sample.domain.TinyAsrEngineAdapter
 import com.tinyasr.sample.domain.TinyTranslateEngineAdapter
 import com.tinyasr.sample.domain.ThemeMode
+import com.tinyasr.sample.ui.DarkKeyboardPalette
+import com.tinyasr.sample.ui.LightKeyboardPalette
 import com.tinyasr.sample.ui.TinyAsrTheme
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -84,10 +88,29 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
             input = this,
             scope = scope,
             hasMicPermission = { checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
+            extraDictionaryWords = SystemDictionaryReader.read(this),
         )
     }
 
-    override fun onCreateInputView(): View = ImeComposeView(this)
+    override fun onCreateInputView(): View {
+        applyWindowPalette()
+        return ImeComposeView(this)
+    }
+
+    /** Keeps the system navigation-bar strip identical to the keyboard background (no black mismatch). */
+    private fun applyWindowPalette() {
+        val dark = isDark(this)
+        val bg = (if (dark) DarkKeyboardPalette else LightKeyboardPalette).background.toArgb()
+        val w = window?.window ?: return
+        w.decorView.setBackgroundColor(bg)
+        @Suppress("DEPRECATION")
+        w.setNavigationBarColor(bg)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            @Suppress("DEPRECATION")
+            w.isNavigationBarContrastEnforced = false
+        }
+        WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightNavigationBars = !dark
+    }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
@@ -100,6 +123,7 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
         controller.setEditorInfo(editorActionOf(info), inputKindOf(info))
         strings.refresh()
         controller.refreshPreferences()
+        applyWindowPalette()
         val state = lifecycleRegistry.currentState
         if (state != Lifecycle.State.RESUMED && state != Lifecycle.State.DESTROYED) lifecycleRegistry.currentState = Lifecycle.State.RESUMED
     }
@@ -116,6 +140,11 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
         moveLifecycleToCreated()
     }
 
+    override fun onWindowShown() {
+        super.onWindowShown()
+        applyWindowPalette()
+    }
+
     private fun moveLifecycleToCreated() {
         val state = lifecycleRegistry.currentState
         if (state != Lifecycle.State.CREATED && state != Lifecycle.State.DESTROYED) {
@@ -127,6 +156,7 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
         super.onConfigurationChanged(newConfig)
         strings.refresh()
         controller.refreshPresentation()
+        applyWindowPalette()
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
@@ -232,6 +262,7 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
         override val shouldCreateCompositionOnAttachedToWindow: Boolean get() = true
 
         override fun onAttachedToWindow() {
+            setBackgroundColor((if (isDark(this@VoiceImeService)) DarkKeyboardPalette else LightKeyboardPalette).background.toArgb())
             val root = rootView
             root.setViewTreeLifecycleOwner(this@VoiceImeService)
             root.setViewTreeSavedStateRegistryOwner(this@VoiceImeService)

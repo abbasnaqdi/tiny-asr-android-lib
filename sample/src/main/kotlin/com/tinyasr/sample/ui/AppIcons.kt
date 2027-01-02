@@ -283,20 +283,43 @@ internal object AppIcons {
     }
 
     fun globe(color: Color): ImageVector = strokeIcon("Globe") {
-        line(color, 2.0f) {
-            moveTo(12f, 3f)
-            curveTo(7f, 3f, 3f, 7f, 3f, 12f)
-            curveTo(3f, 17f, 7f, 21f, 12f, 21f)
-            curveTo(17f, 21f, 21f, 17f, 21f, 12f)
-            curveTo(21f, 7f, 17f, 3f, 12f, 3f)
+        // Solid Material "public" globe: immediately readable at key/gutter sizes.
+        path(fill = SolidColor(color)) {
+            moveTo(12f, 2f)
+            curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f)
+            curveTo(2f, 17.52f, 6.48f, 22f, 12f, 22f)
+            curveTo(17.52f, 22f, 22f, 17.52f, 22f, 12f)
+            curveTo(22f, 6.48f, 17.52f, 2f, 12f, 2f)
             close()
-            moveTo(3.4f, 12f); lineTo(20.6f, 12f)
-            moveTo(12f, 3f)
-            curveTo(9.5f, 5.7f, 8.3f, 8.8f, 8.3f, 12f)
-            curveTo(8.3f, 15.2f, 9.5f, 18.3f, 12f, 21f)
-            curveTo(14.5f, 18.3f, 15.7f, 15.2f, 15.7f, 12f)
-            curveTo(15.7f, 8.8f, 14.5f, 5.7f, 12f, 3f)
+            moveTo(11f, 19.93f)
+            curveTo(7.05f, 19.44f, 4f, 16.08f, 4f, 12f)
+            curveTo(4f, 11.38f, 4.08f, 10.79f, 4.21f, 10.21f)
+            lineTo(9f, 15f)
+            lineTo(9f, 16f)
+            curveTo(9f, 17.1f, 9.9f, 18f, 11f, 18f)
             close()
+            moveTo(17.9f, 17.39f)
+            curveTo(17.64f, 16.58f, 16.9f, 16f, 16f, 16f)
+            lineTo(15f, 16f)
+            lineTo(15f, 13f)
+            curveTo(15f, 12.45f, 14.55f, 12f, 14f, 12f)
+            lineTo(8f, 12f)
+            lineTo(8f, 10f)
+            lineTo(10f, 10f)
+            curveTo(10.55f, 10f, 11f, 9.55f, 11f, 9f)
+            lineTo(11f, 7f)
+            lineTo(13f, 7f)
+            curveTo(14.1f, 7f, 15f, 6.1f, 15f, 5f)
+            lineTo(15f, 4.59f)
+            curveTo(17.93f, 5.78f, 20f, 8.65f, 20f, 12f)
+            curveTo(20f, 14.08f, 19.2f, 15.97f, 17.9f, 17.39f)
+            close()
+        }
+    }
+
+    fun chevronRight(color: Color): ImageVector = strokeIcon("ChevronRight") {
+        line(color, 2.2f) {
+            moveTo(9f, 6f); lineTo(15f, 12f); lineTo(9f, 18f)
         }
     }
 

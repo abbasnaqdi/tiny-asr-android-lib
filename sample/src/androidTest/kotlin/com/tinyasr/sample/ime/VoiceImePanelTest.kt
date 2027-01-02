@@ -54,6 +54,7 @@ class VoiceImePanelTest {
             onKey = { keys.add(it) }, onBackspace = { keys.add("BACK") }, onSpace = { keys.add("SPACE") },
             onEnter = { keys.add("ENTER") }, onMic = { keys.add("MIC") }, onCopy = { keys.add("COPY") },
             onClear = { keys.add("CLEAR") }, onHide = { keys.add("HIDE") }, onOpenApp = { keys.add("OPEN") },
+            onSwitchKeyboard = { keys.add("SWITCH") },
         )
         var state by mutableStateOf(VoiceImeState(status = "Ready", transcript = "hidden voice text", language = Language.AUTO, permissionNeeded = true))
         val s = strings()
@@ -67,6 +68,7 @@ class VoiceImePanelTest {
         rule.onNodeWithTag("ime_clear_button").performClick()
         rule.onNodeWithTag("ime_open_app_button").performClick()
         rule.onNodeWithTag("ime_hide_button").performClick()
+        rule.onNodeWithTag("ime_switch_keyboard_button").performClick()
         // English QWERTY letters + shift
         rule.onNodeWithText("q").performClick()
         rule.onNodeWithTag("ime_shift_key").performClick()
@@ -76,7 +78,7 @@ class VoiceImePanelTest {
         rule.onNodeWithTag("ime_space_key").performClick()
         rule.onNodeWithTag("ime_enter_key").performClick()
         rule.onNodeWithTag("ime_mic_button").performClick()
-        assertEquals(listOf("COPY", "CLEAR", "OPEN", "HIDE", "q", "Q", "w", "BACK", "SPACE", "ENTER", "MIC"), keys)
+        assertEquals(listOf("COPY", "CLEAR", "OPEN", "HIDE", "SWITCH", "q", "Q", "w", "BACK", "SPACE", "ENTER", "MIC"), keys)
         // numbers page → symbols page → back to letters
         rule.onNodeWithTag("ime_page_toggle").performClick()
         rule.onNodeWithText("1").performClick()
@@ -91,7 +93,7 @@ class VoiceImePanelTest {
         rule.onNodeWithText("،").performClick()
         rule.onNodeWithTag("ime_layout_key").performClick()
         rule.onNodeWithText("q").assertExists()
-        assertEquals(listOf("COPY", "CLEAR", "OPEN", "HIDE", "q", "Q", "w", "BACK", "SPACE", "ENTER", "MIC", "1", "@", "[", "ض", "،"), keys)
+        assertEquals(listOf("COPY", "CLEAR", "OPEN", "HIDE", "SWITCH", "q", "Q", "w", "BACK", "SPACE", "ENTER", "MIC", "1", "@", "[", "ض", "،"), keys)
         // listening state switches mic icon content description and hides open-app
         state = VoiceImeState(status = "Listening…", listening = true, preparing = false, transcript = "", language = Language.PERSIAN, typingLayout = ImeTypingLayout.Persian)
         rule.waitForIdle()
@@ -416,6 +418,7 @@ class VoiceImePanelTest {
             TinyAsrTheme { VoiceImePanel(state, languages, s, actions, loadTinyTranslateCatalog().languages, loadTinyTranslateCatalog()) }
         }
         rule.waitForIdle()
+        rule.onNodeWithText("?۱۲۳").assertExists()
         // Persian numbers page uses Persian digits and Persian punctuation.
         rule.onNodeWithTag("ime_page_toggle").performClick()
         rule.onNodeWithText("۱").assertExists().performClick()
@@ -600,6 +603,14 @@ class VoiceImePanelTest {
         rule.onNodeWithTag("ime_emoji_button").performClick()
         rule.onNodeWithTag("ime_emoji_😀").assertExists().performClick()
         assertTrue(keys.contains("😀"))
+        // Categories provide a much larger emoji set (food, travel, symbols, flags).
+        rule.onNodeWithTag("ime_emoji_tab_3").performClick()
+        rule.onNodeWithTag("ime_emoji_🍎").assertExists().performClick()
+        rule.onNodeWithTag("ime_emoji_tab_4").performClick()
+        rule.onNodeWithTag("ime_emoji_🚗").assertExists().performClick()
+        rule.onNodeWithTag("ime_emoji_tab_7").performScrollTo().performClick()
+        rule.onNodeWithTag("ime_emoji_🏁").assertExists().performClick()
+        assertTrue(keys.contains("🍎") && keys.contains("🚗") && keys.contains("🏁"))
         rule.onNodeWithTag("ime_letters_key").performClick()
         rule.onNodeWithText("q").assertExists()
         // Long-press alternate popup on a letter key.

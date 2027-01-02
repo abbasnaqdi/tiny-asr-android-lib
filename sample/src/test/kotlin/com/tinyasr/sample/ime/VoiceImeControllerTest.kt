@@ -1447,4 +1447,123 @@ class VoiceImeControllerTest {
         assertTrue(c.state.value.suggestions.isNotEmpty())
         c.dispose()
     }
+
+    @Test fun translationPrefetchRetryAfterFailedSwitchAndToggleDuringDictation() = runTest {
+        val pref = FakePrefs(keyboardLang = "fa")
+        val scope = newScope()
+        val repo = FakeRepository(catalog)
+        val input = FakeInput()
+        val strings = FakeStrings()
+        val engines = mutableListOf<FakeEngine>()
+        val translators = mutableListOf<FakeTranslator>()
+        val resolvePairs = mutableListOf<String>()
+        var switchFailuresLeft = 0
+        val controller = VoiceImeController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = object : TranslateModelSource {
+                override suspend fun resolve(source: Language, target: Language): TranslateFiles? {
+                    resolvePairs.add("${source.code}->${target.code}")
+                    if (switchFailuresLeft > 0) {
+                        switchFailuresLeft--
+                        throw IllegalStateException("mirror download failed")
+                    }
+                    return null
+                }
+            },
+            engineFactory = { cfg -> FakeEngine(cfg).also { engines.add(it) } },
+            translatorFactory = { FakeTranslator(loadTinyTranslateCatalog()).also { translators.add(it) } },
+            preferences = pref,
+            clipboard = FakeClipboard(),
+            strings = strings,
+            input = input,
+            scope = scope,
+            hasMicPermission = { true },
+        )
+        // Enabling translate prefetches the active fa->en direction immediately.
+        switchFailuresLeft = 1
+        controller.setTranslateEnabled(true)
+        advanceUntilIdle()
+        assertEquals(listOf("fa->en"), resolvePairs)
+        assertTrue(controller.state.value.statusIsError)
+        // Now a dictation succeeds after prefetch failure; switchPair itself fails once (download failure).
+        translators.clear()
+        switchFailuresLeft = 0
+        controller.onMicClick(); advanceUntilIdle()
+        val bad = FakeTranslator(loadTinyTranslateCatalog()).apply { switchError = IllegalStateException("download failed") }
+        // Replace via a new controller-free path: simulate failure on the actual created translator by injecting error after factory.
+        // We use a separate controller for deterministic failure injection below; here verify normal translation still works.
+        engines.last().session.emit(AsrEvent.Completed(TranscriptionResult("سلام", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertEquals("translated", controller.state.value.transcript)
+        controller.dispose()
+        assertTrue(translators[0].closed)
+
+        // Controller with translator switch failure: failed translator is closed and a fresh one is created next time.
+        val input2 = FakeInput()
+        val translators2 = mutableListOf<FakeTranslator>()
+        val engines2 = mutableListOf<FakeEngine>()
+        val controller2 = VoiceImeController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = object : TranslateModelSource {
+                override suspend fun resolve(source: Language, target: Language): TranslateFiles? = null
+            },
+            engineFactory = { cfg -> FakeEngine(cfg).also { engines2.add(it) } },
+            translatorFactory = {
+                FakeTranslator(loadTinyTranslateCatalog()).also { t ->
+                    if (translators2.isEmpty()) t.switchError = IllegalStateException("download failed")
+                    translators2 += t
+                }
+            },
+            preferences = FakePrefs(keyboardLang = "fa").apply { kbTranslate = true },
+            clipboard = FakeClipboard(),
+            strings = strings,
+            input = input2,
+            scope = scope,
+            hasMicPermission = { true },
+        )
+        controller2.onMicClick(); advanceUntilIdle()
+        engines2[0].session.emit(AsrEvent.Completed(TranscriptionResult("متن اول", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        // Failed translation falls back to source text and closes the broken translator.
+        assertEquals("متن اول", input2.field)
+        assertTrue(controller2.state.value.statusIsError)
+        assertEquals(1, translators2.size)
+        assertTrue(translators2[0].closed)
+        controller2.onMicClick(); advanceUntilIdle()
+        engines2[0].session.emit(AsrEvent.Completed(TranscriptionResult("متن دوم", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertEquals(2, translators2.size)
+        assertEquals("متن اولtranslated", input2.field)
+        assertFalse(controller2.state.value.statusIsError)
+        controller2.dispose()
+
+        // Toggling translate ON while already listening applies to the in-flight session.
+        val input3 = FakeInput()
+        val engines3 = mutableListOf<FakeEngine>()
+        val translators3 = mutableListOf<FakeTranslator>()
+        val controller3 = VoiceImeController(
+            repository = repo,
+            modelSource = object : com.tinyasr.android.ModelSource { override suspend fun resolve(language: Language): ModelFiles? = null },
+            translateModelSource = object : TranslateModelSource { override suspend fun resolve(source: Language, target: Language): TranslateFiles? = null },
+            engineFactory = { cfg -> FakeEngine(cfg).also { engines3.add(it) } },
+            translatorFactory = { FakeTranslator(loadTinyTranslateCatalog()).also { translators3 += it } },
+            preferences = FakePrefs(keyboardLang = "fa"),
+            clipboard = FakeClipboard(),
+            strings = strings,
+            input = input3,
+            scope = scope,
+            hasMicPermission = { true },
+        )
+        controller3.onMicClick(); advanceUntilIdle()
+        assertTrue(controller3.state.value.listening)
+        controller3.setTranslateEnabled(true)
+        advanceUntilIdle()
+        engines3[0].session.emit(AsrEvent.Completed(TranscriptionResult("همزمان", emptyList(), emptyList(), faInfo, 1f, null)))
+        advanceUntilIdle()
+        assertEquals("translated", input3.field)
+        assertFalse(controller3.state.value.statusIsError)
+        controller3.dispose()
+    }
 }

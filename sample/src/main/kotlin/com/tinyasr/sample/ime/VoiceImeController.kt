@@ -140,6 +140,8 @@ data class VoiceImeState(
     val editorAction: ImeEditorAction = ImeEditorAction.Default,
     val inputKind: ImeInputKind = ImeInputKind.Text,
     val suggestions: List<String> = emptyList(),
+    /** Background translate-pack download/verification while idle (toolbar shows progress). */
+    val prefetching: Boolean = false,
 )
 
 /** Visual typing layout of the keyboard (independent from the recognition language). */
@@ -182,6 +184,7 @@ class VoiceImeController(
     private val input: ImeInput,
     private val scope: CoroutineScope,
     private val hasMicPermission: () -> Boolean,
+    extraDictionaryWords: Collection<String> = emptyList(),
 ) {
     val catalog: TinyAsrCatalog get() = repository.catalog
     val translateCatalog: TinyTranslateCatalog? get() = repository.translateCatalog
@@ -230,14 +233,18 @@ class VoiceImeController(
     private var insertedText = ""
     private var sessionInsertedBase = ""
     private var currentWord = ""
+    private var previousWord = ""
     private var displayed = ""
-    private val suggestionEngine = SuggestionEngine(preferences.userDictionary())
+    private var prefillJob: Job? = null
+    @Volatile private var prefillingTranslation = false
+    private var prefillKey: String? = null
+    private val suggestionEngine = SuggestionEngine(preferences.userDictionary(), extraDictionaryWords)
 
     init {
         refreshSuggestions()
         scope.launch {
             repository.progress.collect { p ->
-                if (p != null && (_state.value.preparing || _state.value.listening || _state.value.translating)) {
+                if (p != null && (_state.value.preparing || _state.value.listening || _state.value.translating || prefillingTranslation)) {
                     _state.update { it.copy(status = strings.statusDownloading(p.assetId, p.bytesDownloaded, p.totalBytes), statusIsError = false) }
                 }
             }
@@ -248,7 +255,7 @@ class VoiceImeController(
         _state.value.typingLayout == ImeTypingLayout.Persian || _state.value.language == Language.PERSIAN
 
     private fun refreshSuggestions() {
-        val list = suggestionEngine.suggestions(currentWord, isPersianTyping(), 3)
+        val list = suggestionEngine.suggestions(currentWord, isPersianTyping(), 3, previousWord.ifEmpty { null })
         if (_state.value.suggestions != list) _state.update { it.copy(suggestions = list) }
     }
 
@@ -260,6 +267,7 @@ class VoiceImeController(
 
     private fun resetWord(learn: Boolean = true) {
         if (learn) learnCurrentWord()
+        if (currentWord.isNotEmpty()) previousWord = currentWord
         currentWord = ""
         refreshSuggestions()
     }
@@ -406,6 +414,7 @@ class VoiceImeController(
                 partial = ""
                 displayed = ""
                 currentWord = ""
+                previousWord = ""
                 refreshSuggestions()
                 sessionInsertedBase = insertedText
                 // Close any prior composing span without calling setComposingText(""), which can
@@ -424,6 +433,67 @@ class VoiceImeController(
                 }
             }
         }
+    }
+
+    private fun translationPrefetchPair(s: VoiceImeState): Pair<Language, Language>? {
+        if (!s.translateEnabled) return null
+        val source = effectiveSource(s) ?: when (s.typingLayout) {
+            ImeTypingLayout.Persian -> Language.PERSIAN
+            ImeTypingLayout.English -> Language.ENGLISH
+        }
+        val target = resolveImeTranslateTarget(source, s.translateTarget) ?: return null
+        if (target.code == source.code || translateCatalog?.resolvePair(source, target) == null) return null
+        return source to target
+    }
+
+    /** Starts downloading/verifying the active translate direction in the background when translate is on. */
+    private fun startTranslationPrefetch() {
+        if (disposed) return
+        val pair = translationPrefetchPair(_state.value) ?: return
+        val key = "${pair.first.code}->${pair.second.code}"
+        if (prefillKey == key && prefillJob?.isActive == true) return
+        prefillJob?.cancel()
+        prefillKey = key
+        prefillingTranslation = true
+        _state.update { it.copy(prefetching = true) }
+        prefillJob = scope.launch {
+            var failed: Throwable? = null
+            try {
+                translateModelSource.resolve(pair.first, pair.second)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                failed = e
+            } finally {
+                prefillingTranslation = false
+            }
+            if (disposed || prefillKey != key) return@launch
+            val s = _state.value
+            if (!s.translateEnabled) {
+                _state.update { it.copy(prefetching = false) }
+                return@launch
+            }
+            val busyNow = s.listening || s.preparing || s.translating
+            if (failed != null) {
+                if (!busyNow) {
+                    _state.update { it.copy(prefetching = false, status = strings.statusError(strings.error(failed)), statusIsError = true) }
+                } else {
+                    _state.update { it.copy(prefetching = false) }
+                }
+            } else if (!busyNow && !s.statusIsError) {
+                _state.update { it.copy(prefetching = false, status = strings.statusIdle(), statusIsError = false) }
+            } else {
+                _state.update { it.copy(prefetching = false) }
+            }
+        }
+    }
+
+    private fun stopTranslationPrefetch() {
+        prefillJob?.cancel()
+        prefillJob = null
+        prefillKey = null
+        prefillingTranslation = false
+        if (!disposed && _state.value.prefetching) _state.update { it.copy(prefetching = false) }
     }
 
     private suspend fun translateText(text: String, source: Language, target: Language): String {
@@ -445,7 +515,17 @@ class VoiceImeController(
             )
             translator = tr
         }
-        tr.switchPair(source, target)
+        try {
+            tr.switchPair(source, target)
+        } catch (e: Throwable) {
+            // A failed pair switch/download must not leave a half-prepared warm translator behind;
+            // otherwise later translation attempts can keep failing until the process restarts.
+            if (translator === tr) {
+                runCatching { tr.close() }
+                translator = null
+            }
+            throw e
+        }
         return tr.translate(text, TranslateOptions(beamWidth = 4))
     }
 
@@ -545,6 +625,7 @@ class VoiceImeController(
             displayed = ""
             insertedText = sessionInsertedBase + sourceText
             currentWord = ""
+            previousWord = ""
             refreshSuggestions()
             _state.update { base.copy(transcript = sourceText, listening = false, preparing = false, translating = false, copied = false, status = strings.statusIdle(), statusIsError = false) }
             return
@@ -569,6 +650,7 @@ class VoiceImeController(
             displayed = ""
             insertedText = sessionInsertedBase + translated
             currentWord = ""
+            previousWord = ""
             _state.update { it.copy(transcript = translated, translating = false, listening = false, preparing = false, copied = false, status = strings.statusIdle(), statusIsError = false, suggestions = suggestionEngine.suggestions("", isPersianTyping(), 3)) }
         } catch (e: CancellationException) {
             input.finishComposing()
@@ -624,6 +706,7 @@ class VoiceImeController(
 
     fun clear() {
         cancelLive()
+        stopTranslationPrefetch()
         copyJob?.cancel()
         copyJob = null
         // Drop any active composing span first, then remove the committed keyboard-inserted suffix
@@ -641,6 +724,7 @@ class VoiceImeController(
         committed = ""
         partial = ""
         currentWord = ""
+        previousWord = ""
         refreshSuggestions()
         _state.update { it.copy(transcript = "", copied = false, listening = false, preparing = false, translating = false, status = strings.statusIdle(), statusIsError = false, detectedLanguage = null) }
     }
@@ -670,6 +754,7 @@ class VoiceImeController(
         if (nextLayout != _state.value.typingLayout) {
             preferences.setKeyboardLayout(if (nextLayout == ImeTypingLayout.Persian) "persian" else "english")
         }
+        previousWord = ""
         _state.update {
             withResolvedTarget(it.copy(
                 language = language,
@@ -679,14 +764,17 @@ class VoiceImeController(
             ))
         }
         refreshSuggestions()
+        if (_state.value.translateEnabled) startTranslationPrefetch()
     }
 
     /** Persists the user's explicit typing layout (Latin/Persian) independent from auto-detected speech language. */
     fun setTypingLayout(layout: ImeTypingLayout) {
         if (disposed) return
         preferences.setKeyboardLayout(if (layout == ImeTypingLayout.Persian) "persian" else "english")
+        previousWord = ""
         _state.update { it.copy(typingLayout = layout) }
         refreshSuggestions()
+        if (_state.value.translateEnabled) startTranslationPrefetch()
     }
 
     /** Advertises the focused field's editor action/input type so Enter and default pages can adapt. */
@@ -709,6 +797,7 @@ class VoiceImeController(
         if (enabled && translateCatalog == null) return
         preferences.setKeyboardTranslateEnabled(enabled)
         _state.update { withResolvedTarget(it.copy(translateEnabled = enabled)) }
+        if (enabled) startTranslationPrefetch() else stopTranslationPrefetch()
     }
 
     fun toggleTranslate() = setTranslateEnabled(!_state.value.translateEnabled)
@@ -721,6 +810,7 @@ class VoiceImeController(
         }
         preferences.setKeyboardTranslateTarget(target?.code)
         _state.update { withResolvedTarget(it.copy(translateTarget = target)) }
+        if (_state.value.translateEnabled) startTranslationPrefetch()
     }
 
     fun setNumberRow(enabled: Boolean) {
@@ -768,6 +858,7 @@ class VoiceImeController(
         insertedText += text
         sessionInsertedBase = insertedText
         currentWord = ""
+        previousWord = ""
         refreshSuggestions()
     }
 
@@ -820,6 +911,7 @@ class VoiceImeController(
         if (suggestionEngine.learn(word, isPersianTyping())) {
             preferences.setUserDictionary(suggestionEngine.exportUserWords())
         }
+        previousWord = SuggestionEngine.normalizeWord(word).orEmpty()
         currentWord = ""
         refreshSuggestions()
     }
@@ -867,6 +959,8 @@ class VoiceImeController(
         if (disposed) return
         abortDictationForEdit()
         resetWord(learn = true)
+        previousWord = ""
+        refreshSuggestions()
         val performed = input.sendEnter()
         if (performed) {
             // Editor action submitted/navigated; don't track a phantom newline span.
@@ -915,6 +1009,7 @@ class VoiceImeController(
                 presentationRevision = it.presentationRevision + 1,
             ))
         }
+        if (_state.value.translateEnabled) startTranslationPrefetch()
     }
 
     /**
@@ -932,6 +1027,7 @@ class VoiceImeController(
         committed = ""
         partial = ""
         currentWord = ""
+        previousWord = ""
         _state.update {
             it.copy(
                 listening = false, preparing = false, translating = false,
@@ -1007,6 +1103,7 @@ class VoiceImeController(
         if (disposed) return
         disposed = true
         cancelLive()
+        stopTranslationPrefetch()
         copyJob?.cancel()
         copyJob = null
         try { engine?.close() } catch (_: Throwable) { }

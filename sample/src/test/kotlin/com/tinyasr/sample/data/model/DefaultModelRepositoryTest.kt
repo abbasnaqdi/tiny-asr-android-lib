@@ -455,4 +455,36 @@ class DefaultModelRepositoryTest {
         assertFalse(m.delete("unknown"))
     }
 
+
+    @Test fun downloadFallsBackToNextMirrorWhenPrimaryFails() = runTest {
+        startServer(status = 503)
+        val backupDir = File.createTempFile("tinyasr-backup", "").apply { delete(); mkdirs() }
+        val backup = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        backup.createContext("/") { ex ->
+            ex.sendResponseHeaders(200, gz.size.toLong())
+            ex.responseBody.use { it.write(gz) }
+        }
+        backup.start()
+        try {
+            val repo = DefaultModelRepository(
+                catalog = catalog,
+                modelDirectory = dir,
+                baseUrl = "http://127.0.0.1:${server.address.port}",
+                networkAllowed = true,
+                downloader = Downloader(connectTimeoutMs = 2000, readTimeoutMs = 4000),
+                assetOpener = null,
+                spaceProvider = { Long.MAX_VALUE },
+                ioDispatcher = Dispatchers.IO,
+                fallbackBases = { _, primary -> listOf(primary, "http://127.0.0.1:${backup.address.port}/") },
+            )
+            val events = mutableListOf<DownloadProgress>()
+            val installed = repo.ensurePack("p1") { events.add(it) }
+            assertArrayEquals(raw, File(installed.path).readBytes())
+            assertTrue(requests.get() > 0)
+            assertTrue(events.any { it.phase == DownloadPhase.DONE })
+        } finally {
+            backup.stop(0)
+            backupDir.deleteRecursively()
+        }
+    }
 }

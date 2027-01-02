@@ -12,9 +12,9 @@ class DownloadException(message: String, cause: Throwable? = null) : Exception(m
 
 /** Minimal resumable HTTP(S) downloader for model assets (redirects, Range resume, progress, cancellation). */
 class Downloader(
-    private val connectTimeoutMs: Int = 15_000,
+    private val connectTimeoutMs: Int = 20_000,
     private val readTimeoutMs: Int = 60_000,
-    private val totalTimeoutMs: Long = 10 * 60 * 1000L,
+    private val totalTimeoutMs: Long = 30 * 60 * 1000L,
 ) {
     private fun isAllowedUrl(url: URL): Boolean {
         if (url.protocol == "https") return true
@@ -68,7 +68,7 @@ class Downloader(
                 conn.connectTimeout = connectTimeoutMs
                 conn.readTimeout = readTimeoutMs
                 conn.useCaches = false
-                conn.setRequestProperty("User-Agent", "tinyasr-android/1.0")
+                conn.setRequestProperty("User-Agent", "nava-android/1.0")
                 conn.setRequestProperty("Accept-Encoding", "identity")
                 if (existing > 0) conn.setRequestProperty("Range", "bytes=$existing-")
                 val code = conn.responseCode

@@ -31,6 +31,6 @@ tools/rust-coverage.sh >/tmp/rust-coverage.log
 python3 tools/coverage_summary.py --gate --modules library,sample,rust
 echo "==> native + AAR verification"
 tools/verify-native.sh
-LATEST_AAR="$(ls -1t releases/tinyasr-android-*.aar 2>/dev/null | head -1 || true)"
+LATEST_AAR="$(ls -1t releases/nava-android-*.aar releases/tinyasr-android-*.aar 2>/dev/null | head -1 || true)"
 if [ -n "$LATEST_AAR" ]; then tools/verify-aar.sh "$LATEST_AAR"; fixtures_dir="$ROOT/build/device-assets/models"; fi
 echo "==> full release gate OK"

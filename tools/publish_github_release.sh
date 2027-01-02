@@ -12,7 +12,7 @@ REPO="${GITHUB_REPOSITORY:-abbasnaqdi/tiny-asr-android-lib}"
 TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
 shopt -s nullglob
 FILES=("$DIR"/tinyasr-* "$DIR/SHA256SUMS")
-[ "${#FILES[@]}" -gt 0 ] && [ -f "$DIR/tinyasr-android-$VERSION.aar" ] || {
+[ "${#FILES[@]}" -gt 0 ] && [ -f "$DIR/nava-android-$VERSION.aar" ] || {
   echo "No staged release files for $VERSION in $DIR; run tools/stage_release_assets.sh $VERSION first." >&2; exit 1; }
 
 if [ -z "$TOKEN" ]; then

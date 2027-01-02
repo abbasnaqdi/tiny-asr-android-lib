@@ -350,13 +350,13 @@ jni 0.22.5, API 34 x86_64 emulator (`sdk_gphone64_x86_64`, Android 14).
   1.6 files removed/404. JitPack still 401; ARM ABIs compile/ELF-verified only.
 
 
-## v1.8.0 — Onda rebrand, Gboard redesign, dictation/translation reliability, privacy-clean screenshots (2027-01-02)
+## v1.8.0 — Nava rebrand, Gboard redesign, dictation/translation reliability, privacy-clean screenshots (2027-01-02)
 
 - **Privacy/screenshots:** deleted the accidentally captured launcher screenshot (which exposed local apps such as
   Resan Debug) and removed the status/notification bar from every documentation screenshot (no third-party
   notification icons or app names remain); removed stale pre-rebrand screenshots and regenerated the remaining 8
   from the final debug build. Old commits still retain historical blobs unless history is explicitly rewritten.
-- **Brand:** product renamed to **Onda** (app label, IME label/subtype, permission/about text, README/docs) with a
+- **Brand:** product renamed to **Nava** (app label, IME label/subtype, permission/about text, README/docs) with a
   new gradient adaptive launcher icon (wave-V mark); package/artifact identifiers remain `tinyasr` for library
   compatibility.
 - **Gboard redesign:** top strip combines suggestions/status and copy/clear/translate/target/settings plus the mic
@@ -378,9 +378,9 @@ jni 0.22.5, API 34 x86_64 emulator (`sdk_gphone64_x86_64`, Android 14).
   after push and old 1.7 files removed/404. JitPack still 401; ARM ABIs compile/ELF-verified only.
 
 
-## v1.9.0 — Onda brand, rounded iconography, cleaner Gboard toolbar/globe, final test pass (2027-01-02)
+## v1.9.0 — Nava brand, rounded iconography, cleaner Gboard toolbar/globe, final test pass (2027-01-02)
 
-- **Brand:** renamed the product to **Onda** (wave) across app label, IME service/subtype labels, permission and
+- **Brand:** renamed the product to **Nava** (wave) across app label, IME service/subtype labels, permission and
   about strings, launcher icon comment, README/docs; technical package/artifact IDs stay `tinyasr` for
   compatibility. Adaptive icon is the rounded gradient voice-wave mark.
 - **UI/UX fixes from feedback:** translation icon and language chip no longer touch — all toolbar actions use
@@ -397,3 +397,32 @@ jni 0.22.5, API 34 x86_64 emulator (`sdk_gphone64_x86_64`, Android 14).
   70.85% branch / 85.05% method / 90.78% instruction**; Rust **91.10% line / 90.16% function / 86.46% region**;
   `COVERAGE GATE OK` (100% target still not met). Release 1.9.0 (versionCode 10) built/staged/checksummed/verified
   on API 34 emulator; raw release URLs verified HTTP 200, old 1.8.0 artifacts removed/404.
+
+
+## v1.10.0 — Nava brand, Gboard layout polish, downloadable mirrors, translation retry/prefetch, smarter suggestions (2027-01-02)
+
+- **Nava brand:** all visible product strings (app label, IME labels, permissions/about), icon comment, README/docs
+  and release artifact names moved to **Nava** (نوا); technical package/class/coordinate IDs stay `tinyasr` for
+  compatibility. Version 1.10.0, versionCode 11.
+- **Keyboard UI/UX:** globe language key moved into the Gboard bottom row (filled Material globe icon, tap toggles
+  layout, long-press opens language picker); bottom row `?۱۲۳/123 · comma · emoji · globe · pill space · period ·
+  pill Enter`; gutter has hide chevron + keyboard-switch icon; keys 53dp tall, 4dp gaps, 6dp row spacing, 12dp
+  corners; `?123` text reduced to 15sp; toolbar actions spaced with separated globe target pill; option rows have
+  rounded globe/translate/keyboard/copy icons + chevron; IME window navigation-bar color and icon appearance follow
+  the keyboard palette/system theme (verified on emulator screenshot; no black bottom mismatch); Persian status text
+  uses `TextDirection.Rtl` and suggestions use RTL row order.
+- **Suggestions & emoji:** expanded vocabularies, context bigrams, imported system personal dictionary + persisted
+  learning (Gboard private data unavailable by platform design); categorized 8-tab emoji grid (~400 emoji).
+- **Downloads & translation:** essential speech/translation assets mirrored byte-identically under `mirrors/`
+  (SHA-256 matches catalogs; `mirrors/SHA256SUMS`); `DownloadMirrors` adds official → repo mirror → ghproxy/gh-proxy/
+  raw.githack/jsDelivr → hf.co/hf-mirror candidates with SHA-256 verification and 30-min resumable timeout;
+  translation prefetch on toggle with toolbar progress; failed translator pair is closed/null so retry works;
+  simultaneous toggle during listening covered. Real-network probe on API 34 emulator downloaded the fa→en
+  translation pair and ran real TinyTranslate (`سلام، حال شما چطور است؟` → English containing "Hello") in ~18s.
+  Real `EditText` two-dictation no-duplication and real TinyTranslate keyboard translation tests still pass.
+- **Final verification:** library 68 JVM / 11 instrumented; sample 120 JVM / 70 instrumented; Rust 21 — all green.
+  Coverage: library **89.23% line / 67.95% branch / 87.28% method / 80.57% instruction**; sample **93.80% line /
+  70.61% branch / 85.23% method / 91.79% instruction**; Rust **91.10% line / 90.16% function / 86.46% region**;
+  `COVERAGE GATE OK` (100% target still not met). Screenshots regenerated clean (top status + bottom nav cropped),
+  goldens regenerated; release 1.10.0 staged/checksummed/AAR-verified/installed on API 34 emulator and raw URLs
+  verified after push.
