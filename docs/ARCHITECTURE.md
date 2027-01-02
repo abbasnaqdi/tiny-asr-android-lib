@@ -6,7 +6,7 @@
 | --- | --- |
 | `library/` | **Engine-only Android wrapper** around vendored TinyASR (speech) and TinyTranslate (translation) Rust engines: public API (`com.tinyasr.android`), JNI bridges, native workers, file/live pipelines, audio decoding/resampling, static catalogs, LID mapping, typed errors/events. **No HTTP, no downloads, no model storage, no network permission.** |
 | `native/` | Rust crate `tinyasr-jni` (`libtinyasr.so`) with safe handle layers, panic-safe JNI exports (`jni 0.22`), Kaiser-sinc resampler, big-core affinity helper, vendored `third_party/tinyasr` (`c2e03f2`) and `third_party/tinytranslate` (`7a5531c`), each with `UPSTREAM_REVISION` + LICENSE. |
-| `sample/` | Reference Android app: clean Gboard/Google Material Compose UI, app-owned speech + translation model repository/downloader/storage, persisted preferences, localized English/Persian resources, and the **TinyASR Voice** system keyboard (`InputMethodService`). |
+| `sample/` | Reference Android app: clean Gboard/Google Material Compose UI, app-owned speech + translation model repository/downloader/storage, persisted preferences, localized English/Persian resources, and the **Onda Voice** system keyboard (`InputMethodService`). |
 | `catalog/` | Verified static catalogs: `tinyasr-catalog.json` (38 packs/components from HF pinned revision) and `tinytranslate-catalog.json` (82 languages / 247 modular packs from pinned GitHub commit); sizes + SHA-256 checksums. |
 | `tools/` | Reproducible catalog/fixture/coverage/build/release scripts. |
 | `releases/` | Direct-download release artifacts (APK, universal AAR, JAR, SHA256SUMS), rebuilt locally without GitHub Actions. |

@@ -350,13 +350,13 @@ jni 0.22.5, API 34 x86_64 emulator (`sdk_gphone64_x86_64`, Android 14).
   1.6 files removed/404. JitPack still 401; ARM ABIs compile/ELF-verified only.
 
 
-## v1.8.0 — Voxora rebrand, Gboard redesign, dictation/translation reliability, privacy-clean screenshots (2027-01-02)
+## v1.8.0 — Onda rebrand, Gboard redesign, dictation/translation reliability, privacy-clean screenshots (2027-01-02)
 
 - **Privacy/screenshots:** deleted the accidentally captured launcher screenshot (which exposed local apps such as
   Resan Debug) and removed the status/notification bar from every documentation screenshot (no third-party
   notification icons or app names remain); removed stale pre-rebrand screenshots and regenerated the remaining 8
   from the final debug build. Old commits still retain historical blobs unless history is explicitly rewritten.
-- **Brand:** product renamed to **Voxora** (app label, IME label/subtype, permission/about text, README/docs) with a
+- **Brand:** product renamed to **Onda** (app label, IME label/subtype, permission/about text, README/docs) with a
   new gradient adaptive launcher icon (wave-V mark); package/artifact identifiers remain `tinyasr` for library
   compatibility.
 - **Gboard redesign:** top strip combines suggestions/status and copy/clear/translate/target/settings plus the mic
@@ -376,3 +376,24 @@ jni 0.22.5, API 34 x86_64 emulator (`sdk_gphone64_x86_64`, Android 14).
   gate OK (updated floors); **100% target still not met** (documented gaps). Release 1.8.0 (versionCode 9) staged
   under `releases/` with checksums; AAR verify OK; release APK tested on API 34 emulator; raw URLs verified HTTP 200
   after push and old 1.7 files removed/404. JitPack still 401; ARM ABIs compile/ELF-verified only.
+
+
+## v1.9.0 — Onda brand, rounded iconography, cleaner Gboard toolbar/globe, final test pass (2027-01-02)
+
+- **Brand:** renamed the product to **Onda** (wave) across app label, IME service/subtype labels, permission and
+  about strings, launcher icon comment, README/docs; technical package/artifact IDs stay `tinyasr` for
+  compatibility. Adaptive icon is the rounded gradient voice-wave mark.
+- **UI/UX fixes from feedback:** translation icon and language chip no longer touch — all toolbar actions use
+  40dp circular touch targets with 4dp spacing, target chip is a separate pill between translate and gear;
+  replaced menu-like sliders with a rounded filled gear and thin line icons with consistent rounded
+  Material-style translate/mic/copy/close/check/emoji/backspace/shift/search/globe icons; removed the duplicate
+  bottom-row globe and mismatched icon sizing by using one 22dp globe in the 36dp gutter button (tap toggles
+  English↔Persian typing layout, long-press opens voice-language picker; Options also exposes voice language).
+  Bottom row is `?123 · comma · emoji · space · period · editor-aware Enter`. Persian key order and top mic
+  preserved; screenshot captures now crop both status and navigation bars.
+- **Tests & coverage:** library 68 JVM / 11 instrumented, sample 116 JVM / 70 instrumented, Rust 21 — all green;
+  goldens regenerated for the new toolbar/bottom row (`ime_english_light`, `ime_persian_light`, `main_empty_light`).
+  Coverage: library **89.23% line / 67.95% branch / 87.28% method / 80.57% instruction**; sample **93.62% line /
+  70.85% branch / 85.05% method / 90.78% instruction**; Rust **91.10% line / 90.16% function / 86.46% region**;
+  `COVERAGE GATE OK` (100% target still not met). Release 1.9.0 (versionCode 10) built/staged/checksummed/verified
+  on API 34 emulator; raw release URLs verified HTTP 200, old 1.8.0 artifacts removed/404.

@@ -472,6 +472,7 @@ fun VoiceImePanel(
                             strings = strings,
                             actions = effectiveActions,
                             kb = kb,
+                            onToggleLayout = toggleLayout,
                             onOpenLanguages = {
                                 overlay = ImeOverlay.VoiceLanguages
                                 query = ""
@@ -510,6 +511,7 @@ private fun KeyboardToolbar(
         val veryCompact = maxWidth < 360.dp
         Row(
             Modifier.fillMaxSize().padding(horizontal = if (compact) 4.dp else 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
@@ -640,7 +642,6 @@ private fun ToolbarMicButton(state: VoiceImeState, strings: ImeStrings, kb: Gboa
     val desc = if (busy) strings.micStop() else strings.micStart()
     Box(
         Modifier
-            .padding(start = 2.dp)
             .size(40.dp)
             .clip(CircleShape)
             .background(if (busy) kb.accent else kb.accent.copy(alpha = 0.14f))
@@ -666,16 +667,17 @@ private fun BottomGutter(
     strings: ImeStrings,
     actions: ImePanelActions,
     kb: GboardKeyboardPalette,
+    onToggleLayout: () -> Unit,
     onOpenLanguages: () -> Unit,
 ) {
     val view = LocalView.current
     Row(
-        Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 8.dp),
+        Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
-                .size(34.dp)
+                .size(36.dp)
                 .clip(CircleShape)
                 .clickable(role = Role.Button) {
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -685,29 +687,29 @@ private fun BottomGutter(
                 .semantics { contentDescription = strings.hide(); role = Role.Button },
             contentAlignment = Alignment.Center,
         ) {
-            AppIcon(AppIcons.chevronDown(kb.subtleText), kb.subtleText, Modifier.size(20.dp))
+            AppIcon(AppIcons.chevronDown(kb.subtleText), kb.subtleText, Modifier.size(22.dp))
         }
         Spacer(Modifier.weight(1f))
         Box(
             Modifier
-                .size(34.dp)
+                .size(36.dp)
                 .clip(CircleShape)
                 .combinedClickable(
                     role = Role.Button,
                     onClick = {
                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        onOpenLanguages()
+                        onToggleLayout()
                     },
                     onLongClick = {
                         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                        actions.onCycleLanguage()
+                        onOpenLanguages()
                     },
                 )
-                .testTag("ime_language_button")
-                .semantics { contentDescription = strings.languageButtonLabel(); role = Role.Button },
+                .testTag("ime_layout_key")
+                .semantics { contentDescription = strings.switchLayout(); role = Role.Button },
             contentAlignment = Alignment.Center,
         ) {
-            AppIcon(AppIcons.globe(kb.subtleText), kb.subtleText, Modifier.size(20.dp))
+            AppIcon(AppIcons.globe(kb.subtleText), kb.subtleText, Modifier.size(22.dp))
         }
     }
 }
@@ -1662,19 +1664,9 @@ private fun BottomRow(
     onOpenLanguages: (() -> Unit)? = null,
 ) {
     KeyRow {
-        ImeIconKey(
-            icon = AppIcons.globe(kb.specialKeyText),
-            contentDescription = strings.switchLayout(),
-            modifier = Modifier.weight(1.1f),
-            kb = kb,
-            special = true,
-            onClick = onLayoutToggle,
-            onLongClick = onOpenLanguages,
-            tag = "ime_layout_key",
-        )
         ImeKey(
             label = "?123",
-            modifier = Modifier.weight(1.25f),
+            modifier = Modifier.weight(1.35f),
             contentDescription = strings.numbersKey(),
             kb = kb,
             special = true,
@@ -1683,7 +1675,7 @@ private fun BottomRow(
         )
         ImeKey(
             label = commaLabel,
-            modifier = Modifier.weight(0.85f),
+            modifier = Modifier.weight(0.9f),
             kb = kb,
             alternates = if (commaLabel == "،") listOf("؛", ":") else listOf(";", ":"),
             onAlternate = { actions.onKey(it) },
@@ -1699,7 +1691,7 @@ private fun BottomRow(
             tag = "ime_bottom_emoji_key",
         )
         ImeSpaceBar(
-            modifier = Modifier.weight(3.1f),
+            modifier = Modifier.weight(3.3f),
             label = spaceLabel,
             contentDescription = strings.space(),
             kb = kb,

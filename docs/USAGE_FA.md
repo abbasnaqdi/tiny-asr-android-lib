@@ -10,13 +10,13 @@
 (`DefaultModelRepository`) است و کتابخانه فقط فایل‌های محلی را از طریق `ModelSource` / `TranslateModelSource`
 می‌گیرد. کتابخانه هیچ مجوز اینترنت یا کد شبکه ندارد.
 
-## ۱) فایل‌های آماده (نسخهٔ 1.8.0)
+## ۱) فایل‌های آماده (نسخهٔ 1.9.0)
 
 در پوشهٔ `releases/` مخزن:
 
-- APK سمپل: `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.8.0.apk`
-- AAR یونیورسال: `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.8.0.aar`
-- JAR کلاس‌ها/کاتالوگ‌ها: `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.8.0.jar`
+- APK سمپل: `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.9.0.apk`
+- AAR یونیورسال: `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.9.0.aar`
+- JAR کلاس‌ها/کاتالوگ‌ها: `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.9.0.jar`
 - چک‌سام‌ها: `releases/SHA256SUMS`
 
 ## ۲) استفاده در کاتلین — تشخیص گفتار
@@ -133,9 +133,9 @@ translator.close()
   مقصد؛ پیش‌فرض **خودکار (زبان مقابل)** است (فارسی↔انگلیسی و در غیر این صورت انگلیسی) و همهٔ ۸۲ زبان هم با
   جستجو قابل انتخاب‌اند. پس از پایان رونویسی فایل یا ضبط، متن با TinyTranslate (beam 4) ترجمه و در کارت
   ترجمه با دکمهٔ کپی جداگانه نمایش داده می‌شود. انتخاب زبان مقصد برابر با مبدأ پیام محلی‌شده نشان می‌دهد.
-- **کیبورد صوتی TinyASR Voice** (`InputMethodService`، کاملاً Compose):
+- **کیبورد صوتی Onda Voice** (`InputMethodService`، کاملاً Compose):
   1. برنامه → Settings → Voice typing keyboard → **Enable keyboard**.
-  2. **Choose keyboard** (یا دکمهٔ انتخاب کیبورد در هر فیلد متنی) و انتخاب TinyASR Voice.
+  2. **Choose keyboard** (یا دکمهٔ انتخاب کیبورد در هر فیلد متنی) و انتخاب Onda Voice.
   3. چیدمان Gboard-مانند: کلیدهای بزرگ ۵۰dp، ردیف اعداد ۱ تا ۰ در بالا (پیش‌فرض روشن، قابل تغییر در تنظیمات
      کیبورد و برنامه)، انگلیسی QWERTY با Shift/Caps Lock (نقطهٔ نشانگر Caps)، بزرگ‌نویسی خودکار ابتدای جمله و
      دو Space پشت‌سرهم → نقطه، چیدمان کامل فارسی (۳۲ حرف شامل ژ) با صفحات اعداد/نمادهای فارسی (`؟ ؛ ، « » ٪`)
@@ -195,7 +195,7 @@ translator.close()
 - مانیفست فقط از HTTPS (یا localhost برای تست) با محدودیت حجم ۲MB، مهلت کلی، ریدایرکت محدود، اعتبارسنجی
   سخت‌گیرانهٔ نام فایل/شناسه/هش/namespace/تکراری‌نبودن و اپوک کاتالوگ پذیرفته می‌شود. جزئیات کامل: `docs/MODEL_UPDATES.md`.
 
-## ۶.۵) افزوده‌های نسخهٔ 1.8.0
+## ۶.۵) افزوده‌های نسخهٔ 1.9.0
 
 - **نوار پیشنهاد و تصحیح خودکار سبک:** بالای کیبورد سه پیشنهاد واژه نمایش داده می‌شود (واژگان پایهٔ فارسی/انگلیسی + دیکشنری شخصی که از تایپ شما یاد گرفته و ذخیره می‌شود)؛ با لمس پیشنهاد، واژهٔ فعلی جایگزین و فاصله اضافه می‌شود و چند غلط رایج انگلیسی/فارسی هنگام Space تصحیح می‌شوند.
 - **ایموجی:** از صفحهٔ نمادها دکمهٔ ایموجی، صفحهٔ ۴۸ ایموجی رایج را باز می‌کند.

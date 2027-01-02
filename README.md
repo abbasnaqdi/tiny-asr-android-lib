@@ -1,4 +1,4 @@
-# Voxora — on-device voice keyboard, speech recognition & translation for Android
+# Onda — on-device voice keyboard, speech recognition & translation for Android
 
 On-device multilingual speech recognition **and optional on-device translation** for Android, wrapping the
 official [TinyASR](https://github.com/dkaraush/tinyasr) (`c2e03f2`) and
@@ -10,7 +10,7 @@ app side. No cloud service; audio, transcripts and translated text stay on the d
   It contains **no downloader, no model storage, no network permission**.
 - **Sample app owns models + UI + keyboard.** `sample/` resolves/downloads/verifies/stores models, provides a
   clean Gboard/Google Material Compose UI (English/Persian, RTL), optional translation UI, and ships
-  **TinyASR Voice**, a full Gboard-style Compose system keyboard (typing + offline voice typing + optional
+  **Onda Voice**, a full Gboard-style Compose system keyboard (typing + offline voice typing + optional
   speech translation).
 - **Speech catalog:** 38 model packs, 100 language/script entries, 94 canonical codes, 73 base languages
   (TinyLID detects 78 languages + `other`).
@@ -36,28 +36,28 @@ app side. No cloud service; audio, transcripts and translated text stay on the d
   are fetched at the latest version when first used. See [`docs/MODEL_UPDATES.md`](docs/MODEL_UPDATES.md).
 - **ABIs:** prebuilt `arm64-v8a`, `armeabi-v7a` (NEON), `x86_64`; minSdk 26, target/compileSdk 37.1.
 
-| Empty (Voxora) | Gboard-style keyboard | Standard Persian Gboard layout | Settings |
+| Empty (Onda) | Gboard-style keyboard | Standard Persian Gboard layout | Settings |
 | --- | --- | --- | --- |
 | ![empty](docs/screenshots/01_empty_light.png) | ![keyboard](docs/screenshots/12_voice_keyboard_light.png) | ![persian keyboard](docs/screenshots/17_voice_keyboard_persian_light.png) | ![settings](docs/screenshots/04_settings_light.png) |
 | ![translate kb](docs/screenshots/14_voice_keyboard_translate_light.png) | ![options](docs/screenshots/15_voice_keyboard_options_light.png) | ![settings updates](docs/screenshots/18_settings_model_updates_light.png) | ![search](docs/screenshots/19_voice_keyboard_language_search_light.png) |
 | Translation toggle + target chip | Keyboard options | Installed models & storage | In-keyboard language search |
 
-Screenshots are captured with the status/notification bar removed so no third-party apps or notifications leak.
+Screenshots are captured with both the status/notification bar and the Android navigation bar cropped out, so no third-party apps or notifications leak.
 
-## Direct downloads (v1.8.0, no GitHub Actions needed)
+## Direct downloads (v1.9.0, no GitHub Actions needed)
 
 Committed under [`releases/`](releases/README.md); raw base URL:
 `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/`
 
 | File | Size | Description |
 | --- | --- | --- |
-| [`tinyasr-sample-1.8.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.8.0.apk) | 16.6 MB | Installable sample APK (debug-key signed; speech + translation models downloaded in-app) |
-| [`tinyasr-android-1.8.0.aar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.8.0.aar) | 3.54 MB | Universal engine AAR (all 3 ABIs + static catalogs for speech & translation) |
-| [`tinyasr-android-1.8.0.jar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.8.0.jar) | 460 KB | Classes + catalog resources (`classes.jar` extracted from AAR) |
+| [`tinyasr-sample-1.9.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.9.0.apk) | 16.6 MB | Installable sample APK (debug-key signed; speech + translation models downloaded in-app) |
+| [`tinyasr-android-1.9.0.aar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.9.0.aar) | 3.54 MB | Universal engine AAR (all 3 ABIs + static catalogs for speech & translation) |
+| [`tinyasr-android-1.9.0.jar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.9.0.jar) | 460 KB | Classes + catalog resources (`classes.jar` extracted from AAR) |
 | [`SHA256SUMS`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/SHA256SUMS) | — | Checksums (`sha256sum -c` passes) |
 
 GitHub Actions were removed (account billing lock; no Actions/payment used). A GitHub Release object can be
-created manually via the web UI or with `GH_TOKEN=... tools/publish_github_release.sh 1.8.0 v1.8.0` (free
+created manually via the web UI or with `GH_TOKEN=... tools/publish_github_release.sh 1.9.0 v1.9.0` (free
 fine-grained PAT). JitPack still returns 401 for this public repo; use the direct files or local Maven.
 
 ## Quick start (library)
@@ -263,9 +263,9 @@ tools/    catalog/fixtures/tests/coverage/build/release scripts
 export PATH="$HOME/.cargo/bin:$PATH"
 python3 tools/fetch_test_assets.py smoke
 python3 tools/fetch_test_assets.py translate fa en
-./build.sh --version 1.8.0                 # native verify, tests, AAR, dist variants, sizes doc
+./build.sh --version 1.9.0                 # native verify, tests, AAR, dist variants, sizes doc
 ./gradlew :sample:assembleRelease          # sample APK
-tools/stage_release_assets.sh 1.8.0        # stage releases/ (APK, universal AAR, JAR, SHA256SUMS)
+tools/stage_release_assets.sh 1.9.0        # stage releases/ (APK, universal AAR, JAR, SHA256SUMS)
 TASKS=":library:connectedDebugAndroidTest :sample:connectedDebugAndroidTest" tools/run-instrumented-tests.sh
 ```
 
@@ -275,16 +275,31 @@ TASKS=":library:connectedDebugAndroidTest :sample:connectedDebugAndroidTest" too
   `InputConnection` helper tests, model-update settings/banner/confirmation/FastSheet, ViewModel end-to-end with
   real ASR + TinyTranslate + manifest persistence), **21** Rust wrapper unit tests.
 - Coverage measured (unit + instrumentation merged, JaCoCo 0.8.16): library **89.23% line / 67.95% branch /
-  87.28% method / 80.57% instruction**; sample **93.52% line / 70.92% branch / 85.13% method /
-  90.68% instruction**; Rust wrapper (`native/src`, llvm-cov) **91.10% line / 90.16% function / 86.46% region**.
+  87.28% method / 80.57% instruction**; sample **93.62% line / 70.85% branch / 85.05% method /
+  90.78% instruction**; Rust wrapper (`native/src`, llvm-cov) **91.10% line / 90.16% function / 86.46% region**.
   **The 100% coverage target is not yet met**; gaps are documented in [`docs/TESTING.md`](docs/TESTING.md)
   and regression floors in `tools/coverage-policy.json` pass. No files are excluded.
-- Release APK 1.8.0 verified on the API 34 x86_64 emulator: Auto detected Persian and TinyTranslate produced
+- Release APK 1.9.0 verified on the API 34 x86_64 emulator: Auto detected Persian and TinyTranslate produced
   English on-device, Gboard keyboard typing/number row/translation toggle/target options/Persian layout/in-keyboard
   language search, settings persistence across recreation, live model-update check against the published HTTPS
   manifest, and transactional update/rollback/journal/recovery tests with a real local HTTP server. ARM ABIs are
   compiled and ELF-verified (35 JNI exports, 16 KB aligned) but not run on physical ARM hardware here.
-- **v1.8.0 full-codebase council review:** a four-specialist review council (Gboard UX, codebase security/
+- **Onda brand & UI/UX polish (v1.9.0):** product renamed to **Onda** (wave) with the rounded gradient voice-wave
+  adaptive icon; all visible app/IME/about/docs text updated (technical package/artifact names stay `tinyasr`).
+  Rounded filled Material-style gear/copy/check/translate icons and rounded stroke mic/globe/emoji/backspace/
+  shift/search icons at consistent optical sizes; toolbar actions are evenly spaced 40dp circular targets with a
+  separate target-chip pill so translation and language controls no longer touch; one matching 22dp globe in the
+  bottom gutter (tap toggles English↔Persian typing layout, long-press opens the all-language voice picker; the
+  duplicate bottom-row globe was removed) and pure Gboard bottom row (`?123 · comma · emoji · space · period ·
+  editor Enter`); Gboard Persian key rows, top mic, suggestion strip, key press popup bubbles, haptics and key
+  shadows preserved; documentation screenshots cropped clean and regenerated.
+- **Voice dictation & translation fixes (v1.9.0):** replaced composing-span updates that corrupted/replaced the
+  previous committed word on real Android `EditableInputConnection` with verified `replaceBeforeCursor` span
+  tracking for partial/final/translated text; AUTO stays AUTO after detection; suggestions reset with dictation;
+  real `EditText` + real TinyTranslate integration tests verify Persian→English keyboard translation and two
+  consecutive dictations without duplication (`ImeRealTranslationTest`); keyboard light/dark now follows the
+  **system** theme independently of the app's manual theme.
+- **v1.9.0 full-codebase council review:** a four-specialist review council (Gboard UX, codebase security/
   correctness, QA/coverage, product/UI) audited the entire repository; all High/Medium findings were fixed:
   native model/session lifetime ordering + `awaitLiveSessionClosed`, AUTO switch-before-lock fix, canonical
   language/files handling, persisted-manifest anti-rollback under shared lock, batch journal/commit-marker crash

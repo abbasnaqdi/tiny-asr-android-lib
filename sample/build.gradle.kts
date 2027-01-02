@@ -17,8 +17,8 @@ android {
         applicationId = "com.tinyasr.sample"
         minSdk = 26
         targetSdk = 37
-        versionCode = 9
-        versionName = "1.8.0"
+        versionCode = 10
+        versionName = "1.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {

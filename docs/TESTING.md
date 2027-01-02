@@ -23,7 +23,7 @@ and `:sample:connectedDebugAndroidTest` (override with `TASKS=...`).
 ## Measured coverage (merged unit + instrumentation, JaCoCo 0.8.16; Rust llvm-cov)
 
 - Kotlin library: **89.23% line / 67.95% branch / 87.28% method / 80.57% instruction** (2105/2359 lines, 1079/1588 branches, 659/755 methods, 17106/21232 instructions).
-- Sample app: **93.52% line / 70.92% branch / 85.13% method / 90.68% instruction** (6875/7351 lines, 3007/4240 branches, 1448/1701 methods, 63202/69701 instructions).
+- Sample app: **93.62% line / 70.85% branch / 85.05% method / 90.78% instruction** (6943/7416 lines, 3004/4240 branches, 1445/1699 methods, 63616/70077 instructions).
 - Rust wrapper (`native/src`, llvm-cov; vendored third-party engines excluded by regex): **91.10% line / 90.16% function / 86.46% region** (1003/1101 lines, 165/183 functions, 1111/1285 regions). Includes refreshed JNI export coverage from Kotlin JNI tests.
 
 Regression floors live in `tools/coverage-policy.json` and are enforced by

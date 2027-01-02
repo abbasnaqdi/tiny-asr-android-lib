@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Voxora</string>
+    <string name="app_name">Onda</string>
     <string name="auto_label">خودکار</string>
     <string name="detects_language">زبان گفتار را تشخیص می‌دهد</string>
     <string name="choose_language_desc">انتخاب زبان</string>
@@ -98,7 +98,7 @@
     <string name="section_keyboard">کیبورد صوتی</string>
     <string name="keyboard_title">کیبورد تایپ صوتی</string>
     <string name="keyboard_summary">کیبورد کامل شبیه Gboard: انگلیسی یا فارسی تایپ کنید، از ردیف اعداد و نمادها استفاده کنید یا با میکروفون تایپ صوتی آفلاین و ترجمهٔ اختیاری را شروع کنید.</string>
-    <string name="keyboard_info">Voxora Voice یک کیبورد کامل InputMethodService با Jetpack Compose و ارگونومی شبیه Gboard است: کلیدهای بزرگ، چیدمان انگلیسی QWERTY و فارسی، ردیف اعداد اختیاری، Shift/Caps، حذف با نگه‌داشتن (که ضبط فعال را هم لغو می‌کند)، صفحات اعداد و نمادها، انتخابگر زبان تشخیص گفتار برای همهٔ زبان‌ها و کلید ترجمهٔ اختیاری (TinyTranslate با beam 4 و دقت بالا). هیچ متن برند یا پیش‌نمایش تکراری در کیبورد نیست؛ متن دیکته یا ترجمه فقط در فیلد فعال درج می‌شود. مجوز میکروفون یک‌بار از برنامه گرفته می‌شود و مدل‌ها در حافظهٔ برنامه مشترک‌اند.</string>
+    <string name="keyboard_info">Onda Voice یک کیبورد کامل InputMethodService با Jetpack Compose و ارگونومی شبیه Gboard است: کلیدهای بزرگ، چیدمان انگلیسی QWERTY و فارسی، ردیف اعداد اختیاری، Shift/Caps، حذف با نگه‌داشتن (که ضبط فعال را هم لغو می‌کند)، صفحات اعداد و نمادها، انتخابگر زبان تشخیص گفتار برای همهٔ زبان‌ها و کلید ترجمهٔ اختیاری (TinyTranslate با beam 4 و دقت بالا). هیچ متن برند یا پیش‌نمایش تکراری در کیبورد نیست؛ متن دیکته یا ترجمه فقط در فیلد فعال درج می‌شود. مجوز میکروفون یک‌بار از برنامه گرفته می‌شود و مدل‌ها در حافظهٔ برنامه مشترک‌اند.</string>
     <string name="enable_keyboard">فعال‌سازی کیبورد</string>
     <string name="pick_keyboard">انتخاب کیبورد</string>
     <string name="ime_shift">شیفت</string>
@@ -108,13 +108,13 @@
     <string name="ime_language_button">زبان تشخیص گفتار</string>
     <string name="ime_numbers">اعداد و نمادها</string>
     <string name="ime_back_to_letters">بازگشت به حروف</string>
-    <string name="ime_service_label">کیبورد صوتی Voxora</string>
-    <string name="ime_subtype_label">Voxora Voice</string>
+    <string name="ime_service_label">کیبورد صوتی Onda</string>
+    <string name="ime_subtype_label">Onda Voice</string>
     <string name="ime_status_idle">آماده · برای دیکته میکروفون را بزنید</string>
     <string name="ime_status_listening">در حال شنیدن…</string>
     <string name="ime_status_preparing">در حال آماده‌سازی…</string>
     <string name="ime_status_downloading">دانلود %1$s · %2$s / %3$s</string>
-    <string name="ime_status_permission">مجوز میکروفون لازم است — برنامهٔ Voxora را باز کنید</string>
+    <string name="ime_status_permission">مجوز میکروفون لازم است — برنامهٔ Onda را باز کنید</string>
     <string name="ime_status_error">خطا: %1$s</string>
     <string name="ime_open_app">باز کردن برنامه</string>
     <string name="ime_copy">کپی</string>
@@ -133,7 +133,7 @@
     <string name="ime_empty">برای تایپ صحبت کنید…</string>
     <string name="section_model_storage">حافظهٔ مدل‌ها</string>
     <string name="clear_models">پاک کردن مدل‌های دانلودشده</string>
-    <string name="about_text">Voxora · کیبورد صوتی، تشخیص گفتار و ترجمه روی دستگاه</string>
+    <string name="about_text">Onda · کیبورد صوتی، تشخیص گفتار و ترجمه روی دستگاه</string>
     <string name="about_author">برنامهٔ نمونه از عباس نقدی</string>
     <string name="about_github">github.com/abbasnaqdi</string>
     <plurals name="packs_count">

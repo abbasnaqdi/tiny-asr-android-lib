@@ -25,7 +25,7 @@ class MainActivityTest {
 
     @Test fun launchesWithEmptyState() {
         rule.onNodeWithTag("language_pill").assertExists().assertTextContains("Auto")
-        rule.onNodeWithText("Voxora").assertExists()
+        rule.onNodeWithText("Onda").assertExists()
         rule.onNodeWithText("Speak.").assertExists()
         rule.onNodeWithTag("open_file_button").assertExists()
         rule.onNodeWithTag("record_button").assertExists()

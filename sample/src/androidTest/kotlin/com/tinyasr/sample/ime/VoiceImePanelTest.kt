@@ -31,6 +31,11 @@ class VoiceImePanelTest {
 
     private fun strings() = AndroidImeStrings(context)
 
+    private fun openLanguagePicker() {
+        rule.onNodeWithTag("ime_layout_key").performTouchInput { longClick() }
+        rule.waitForIdle()
+    }
+
     private fun startSearch(tag: String = "ime_language_search") {
         rule.onNodeWithTag("ime_language_picker").assertExists()
         rule.onNodeWithTag(tag).performClick()
@@ -111,7 +116,7 @@ class VoiceImePanelTest {
             }
         }
         rule.waitForIdle()
-        rule.onNodeWithTag("ime_language_button").performClick()
+        openLanguagePicker()
         rule.onNodeWithTag("ime_language_picker").assertExists()
         rule.onNodeWithTag("ime_language_auto").assertExists()
         rule.onNodeWithTag("ime_language_en").assertExists()
@@ -130,12 +135,12 @@ class VoiceImePanelTest {
         state = VoiceImeState(status = "Ready", language = Language.GERMAN)
         rule.waitForIdle()
         // reopening shows search cleared; select Automatic
-        rule.onNodeWithTag("ime_language_button").performClick()
+        openLanguagePicker()
         rule.onNodeWithTag("ime_language_search").assertExists()
         rule.onNodeWithTag("ime_language_auto").performClick()
         assertEquals(Language.AUTO, selected)
         // unknown search shows localized empty state; clear via search field X and pick Persian
-        rule.onNodeWithTag("ime_language_button").performClick()
+        openLanguagePicker()
         startSearch()
         typeSearch("zzzz")
         rule.waitForIdle()
@@ -145,14 +150,14 @@ class VoiceImePanelTest {
         rule.onNodeWithTag("ime_language_fa").assertExists().performClick()
         assertEquals(Language.PERSIAN, selected)
         // Persian search keypad works too, and the close button closes the picker
-        rule.onNodeWithTag("ime_language_button").performClick()
+        openLanguagePicker()
         startSearch()
         rule.onNodeWithTag("ime_search_layout_key").performClick()
         typeSearch("فارسی")
         rule.waitForIdle()
         rule.onNodeWithTag("ime_language_fa").assertExists().performClick()
         assertEquals(Language.PERSIAN, selected)
-        rule.onNodeWithTag("ime_language_button").performClick()
+        openLanguagePicker()
         rule.onNodeWithTag("ime_picker_close").performClick()
         rule.onNodeWithTag("ime_language_picker").assertDoesNotExist()
     }
@@ -162,7 +167,7 @@ class VoiceImePanelTest {
             TinyAsrTheme { VoiceImePanel(VoiceImeState(status = "Ready", language = Language.AUTO), languages, s, ImePanelActions()) }
         }
         rule.waitForIdle()
-        rule.onNodeWithTag("ime_language_button").performClick()
+        openLanguagePicker()
         startSearch()
         typeSearch("gerx")
         rule.waitForIdle()
@@ -331,7 +336,7 @@ class VoiceImePanelTest {
         rule.onNodeWithTag("ime_options_language").performClick()
         rule.onNodeWithTag("ime_language_picker").assertExists()
         // Picker replaces the toolbar with a full-height panel and closes via its own close button.
-        rule.onNodeWithTag("ime_language_button").assertDoesNotExist()
+        rule.onNodeWithTag("ime_layout_key").assertDoesNotExist()
         rule.onNodeWithTag("ime_picker_close").performClick()
         rule.onNodeWithTag("ime_language_picker").assertDoesNotExist()
         // translation unavailable + permission needed + error status
@@ -364,7 +369,7 @@ class VoiceImePanelTest {
             TinyAsrTheme { VoiceImePanel(state, languages, strings(), actions, loadTinyTranslateCatalog().languages) }
         }
         rule.waitForIdle()
-        for (tag in listOf("ime_status", "ime_copy_button", "ime_clear_button", "ime_language_button", "ime_translate_toggle", "ime_translate_target_button", "ime_options_button", "ime_hide_button")) {
+        for (tag in listOf("ime_status", "ime_copy_button", "ime_clear_button", "ime_layout_key", "ime_translate_toggle", "ime_translate_target_button", "ime_options_button", "ime_hide_button")) {
             rule.onNodeWithTag(tag).assertExists()
         }
         rule.onNodeWithTag("ime_copy_button").performClick()
@@ -578,11 +583,12 @@ class VoiceImePanelTest {
         rule.onNodeWithTag("ime_suggestion_0").assertTextEquals("hello").performClick()
         rule.onNodeWithTag("ime_suggestion_2").performClick()
         assertEquals(listOf("hello", "here"), suggestions)
-        // Long-press on the language button cycles language instead of opening the picker.
-        rule.onNodeWithTag("ime_language_button").performTouchInput { longClick() }
+        // Long-press on the globe opens the voice-language picker (tap toggles typing layout).
+        rule.onNodeWithTag("ime_layout_key").performTouchInput { longClick() }
         rule.waitForIdle()
-        assertEquals(1, cycles)
-        rule.onNodeWithTag("ime_language_picker").assertDoesNotExist()
+        rule.onNodeWithTag("ime_language_picker").assertExists()
+        rule.onNodeWithTag("ime_picker_close").performClick()
+        assertEquals(0, cycles)
         // Options includes clipboard paste.
         rule.onNodeWithTag("ime_options_button").performClick()
         rule.onNodeWithTag("ime_options_paste").performClick()

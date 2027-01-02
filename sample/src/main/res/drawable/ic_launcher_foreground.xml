@@ -1,7 +1,7 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Stylized Voxora mark: a rounded voice-wave "V" inside a speech bubble arc -->
+    <!-- Stylized Onda mark: a rounded voice-wave "V" inside a speech bubble arc -->
     <path android:pathData="M30,36 L43,70 C44.2,73 48,73 49.5,70 L54,57 L58.5,70 C60,73 63.8,73 65,70 L78,36"
         android:strokeColor="#FFFFFFFF" android:strokeWidth="8"
         android:strokeLineCap="round" android:strokeLineJoin="round" />
