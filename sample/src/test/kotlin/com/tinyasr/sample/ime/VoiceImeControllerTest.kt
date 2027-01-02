@@ -479,11 +479,11 @@ class VoiceImeControllerTest {
         val h = Harness(newScope(), FakeRepository(catalog), catalog)
         h.controller.onMicClick(); advanceUntilIdle()
         val session = h.engine!!.session
-        assertEquals(1, h.input.calls.count { it == "compose:" })
+        assertTrue(h.input.calls.contains("finish"))
         session.emit(AsrEvent.Partial(emptyList(), emptyList(), "", "", "سلام"))
         advanceUntilIdle()
         assertEquals("سلام", h.controller.state.value.transcript)
-        assertEquals("سلام", h.input.lastComposing)
+        assertEquals("سلام", h.input.field)
         assertFalse(h.controller.state.value.copied)
         session.emit(AsrEvent.Commit(emptyList(), "سلام دنیا"))
         advanceUntilIdle()
@@ -774,7 +774,7 @@ class VoiceImeControllerTest {
         assertEquals(listOf("fa->en"), tr.pairs)
         assertEquals(listOf("سلام دنیا|4"), tr.calls)
         assertEquals("translated", controller.state.value.transcript)
-        assertEquals("translated", input.lastComposing)
+        assertEquals("translated", input.field)
         assertTrue(input.calls.contains("finish"))
         // en -> fa automatic opposite
         controller.selectLanguage(Language.ENGLISH)

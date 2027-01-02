@@ -1,4 +1,4 @@
-# TinyASR Android
+# Voxora — on-device voice keyboard, speech recognition & translation for Android
 
 On-device multilingual speech recognition **and optional on-device translation** for Android, wrapping the
 official [TinyASR](https://github.com/dkaraush/tinyasr) (`c2e03f2`) and
@@ -36,32 +36,28 @@ app side. No cloud service; audio, transcripts and translated text stay on the d
   are fetched at the latest version when first used. See [`docs/MODEL_UPDATES.md`](docs/MODEL_UPDATES.md).
 - **ABIs:** prebuilt `arm64-v8a`, `armeabi-v7a` (NEON), `x86_64`; minSdk 26, target/compileSdk 37.1.
 
-| Empty (Google/Gboard light) | Translation result (Auto → Persian→English) | Clean Gboard keyboard | Language sheet (EN/FA pinned) |
+| Empty (Voxora) | Gboard-style keyboard | Standard Persian Gboard layout | Settings |
 | --- | --- | --- | --- |
-| ![empty](docs/screenshots/01_empty_light.png) | ![translate](docs/screenshots/16_translation_result_light.png) | ![keyboard](docs/screenshots/12_voice_keyboard_light.png) | ![lang](docs/screenshots/02_language_sheet_light.png) |
-| ![persian](docs/screenshots/06_persian_result_light.png) | ![dark](docs/screenshots/07_persian_result_dark.png) | ![options](docs/screenshots/15_voice_keyboard_options_light.png) | ![persian keyboard](docs/screenshots/17_voice_keyboard_persian_light.png) |
-| Persian result (RTL) | Dark theme | Keyboard options (full-height panel, number row / translate / target / language / switch keyboard) | Persian Gboard-style layout (digits, all 32 letters incl. ژ) |
-| ![search](docs/screenshots/19_voice_keyboard_language_search_light.png) | ![translate kb](docs/screenshots/14_voice_keyboard_translate_light.png) | ![settings updates](docs/screenshots/18_settings_model_updates_light.png) | ![settings](docs/screenshots/04_settings_light.png) |
-| In-keyboard language search (3-row keypad + live results) | Translation toggle + target chip | Model updates + storage (`All installed models are up to date`) | Settings (updated paragraphing copy) |
+| ![empty](docs/screenshots/01_empty_light.png) | ![keyboard](docs/screenshots/12_voice_keyboard_light.png) | ![persian keyboard](docs/screenshots/17_voice_keyboard_persian_light.png) | ![settings](docs/screenshots/04_settings_light.png) |
+| ![translate kb](docs/screenshots/14_voice_keyboard_translate_light.png) | ![options](docs/screenshots/15_voice_keyboard_options_light.png) | ![settings updates](docs/screenshots/18_settings_model_updates_light.png) | ![search](docs/screenshots/19_voice_keyboard_language_search_light.png) |
+| Translation toggle + target chip | Keyboard options | Installed models & storage | In-keyboard language search |
 
-More screenshots: `docs/screenshots/` (`05_empty_dark.png`, `10_persian_ui_light.png`,
-`11_persian_settings_light.png`, `13_settings_keyboard_light.png`, `08_english_result_light.png`,
-`09_recording_light.png`, `16_translation_result_light.png`).
+Screenshots are captured with the status/notification bar removed so no third-party apps or notifications leak.
 
-## Direct downloads (v1.7.0, no GitHub Actions needed)
+## Direct downloads (v1.8.0, no GitHub Actions needed)
 
 Committed under [`releases/`](releases/README.md); raw base URL:
 `https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/`
 
 | File | Size | Description |
 | --- | --- | --- |
-| [`tinyasr-sample-1.7.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.7.0.apk) | 16.6 MB | Installable sample APK (debug-key signed; speech + translation models downloaded in-app) |
-| [`tinyasr-android-1.7.0.aar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.7.0.aar) | 3.54 MB | Universal engine AAR (all 3 ABIs + static catalogs for speech & translation) |
-| [`tinyasr-android-1.7.0.jar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.7.0.jar) | 460 KB | Classes + catalog resources (`classes.jar` extracted from AAR) |
+| [`tinyasr-sample-1.8.0.apk`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-sample-1.8.0.apk) | 16.6 MB | Installable sample APK (debug-key signed; speech + translation models downloaded in-app) |
+| [`tinyasr-android-1.8.0.aar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.8.0.aar) | 3.54 MB | Universal engine AAR (all 3 ABIs + static catalogs for speech & translation) |
+| [`tinyasr-android-1.8.0.jar`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/tinyasr-android-1.8.0.jar) | 460 KB | Classes + catalog resources (`classes.jar` extracted from AAR) |
 | [`SHA256SUMS`](https://github.com/abbasnaqdi/tiny-asr-android-lib/raw/main/releases/SHA256SUMS) | — | Checksums (`sha256sum -c` passes) |
 
 GitHub Actions were removed (account billing lock; no Actions/payment used). A GitHub Release object can be
-created manually via the web UI or with `GH_TOKEN=... tools/publish_github_release.sh 1.7.0 v1.7.0` (free
+created manually via the web UI or with `GH_TOKEN=... tools/publish_github_release.sh 1.8.0 v1.8.0` (free
 fine-grained PAT). JitPack still returns 401 for this public repo; use the direct files or local Maven.
 
 ## Quick start (library)
@@ -267,28 +263,28 @@ tools/    catalog/fixtures/tests/coverage/build/release scripts
 export PATH="$HOME/.cargo/bin:$PATH"
 python3 tools/fetch_test_assets.py smoke
 python3 tools/fetch_test_assets.py translate fa en
-./build.sh --version 1.7.0                 # native verify, tests, AAR, dist variants, sizes doc
+./build.sh --version 1.8.0                 # native verify, tests, AAR, dist variants, sizes doc
 ./gradlew :sample:assembleRelease          # sample APK
-tools/stage_release_assets.sh 1.7.0        # stage releases/ (APK, universal AAR, JAR, SHA256SUMS)
+tools/stage_release_assets.sh 1.8.0        # stage releases/ (APK, universal AAR, JAR, SHA256SUMS)
 TASKS=":library:connectedDebugAndroidTest :sample:connectedDebugAndroidTest" tools/run-instrumented-tests.sh
 ```
 
-- Tests (all passing locally): **68** library JVM, **11** library instrumented, **116** sample JVM, **67**
+- Tests (all passing locally): **68** library JVM, **11** library instrumented, **116** sample JVM, **70**
   sample instrumented (Compose UI, translation UI incl. auto target, Gboard keyboard panel/search keypad/editor
   actions/auto-cap/double-space/RTL order/Persian symbols+ZWNJ/options/minimal-compact toolbar, real
   `InputConnection` helper tests, model-update settings/banner/confirmation/FastSheet, ViewModel end-to-end with
   real ASR + TinyTranslate + manifest persistence), **21** Rust wrapper unit tests.
-- Coverage measured (unit + instrumentation merged, JaCoCo 0.8.16): library **89.23% line / 67.91% branch /
-  87.28% method / 80.56% instruction**; sample **93.41% line / 70.59% branch / 85.17% method /
-  90.54% instruction**; Rust wrapper (`native/src`, llvm-cov) **91.10% line / 90.16% function / 86.46% region**.
+- Coverage measured (unit + instrumentation merged, JaCoCo 0.8.16): library **89.23% line / 67.95% branch /
+  87.28% method / 80.57% instruction**; sample **93.52% line / 70.92% branch / 85.13% method /
+  90.68% instruction**; Rust wrapper (`native/src`, llvm-cov) **91.10% line / 90.16% function / 86.46% region**.
   **The 100% coverage target is not yet met**; gaps are documented in [`docs/TESTING.md`](docs/TESTING.md)
   and regression floors in `tools/coverage-policy.json` pass. No files are excluded.
-- Release APK 1.7.0 verified on the API 34 x86_64 emulator: Auto detected Persian and TinyTranslate produced
+- Release APK 1.8.0 verified on the API 34 x86_64 emulator: Auto detected Persian and TinyTranslate produced
   English on-device, Gboard keyboard typing/number row/translation toggle/target options/Persian layout/in-keyboard
   language search, settings persistence across recreation, live model-update check against the published HTTPS
   manifest, and transactional update/rollback/journal/recovery tests with a real local HTTP server. ARM ABIs are
   compiled and ELF-verified (35 JNI exports, 16 KB aligned) but not run on physical ARM hardware here.
-- **v1.7.0 full-codebase council review:** a four-specialist review council (Gboard UX, codebase security/
+- **v1.8.0 full-codebase council review:** a four-specialist review council (Gboard UX, codebase security/
   correctness, QA/coverage, product/UI) audited the entire repository; all High/Medium findings were fixed:
   native model/session lifetime ordering + `awaitLiveSessionClosed`, AUTO switch-before-lock fix, canonical
   language/files handling, persisted-manifest anti-rollback under shared lock, batch journal/commit-marker crash

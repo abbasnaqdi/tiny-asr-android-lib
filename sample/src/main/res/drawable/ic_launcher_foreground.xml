@@ -1,11 +1,14 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:pathData="M36,56 L36,64 M45,44 L45,76 M54,34 L54,86 M63,44 L63,76 M72,56 L72,64"
-        android:strokeColor="#FFF8F0"
-        android:strokeWidth="7"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Stylized Voxora mark: a rounded voice-wave "V" inside a speech bubble arc -->
+    <path android:pathData="M30,36 L43,70 C44.2,73 48,73 49.5,70 L54,57 L58.5,70 C60,73 63.8,73 65,70 L78,36"
+        android:strokeColor="#FFFFFFFF" android:strokeWidth="8"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M35,80 C48,88 60,88 73,80"
+        android:strokeColor="#D9FFFFFF" android:strokeWidth="5"
         android:strokeLineCap="round" />
+    <path android:pathData="M54,24 L54,32" android:strokeColor="#CCFFFFFF" android:strokeWidth="5" android:strokeLineCap="round" />
+    <path android:pathData="M43,27 L43,31" android:strokeColor="#99FFFFFF" android:strokeWidth="4" android:strokeLineCap="round" />
+    <path android:pathData="M65,27 L65,31" android:strokeColor="#99FFFFFF" android:strokeWidth="4" android:strokeLineCap="round" />
 </vector>

@@ -48,7 +48,7 @@ class MainScreenTest {
             onLanguageClick = { langClicks++ }, onSettingsClick = { settingsClicks++ },
             onOpenFile = { openClicks++ }, onRecordClick = { recordClicks++ },
         ))
-        rule.onNodeWithText("TinyASR").assertExists()
+        rule.onNodeWithText("Voxora").assertExists()
         rule.onNodeWithText("Speak.").assertExists()
         rule.onNodeWithTag("empty_state").assertTextContains("Record a thought or open an audio file.\nEverything stays on this device.", substring = true)
         rule.onNodeWithTag("open_file_hint").assertExists().assertTextContains("Open audio", substring = true)
@@ -224,7 +224,7 @@ class MainScreenTest {
         assertEquals(0, cleared)
         rule.onNodeWithTag("clear_models").performScrollTo().performClick()
         rule.onNodeWithTag("clear_models_confirm").performClick()
-        rule.onNodeWithTag("about_text").performScrollTo().assertTextContains("TinyASR", substring = true)
+        rule.onNodeWithTag("about_text").performScrollTo().assertTextContains("Voxora", substring = true)
         rule.onNodeWithTag("about_author").performScrollTo().assertTextContains("Abbas Naqdi", substring = true)
         rule.waitForIdle()
         assertEquals(false, paragraphing); assertEquals(true, lowCpu); assertEquals(3, beam); assertEquals(3, threads)

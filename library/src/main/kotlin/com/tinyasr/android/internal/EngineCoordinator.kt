@@ -365,7 +365,9 @@ internal class EngineCoordinator(
                 catalog.lid.toAsr[det.code]?.let { catalog.findLanguage(it) }
             },
             onActiveLanguage = { info ->
-                activeLanguage = canonicalLanguage(Language.of(info.code))
+                // Keep AUTO as the configured session language after auto-detection; only explicit
+                // session-level switches should change the default language for the next session.
+                if (activeLanguage != Language.AUTO) activeLanguage = canonicalLanguage(Language.of(info.code))
                 preparedLanguageInfo = info
                 preparedFlag = true
             },

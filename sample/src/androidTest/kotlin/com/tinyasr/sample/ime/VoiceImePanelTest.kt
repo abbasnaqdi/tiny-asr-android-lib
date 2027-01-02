@@ -218,6 +218,12 @@ class VoiceImePanelTest {
         // Persian layout auto-selected with all 32 Persian letters including ژ; target chip opens picker
         rule.onNodeWithText("ض").assertExists()
         for (letter in "ضصثقفغعهخحجچشسیبلاتنمکگظطزرذدپوژ") rule.onNodeWithText(letter.toString()).assertExists()
+        // Gboard Persian order: row1 ends at ج, چ sits on row3 immediately before backspace.
+        val jim = rule.onNodeWithText("ج").fetchSemanticsNode().boundsInRoot
+        val che = rule.onNodeWithText("چ").fetchSemanticsNode().boundsInRoot
+        val backspace = rule.onNodeWithTag("ime_backspace_key").fetchSemanticsNode().boundsInRoot
+        assertTrue("چ must be on the bottom row", che.top > jim.top)
+        assertTrue("چ must sit left of/adjacent to backspace", che.left < backspace.left && backspace.left - che.right < 30f)
         rule.onNodeWithTag("ime_translate_toggle").assertExists()
         rule.onNodeWithTag("ime_translate_target_button").assertExists().performClick()
         rule.onNodeWithTag("ime_translate_target_picker").assertExists()
@@ -626,5 +632,20 @@ class VoiceImePanelTest {
         rule.onNodeWithTag("ime_space_key").performClick()
         rule.waitForIdle()
         assertEquals(1, spaces)
+    }
+
+    @Test fun keyPressShowsPopupPreviewAndDisappearsOnRelease() {
+        val state = VoiceImeState(
+            status = "Ready", language = Language.ENGLISH, typingLayout = ImeTypingLayout.English,
+            numberRow = false, suggestions = emptyList(),
+        )
+        rule.setContent { TinyAsrTheme { VoiceImePanel(state, languages, strings(), ImePanelActions()) } }
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_key_q").performTouchInput { down(center) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_key_preview").assertExists()
+        rule.onNodeWithTag("ime_key_q").performTouchInput { up() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("ime_key_preview").assertDoesNotExist()
     }
 }

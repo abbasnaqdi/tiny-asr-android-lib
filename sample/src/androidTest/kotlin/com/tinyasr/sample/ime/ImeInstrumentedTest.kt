@@ -82,11 +82,14 @@ class ImeInstrumentedTest {
 
     @Test fun serviceRepositoryAndThemeHelpersAndImeRegistration() {
         AppPrefs.clear(context)
-        assertFalse(VoiceImeService.isDark(context))
+        val systemNight = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        // Keyboard theme follows the system dark/light setting, not the app's manual theme override.
+        assertEquals(systemNight, VoiceImeService.isDark(context))
         AppPrefs(context).setThemeMode(ThemeMode.Dark)
-        assertTrue(VoiceImeService.isDark(context))
+        assertEquals(systemNight, VoiceImeService.isDark(context))
         AppPrefs(context).setThemeMode(ThemeMode.Light)
-        assertFalse(VoiceImeService.isDark(context))
+        assertEquals(systemNight, VoiceImeService.isDark(context))
         AppPrefs(context).setThemeMode(ThemeMode.System)
         val repo = com.tinyasr.sample.data.model.ModelRepositoryFactory.create(context)
         assertTrue(repo.catalog.packs.isNotEmpty())

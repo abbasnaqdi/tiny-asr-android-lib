@@ -348,3 +348,31 @@ jni 0.22.5, API 34 x86_64 emulator (`sdk_gphone64_x86_64`, Android 14).
   emulator (versionName 1.7.0, IME bound/shown, installed-model list/update controls render, no FATAL; live HTTPS
   model-update check verified on 1.6 release with the same manifest URL); raw URLs verified HTTP 200 after push,
   1.6 files removed/404. JitPack still 401; ARM ABIs compile/ELF-verified only.
+
+
+## v1.8.0 — Voxora rebrand, Gboard redesign, dictation/translation reliability, privacy-clean screenshots (2027-01-02)
+
+- **Privacy/screenshots:** deleted the accidentally captured launcher screenshot (which exposed local apps such as
+  Resan Debug) and removed the status/notification bar from every documentation screenshot (no third-party
+  notification icons or app names remain); removed stale pre-rebrand screenshots and regenerated the remaining 8
+  from the final debug build. Old commits still retain historical blobs unless history is explicitly rewritten.
+- **Brand:** product renamed to **Voxora** (app label, IME label/subtype, permission/about text, README/docs) with a
+  new gradient adaptive launcher icon (wave-V mark); package/artifact identifiers remain `tinyasr` for library
+  compatibility.
+- **Gboard redesign:** top strip combines suggestions/status and copy/clear/translate/target/settings plus the mic
+  button at top-right; bottom row has globe layout key, ?123, comma, emoji, space, period, editor-aware Enter;
+  bottom gutter has hide chevron and globe voice-language button; keys have 10dp radius, subtle shadow, 5dp gaps,
+  8dp row spacing and press-preview bubbles; Persian layout matches Gboard (`ضصثقفغعهخحج` /
+  `شسیبلاتنمکگ` / `ظطژزرذدپوچ` with چ adjacent to backspace).
+- **Voice/translation reliability:** replaced fragile `setComposingText` usage with verified
+  `replaceBeforeCursor` span updates for partial/final/translated dictation, fixed stale-word replacement on real
+  `EditableInputConnection`, kept AUTO as the active session language after detection, reset suggestion state on
+  dictation, and verified real end-to-end keyboard translation (Persian speech → English) plus two consecutive real
+  EditText dictation sessions without duplication (`ImeRealTranslationTest`). Keyboard theme now follows the system
+  light/dark configuration rather than the app's manual theme.
+- **Verification:** tests — library 68 JVM / 11 instrumented, sample 116 JVM / 70 instrumented, Rust 21; all green.
+  Coverage — library **89.23% line / 67.95% branch / 87.28% method / 80.57% instruction**; sample **93.52% line /
+  70.92% branch / 85.13% method / 90.68% instruction**; Rust **91.10% line / 90.16% function / 86.46% region**;
+  gate OK (updated floors); **100% target still not met** (documented gaps). Release 1.8.0 (versionCode 9) staged
+  under `releases/` with checksums; AAR verify OK; release APK tested on API 34 emulator; raw URLs verified HTTP 200
+  after push and old 1.7 files removed/404. JitPack still 401; ARM ABIs compile/ELF-verified only.

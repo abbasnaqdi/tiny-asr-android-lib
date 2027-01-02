@@ -230,6 +230,7 @@ class VoiceImeController(
     private var insertedText = ""
     private var sessionInsertedBase = ""
     private var currentWord = ""
+    private var displayed = ""
     private val suggestionEngine = SuggestionEngine(preferences.userDictionary())
 
     init {
@@ -351,6 +352,16 @@ class VoiceImeController(
         translator = null
     }
 
+    /** Replaces the text shown for the active dictation span without relying on fragile composing spans. */
+    private fun showText(text: String) {
+        if (displayed.isNotEmpty() && input.replaceBeforeCursor(displayed, text)) {
+            displayed = text
+            return
+        }
+        if (text.isNotEmpty()) input.commitText(text)
+        displayed = text
+    }
+
     private fun start() {
         if (disposed || _state.value.listening || _state.value.preparing || _state.value.translating) return
         invalidateAsrIfChanged()
@@ -393,8 +404,13 @@ class VoiceImeController(
                 live = session
                 committed = ""
                 partial = ""
+                displayed = ""
+                currentWord = ""
+                refreshSuggestions()
                 sessionInsertedBase = insertedText
-                input.setComposing("")
+                // Close any prior composing span without calling setComposingText(""), which can
+                // delete the previous word on real EditableInputConnections.
+                input.finishComposing()
                 _state.update { withResolvedTarget(it.copy(preparing = false, listening = true, transcript = "", copied = false, status = strings.statusListening(), statusIsError = false)) }
                 liveJob?.cancel()
                 liveJob = scope.launch { collect(session, sid) }
@@ -441,19 +457,19 @@ class VoiceImeController(
                     is AsrEvent.Partial -> {
                         partial = ev.text
                         val display = Transcript.join(committed, partial)
-                        input.setComposing(display)
+                        showText(display)
                         _state.update { it.copy(transcript = display, copied = false) }
                     }
                     is AsrEvent.Commit -> {
                         committed = ev.text
                         partial = ""
-                        input.setComposing(committed)
+                        showText(committed)
                         _state.update { it.copy(transcript = committed, copied = false) }
                     }
                     is AsrEvent.Replace -> {
                         committed = ev.text
                         partial = ""
-                        input.setComposing(committed)
+                        showText(committed)
                         _state.update { it.copy(transcript = committed, copied = false) }
                     }
                     is AsrEvent.LanguageDetected -> {
@@ -472,8 +488,9 @@ class VoiceImeController(
                     is AsrEvent.Completed -> handleCompleted(ev, session, sid)
                     is AsrEvent.Error -> {
                         val display = Transcript.join(committed, partial)
-                        input.setComposing(display)
+                        showText(display)
                         input.finishComposing()
+                        displayed = ""
                         insertedText = sessionInsertedBase + display
                         _state.update {
                             withResolvedTarget(it.copy(
@@ -515,7 +532,7 @@ class VoiceImeController(
         val sourceText = ev.result.text
         committed = sourceText
         partial = ""
-        input.setComposing(sourceText)
+        showText(sourceText)
         val source = ev.result.language.language
         val s0 = _state.value
         val newLanguage = if (s0.language == Language.AUTO) s0.language else source
@@ -525,12 +542,16 @@ class VoiceImeController(
         val wantTranslate = base.translateEnabled && sourceText.isNotBlank()
         if (!wantTranslate) {
             input.finishComposing()
+            displayed = ""
             insertedText = sessionInsertedBase + sourceText
+            currentWord = ""
+            refreshSuggestions()
             _state.update { base.copy(transcript = sourceText, listening = false, preparing = false, translating = false, copied = false, status = strings.statusIdle(), statusIsError = false) }
             return
         }
         if (target == null || target.code == source.code || translateCatalog?.resolvePair(source, target) == null) {
             input.finishComposing()
+            displayed = ""
             insertedText = sessionInsertedBase + sourceText
             val msg = if (target == null || target.code == source.code) strings.translationSameLanguage()
             else strings.error(TinyAsrException.UnsupportedLanguage(source.code))
@@ -543,16 +564,20 @@ class VoiceImeController(
             currentCoroutineContext().ensureActive()
             if (!isCurrentSession(session, sid)) return
             committed = translated
-            input.setComposing(translated)
+            showText(translated)
             input.finishComposing()
+            displayed = ""
             insertedText = sessionInsertedBase + translated
-            _state.update { it.copy(transcript = translated, translating = false, listening = false, preparing = false, copied = false, status = strings.statusIdle(), statusIsError = false) }
+            currentWord = ""
+            _state.update { it.copy(transcript = translated, translating = false, listening = false, preparing = false, copied = false, status = strings.statusIdle(), statusIsError = false, suggestions = suggestionEngine.suggestions("", isPersianTyping(), 3)) }
         } catch (e: CancellationException) {
             input.finishComposing()
             throw e
         } catch (e: Throwable) {
             if (!isCurrentSession(session, sid)) return
+            showText(sourceText)
             input.finishComposing()
+            displayed = ""
             committed = sourceText
             insertedText = sessionInsertedBase + sourceText
             _state.update { it.copy(transcript = sourceText, translating = false, listening = false, preparing = false, copied = false, status = strings.statusError(strings.error(e)), statusIsError = true) }
@@ -603,8 +628,11 @@ class VoiceImeController(
         copyJob = null
         // Drop any active composing span first, then remove the committed keyboard-inserted suffix
         // only if it still sits right before the cursor (never delete unrelated user text).
-        input.setComposing("")
         input.finishComposing()
+        if (displayed.isNotEmpty()) {
+            input.replaceBeforeCursor(displayed, "")
+            displayed = ""
+        }
         if (insertedText.isNotEmpty()) {
             input.deleteInsertedText(insertedText)
             insertedText = ""
@@ -708,6 +736,7 @@ class VoiceImeController(
         val display = Transcript.join(committed, partial)
         cancelLive()
         input.finishComposing()
+        displayed = ""
         insertedText = sessionInsertedBase + display
         _state.update { it.copy(listening = false, preparing = false, translating = false, status = strings.statusIdle(), statusIsError = false) }
     }
@@ -897,6 +926,7 @@ class VoiceImeController(
         if (disposed) return
         cancelLive()
         input.finishComposing()
+        displayed = ""
         insertedText = ""
         sessionInsertedBase = ""
         committed = ""
@@ -940,6 +970,7 @@ class VoiceImeController(
     fun openApp() {
         cancelLive()
         input.finishComposing()
+        displayed = ""
         _state.update { it.copy(listening = false, preparing = false, translating = false, status = strings.statusIdle(), statusIsError = false) }
         input.openApp()
     }
@@ -952,6 +983,7 @@ class VoiceImeController(
     private fun cancelTranslation() {
         cancelLive()
         input.finishComposing()
+        displayed = ""
         insertedText = sessionInsertedBase + Transcript.join(committed, partial)
         _state.update { it.copy(listening = false, preparing = false, translating = false, status = strings.statusIdle(), statusIsError = false) }
     }

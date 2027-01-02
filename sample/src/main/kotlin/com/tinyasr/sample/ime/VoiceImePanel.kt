@@ -3,7 +3,12 @@ package com.tinyasr.sample.ime
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -50,6 +55,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -260,8 +267,6 @@ fun VoiceImePanel(
                         translateLanguages = translateLanguages,
                         kb = kb,
                         errorColor = cs.error,
-                        voiceLanguageLabel = voiceLanguageLabel,
-                        voiceLanguageShortLabel = voiceLanguageShortLabel,
                         onOverlay = { next ->
                             val resolved = if (overlay == next) ImeOverlay.None else next
                             overlay = resolved
@@ -349,8 +354,6 @@ fun VoiceImePanel(
                         },
                     )
                     ImeOverlay.None -> {
-                        SuggestionBar(state.suggestions, kb, actions)
-                        Spacer(Modifier.height(4.dp))
                         val persian = layout == ImeTypingLayout.Persian
                         val spaceLabel = if (persian) strings.layoutPersian() else strings.layoutEnglish()
                         when (page) {
@@ -387,6 +390,7 @@ fun VoiceImePanel(
                                             if (shiftMode == ShiftState.Single) shiftMode = ShiftState.Off
                                         },
                                         onLayoutToggle = toggleLayout,
+                                        onEmoji = { page = ImePage.Emoji },
                                         onPage = { page = it },
                                     )
                                 } else {
@@ -399,6 +403,7 @@ fun VoiceImePanel(
                                         editorAction = state.editorAction,
                                         quickKey = quickKey,
                                         onLayoutToggle = toggleLayout,
+                                        onEmoji = { page = ImePage.Emoji },
                                         onPage = { page = it },
                                     )
                                 }
@@ -463,6 +468,17 @@ fun VoiceImePanel(
                                 onLetters = { page = ImePage.Letters },
                             )
                         }
+                        BottomGutter(
+                            strings = strings,
+                            actions = effectiveActions,
+                            kb = kb,
+                            onOpenLanguages = {
+                                overlay = ImeOverlay.VoiceLanguages
+                                query = ""
+                                pickerSearchMode = false
+                                searchLayout = ImeTypingLayout.English
+                            },
+                        )
                     }
                 }
             }
@@ -479,37 +495,64 @@ private fun KeyboardToolbar(
     translateLanguages: List<TranslateLanguageInfo>,
     kb: GboardKeyboardPalette,
     errorColor: Color,
-    voiceLanguageLabel: String,
-    voiceLanguageShortLabel: String,
     onOverlay: (ImeOverlay) -> Unit,
 ) {
+    val busy = state.listening || state.preparing || state.translating
     val statusColor = when {
         state.statusIsError -> errorColor
-        state.translating || state.listening -> kb.accent
+        busy -> kb.accent
         else -> kb.subtleText
     }
+    val showStatus = state.status.isNotEmpty() &&
+        (busy || state.statusIsError || state.permissionNeeded || (state.status != strings.statusIdle() && state.suggestions.isEmpty()))
     BoxWithConstraints(Modifier.fillMaxWidth().height(48.dp).background(kb.toolbar)) {
         val compact = maxWidth < 460.dp
         val veryCompact = maxWidth < 360.dp
         Row(
-            Modifier.fillMaxSize().padding(horizontal = if (compact) 2.dp else 4.dp),
+            Modifier.fillMaxSize().padding(horizontal = if (compact) 4.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (state.status.isNotEmpty() && (state.status != strings.statusIdle() || state.statusIsError || state.permissionNeeded)) {
-                Text(
-                    state.status,
-                    style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
-                    color = statusColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = if (compact) 3.dp else 6.dp)
-                        .testTag("ime_status")
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            } else {
-                Spacer(Modifier.weight(1f))
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
+                if (showStatus) {
+                    Text(
+                        state.status,
+                        style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                        color = statusColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp)
+                            .testTag("ime_status")
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                } else if (state.suggestions.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().testTag("ime_suggestion_bar"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        state.suggestions.forEachIndexed { index, word ->
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(role = Role.Button) { actions.onSuggestion(word) }
+                                    .testTag("ime_suggestion_$index")
+                                    .semantics { contentDescription = word; role = Role.Button },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    word,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = kb.keyText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                }
             }
             if (state.permissionNeeded) {
                 ImeTextAction(
@@ -535,34 +578,6 @@ private fun KeyboardToolbar(
                     onClick = actions.onClear,
                     tint = kb.keyText,
                     compact = veryCompact,
-                )
-            }
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .combinedClickable(
-                        role = Role.Button,
-                        onClick = { onOverlay(ImeOverlay.VoiceLanguages) },
-                        onLongClick = { actions.onCycleLanguage() },
-                    )
-                    .testTag("ime_language_button")
-                    .semantics {
-                        contentDescription = strings.languageButtonLabel()
-                        role = Role.Button
-                        stateDescription = strings.languageLabel(state.language)
-                    }
-                    .padding(horizontal = if (compact) 5.dp else 8.dp, vertical = if (compact) 7.dp else 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AppIcon(AppIcons.globe(kb.keyText), kb.keyText, Modifier.size(if (compact) 18.dp else 20.dp))
-                Spacer(Modifier.width(3.dp))
-                Text(
-                    if (compact) voiceLanguageShortLabel else voiceLanguageLabel,
-                    style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
-                    color = kb.keyText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = if (compact) 46.dp else 108.dp),
                 )
             }
             if (state.translationAvailable) {
@@ -613,14 +628,86 @@ private fun KeyboardToolbar(
                 tint = kb.keyText,
                 compact = veryCompact,
             )
-            ToolbarIconButton(
-                icon = AppIcons.chevronDown(kb.keyText),
-                contentDescription = strings.hide(),
-                tag = "ime_hide_button",
-                onClick = actions.onHide,
-                tint = kb.keyText,
-                compact = veryCompact,
-            )
+            ToolbarMicButton(state = state, strings = strings, kb = kb, onClick = actions.onMic)
+        }
+    }
+}
+
+@Composable
+private fun ToolbarMicButton(state: VoiceImeState, strings: ImeStrings, kb: GboardKeyboardPalette, onClick: () -> Unit) {
+    val view = LocalView.current
+    val busy = state.listening || state.preparing || state.translating
+    val desc = if (busy) strings.micStop() else strings.micStart()
+    Box(
+        Modifier
+            .padding(start = 2.dp)
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(if (busy) kb.accent else kb.accent.copy(alpha = 0.14f))
+            .clickable(role = Role.Button) {
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onClick()
+            }
+            .testTag("ime_mic_button")
+            .semantics { contentDescription = desc; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        AppIcon(
+            if (busy) AppIcons.stop(kb.onAccent) else AppIcons.mic(kb.accent),
+            if (busy) kb.onAccent else kb.accent,
+            Modifier.size(22.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BottomGutter(
+    strings: ImeStrings,
+    actions: ImePanelActions,
+    kb: GboardKeyboardPalette,
+    onOpenLanguages: () -> Unit,
+) {
+    val view = LocalView.current
+    Row(
+        Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button) {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    actions.onHide()
+                }
+                .testTag("ime_hide_button")
+                .semantics { contentDescription = strings.hide(); role = Role.Button },
+            contentAlignment = Alignment.Center,
+        ) {
+            AppIcon(AppIcons.chevronDown(kb.subtleText), kb.subtleText, Modifier.size(20.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        onOpenLanguages()
+                    },
+                    onLongClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        actions.onCycleLanguage()
+                    },
+                )
+                .testTag("ime_language_button")
+                .semantics { contentDescription = strings.languageButtonLabel(); role = Role.Button },
+            contentAlignment = Alignment.Center,
+        ) {
+            AppIcon(AppIcons.globe(kb.subtleText), kb.subtleText, Modifier.size(20.dp))
         }
     }
 }
@@ -674,49 +761,13 @@ private fun ImeTextAction(
 }
 
 @Composable
-private fun SuggestionBar(suggestions: List<String>, kb: GboardKeyboardPalette, actions: ImePanelActions) {
-    Row(
-        Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 4.dp).testTag("ime_suggestion_bar"),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (suggestions.isEmpty()) {
-            Spacer(Modifier.fillMaxWidth())
-        } else {
-            suggestions.forEachIndexed { index, word ->
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(kb.key)
-                        .clickable(role = Role.Button) { actions.onSuggestion(word) }
-                        .testTag("ime_suggestion_$index")
-                        .semantics { contentDescription = word; role = Role.Button },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        word,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = kb.keyText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun NumberRow(kb: GboardKeyboardPalette, actions: ImePanelActions, persian: Boolean = false) {
     val view = LocalView.current
     val latin = "1234567890"
     val persianDigits = "۱۲۳۴۵۶۷۸۹۰"
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for ((i, digit) in latin.withIndex()) {
@@ -724,8 +775,8 @@ private fun NumberRow(kb: GboardKeyboardPalette, actions: ImePanelActions, persi
             Box(
                 Modifier
                     .weight(1f)
-                    .height(42.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(kb.key)
                     .clickable(role = Role.Button) {
                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -1338,10 +1389,11 @@ private fun EnglishLayout(
     onShift: () -> Unit,
     onLetter: (Char) -> Unit,
     onLayoutToggle: () -> Unit,
+    onEmoji: () -> Unit,
     onPage: (ImePage) -> Unit,
 ) {
     val shifted = shiftMode != ShiftState.Off
-    Column(Modifier.fillMaxWidth().padding(horizontal = 3.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 5.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         LetterKeys("qwertyuiop", shifted, kb, onLetter, actions)
         LetterKeys("asdfghjkl", shifted, kb, onLetter, actions)
         KeyRow {
@@ -1364,6 +1416,7 @@ private fun EnglishLayout(
                     alternates = ENGLISH_ALTS[ch].orEmpty(),
                     onAlternate = { alt -> actions.onKey(alt) },
                     onClick = { onLetter(ch) },
+                    tag = "ime_key_$ch",
                 )
             }
             ImeRepeatIconKey(
@@ -1380,8 +1433,8 @@ private fun EnglishLayout(
             strings = strings,
             actions = actions,
             kb = kb,
-            layoutLabel = "فا",
             onLayoutToggle = onLayoutToggle,
+            onEmoji = onEmoji,
             page = onPage,
             micBusy = micBusy,
             editorAction = editorAction,
@@ -1418,6 +1471,7 @@ private fun LetterKeys(row: String, shifted: Boolean, kb: GboardKeyboardPalette,
                 alternates = ENGLISH_ALTS[ch].orEmpty(),
                 onAlternate = { alt -> actions.onKey(alt) },
                 onClick = { onLetter(ch) },
+                tag = "ime_key_$ch",
             )
         }
     }
@@ -1433,10 +1487,11 @@ private fun PersianLayout(
     editorAction: ImeEditorAction,
     quickKey: String,
     onLayoutToggle: () -> Unit,
+    onEmoji: () -> Unit,
     onPage: (ImePage) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 3.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (row in listOf("ضصثقفغعهخحجچ", "شسیبلاتنمکگ")) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 5.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (row in listOf("ضصثقفغعهخحج", "شسیبلاتنمکگ")) {
             KeyRow {
                 for (ch in row) {
                     ImeKey(
@@ -1446,12 +1501,13 @@ private fun PersianLayout(
                         alternates = PERSIAN_ALTS[ch].orEmpty(),
                         onAlternate = { alt -> actions.onKey(alt) },
                         onClick = { actions.onKey(ch.toString()) },
+                        tag = "ime_key_$ch",
                     )
                 }
             }
         }
         KeyRow {
-            for (ch in "ظطزرذدپوژ") {
+            for (ch in "ظطژزرذدپوچ") {
                 ImeKey(
                     label = ch.toString(),
                     modifier = Modifier.weight(1f),
@@ -1475,8 +1531,8 @@ private fun PersianLayout(
             strings = strings,
             actions = actions,
             kb = kb,
-            layoutLabel = "EN",
             onLayoutToggle = onLayoutToggle,
+            onEmoji = onEmoji,
             page = onPage,
             micBusy = micBusy,
             editorAction = editorAction,
@@ -1562,15 +1618,6 @@ private fun SymbolPage(
                 tag = "ime_letters_key",
             )
             ImeIconKey(
-                icon = if (micBusy) AppIcons.stop(kb.onAccent) else AppIcons.mic(kb.onAccent),
-                contentDescription = if (micBusy) strings.micStop() else strings.micStart(),
-                modifier = Modifier.weight(1.15f),
-                kb = kb,
-                primary = true,
-                onClick = actions.onMic,
-                tag = "ime_mic_button",
-            )
-            ImeIconKey(
                 icon = AppIcons.emoji(kb.keyText),
                 contentDescription = strings.emoji(),
                 modifier = Modifier.weight(1.0f),
@@ -1604,50 +1651,52 @@ private fun BottomRow(
     strings: ImeStrings,
     actions: ImePanelActions,
     kb: GboardKeyboardPalette,
-    layoutLabel: String,
     onLayoutToggle: () -> Unit,
+    onEmoji: () -> Unit,
     page: (ImePage) -> Unit,
     micBusy: Boolean,
     editorAction: ImeEditorAction,
     commaLabel: String,
     periodLabel: String,
     spaceLabel: String,
+    onOpenLanguages: (() -> Unit)? = null,
 ) {
     KeyRow {
-        ImeKey(
-            label = layoutLabel,
-            modifier = Modifier.weight(1.25f),
+        ImeIconKey(
+            icon = AppIcons.globe(kb.specialKeyText),
             contentDescription = strings.switchLayout(),
+            modifier = Modifier.weight(1.1f),
             kb = kb,
             special = true,
             onClick = onLayoutToggle,
+            onLongClick = onOpenLanguages,
             tag = "ime_layout_key",
         )
         ImeKey(
             label = "?123",
-            modifier = Modifier.weight(1.35f),
+            modifier = Modifier.weight(1.25f),
             contentDescription = strings.numbersKey(),
             kb = kb,
             special = true,
             onClick = { page(ImePage.Numbers) },
             tag = "ime_page_toggle",
         )
-        ImeIconKey(
-            icon = if (micBusy) AppIcons.stop(kb.onAccent) else AppIcons.mic(kb.onAccent),
-            contentDescription = if (micBusy) strings.micStop() else strings.micStart(),
-            modifier = Modifier.weight(1.15f),
-            kb = kb,
-            primary = true,
-            onClick = actions.onMic,
-            tag = "ime_mic_button",
-        )
         ImeKey(
             label = commaLabel,
-            modifier = Modifier.weight(1.0f),
+            modifier = Modifier.weight(0.85f),
             kb = kb,
             alternates = if (commaLabel == "،") listOf("؛", ":") else listOf(";", ":"),
             onAlternate = { actions.onKey(it) },
             onClick = { actions.onKey(commaLabel) },
+        )
+        ImeIconKey(
+            icon = AppIcons.emoji(kb.specialKeyText),
+            contentDescription = strings.emoji(),
+            modifier = Modifier.weight(0.95f),
+            kb = kb,
+            special = true,
+            onClick = onEmoji,
+            tag = "ime_bottom_emoji_key",
         )
         ImeSpaceBar(
             modifier = Modifier.weight(3.1f),
@@ -1661,7 +1710,7 @@ private fun BottomRow(
         )
         ImeKey(
             label = periodLabel,
-            modifier = Modifier.weight(1.0f),
+            modifier = Modifier.weight(0.85f),
             kb = kb,
             alternates = listOf("...", "!", "?"),
             onAlternate = { actions.onKey(it) },
@@ -1670,7 +1719,7 @@ private fun BottomRow(
         ImeIconKey(
             icon = editorEnterIcon(editorAction, kb.onAccent),
             contentDescription = editorEnterDescription(editorAction, strings),
-            modifier = Modifier.weight(1.45f),
+            modifier = Modifier.weight(1.3f),
             kb = kb,
             primary = true,
             onClick = actions.onEnter,
@@ -1693,19 +1742,19 @@ private fun EmojiPage(
     editorAction: ImeEditorAction,
     onLetters: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 3.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 5.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(8),
-            modifier = Modifier.fillMaxWidth().height(206.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxWidth().height(200.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             items(EMOJIS) { emoji ->
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .height(35.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(kb.key)
                         .clickable(role = Role.Button) { actions.onKey(emoji) }
                         .testTag("ime_emoji_$emoji")
@@ -1760,7 +1809,7 @@ private fun EmojiPage(
 private fun KeyRow(content: @Composable RowScope.() -> Unit) {
     Row(
         Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
@@ -1783,7 +1832,7 @@ private fun ImeSpaceBar(
     Box(
         modifier
             .height(50.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(kb.key)
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -1843,6 +1892,7 @@ private fun ImeKey(
     height: Dp = 50.dp,
     alternates: List<String> = emptyList(),
     onAlternate: (String) -> Unit = {},
+    showPreview: Boolean = true,
     onClick: () -> Unit,
     tag: String? = null,
 ) {
@@ -1853,13 +1903,19 @@ private fun ImeKey(
         else -> kb.keyText
     }
     val view = LocalView.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     var showAlternates by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier
             .height(height)
-            .clip(RoundedCornerShape(8.dp))
+            .shadow(1.dp, shape, clip = false)
+            .clip(shape)
             .background(bg)
             .combinedClickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
                 role = Role.Button,
                 onClick = {
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -1883,6 +1939,34 @@ private fun ImeKey(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        // Gboard-style key press preview bubble.
+        if (pressed && showPreview && label.isNotBlank() && !showAlternates) {
+            val scale by animateFloatAsState(if (pressed) 1f else 0.6f, tween(90), label = "keyPreviewScale")
+            Popup(
+                alignment = Alignment.TopCenter,
+                offset = IntOffset(0, -62),
+                onDismissRequest = { },
+                properties = PopupProperties(focusable = false),
+            ) {
+                Box(
+                    Modifier
+                        .graphicsLayer { scaleX = scale; scaleY = scale; alpha = scale }
+                        .shadow(4.dp, RoundedCornerShape(14.dp), clip = false)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(kb.key)
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .testTag("ime_key_preview"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = (textSize + 7f).sp),
+                        color = fg,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
         if (showAlternates && alternates.isNotEmpty()) {
             Popup(
                 alignment = Alignment.TopCenter,
@@ -1927,6 +2011,7 @@ private fun ImeKey(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ImeIconKey(
     icon: ImageVector,
@@ -1938,6 +2023,7 @@ private fun ImeIconKey(
     tint: Color = kb.keyText,
     height: Dp = 50.dp,
     showDot: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
     tag: String? = null,
 ) {
@@ -1952,25 +2038,34 @@ private fun ImeIconKey(
         else -> tint
     }
     val view = LocalView.current
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier
             .height(height)
-            .clip(RoundedCornerShape(8.dp))
+            .shadow(if (primary) 1.dp else 0.dp, shape, clip = false)
+            .clip(shape)
             .background(bg)
-            .clickable(role = Role.Button) {
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                onClick()
-            }
+            .combinedClickable(
+                role = Role.Button,
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onClick()
+                },
+                onLongClick = onLongClick?.let { {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    it()
+                } },
+            )
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .semantics { this.contentDescription = contentDescription; role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
-        AppIcon(icon, fg, Modifier.size(25.dp))
+        AppIcon(icon, fg, Modifier.size(24.dp))
         if (showDot) {
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 4.dp)
+                    .padding(bottom = 5.dp)
                     .size(4.dp)
                     .clip(CircleShape)
                     .background(fg)
@@ -2006,7 +2101,7 @@ private fun ImeRepeatIconKey(
     Box(
         modifier
             .height(height)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(if (pressed) kb.key else kb.specialKey)
             .pointerInput(Unit) {
                 awaitEachGesture {

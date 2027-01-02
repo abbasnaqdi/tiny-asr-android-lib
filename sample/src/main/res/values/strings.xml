@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">TinyASR</string>
+    <string name="app_name">Voxora</string>
     <string name="auto_label">Auto</string>
     <string name="detects_language">Detects the spoken language</string>
     <string name="choose_language_desc">Choose language</string>
@@ -98,7 +98,7 @@
     <string name="section_keyboard">VOICE KEYBOARD</string>
     <string name="keyboard_title">Voice typing keyboard</string>
     <string name="keyboard_summary">Full Gboard-style keyboard: type in English or Persian, use the number row and symbols, or tap the mic for offline voice typing and optional translation.</string>
-    <string name="keyboard_info">TinyASR Voice is a full Jetpack Compose InputMethodService keyboard with Gboard-style ergonomics: large keys, English QWERTY + Persian layouts, optional top number row, shift/caps, hold-to-delete backspace (also cancels active dictation), numbers/symbols pages, all-language voice picker and an optional Translate toggle (TinyTranslate, beam 4 high accuracy). No brand text or transcript preview is drawn in the keyboard: dictated or translated text goes only into the focused field. Microphone permission is required once from the TinyASR app; models are shared from the app storage.</string>
+    <string name="keyboard_info">Voxora Voice is a full Jetpack Compose InputMethodService keyboard with Gboard-style ergonomics: large keys, English QWERTY + Persian layouts, optional top number row, shift/caps, hold-to-delete backspace (also cancels active dictation), numbers/symbols pages, all-language voice picker and an optional Translate toggle (TinyTranslate, beam 4 high accuracy). No brand text or transcript preview is drawn in the keyboard: dictated or translated text goes only into the focused field. Microphone permission is required once from the Voxora app; models are shared from the app storage.</string>
     <string name="enable_keyboard">Enable keyboard</string>
     <string name="pick_keyboard">Choose keyboard</string>
     <string name="ime_shift">Shift</string>
@@ -108,13 +108,13 @@
     <string name="ime_language_button">Voice language</string>
     <string name="ime_numbers">Numbers &amp; symbols</string>
     <string name="ime_back_to_letters">Back to letters</string>
-    <string name="ime_service_label">TinyASR Voice Keyboard</string>
-    <string name="ime_subtype_label">TinyASR Voice</string>
+    <string name="ime_service_label">Voxora Voice Keyboard</string>
+    <string name="ime_subtype_label">Voxora Voice</string>
     <string name="ime_status_idle">Ready · tap the mic to dictate</string>
     <string name="ime_status_listening">Listening…</string>
     <string name="ime_status_preparing">Preparing…</string>
     <string name="ime_status_downloading">Downloading %1$s · %2$s / %3$s</string>
-    <string name="ime_status_permission">Microphone permission needed — open TinyASR</string>
+    <string name="ime_status_permission">Microphone permission needed — open Voxora</string>
     <string name="ime_status_error">Error: %1$s</string>
     <string name="ime_open_app">Open app</string>
     <string name="ime_copy">Copy</string>
@@ -133,7 +133,7 @@
     <string name="ime_empty">Speak to type…</string>
     <string name="section_model_storage">MODEL STORAGE</string>
     <string name="clear_models">Clear downloaded models</string>
-    <string name="about_text">TinyASR · on-device speech recognition &amp; translation · engine v10 + TinyTranslate</string>
+    <string name="about_text">Voxora · on-device voice keyboard, speech recognition &amp; translation</string>
     <string name="about_author">Sample app by Abbas Naqdi</string>
     <string name="about_github">github.com/abbasnaqdi</string>
     <plurals name="packs_count">

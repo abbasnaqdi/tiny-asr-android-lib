@@ -50,12 +50,12 @@ class ScreenshotRegressionTest {
         if (update) {
             val dir = File(targetContext.filesDir, "goldens").apply { mkdirs() }
             FileOutputStream(File(dir, fileName)).use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            return
         }
         val golden = try {
             testContext.assets.open("goldens/$fileName").use { BitmapFactory.decodeStream(it) }
         } catch (_: IOException) { null }
         if (golden == null) {
-            if (update) return
             fail("Missing golden asset goldens/$fileName; run with -e updateGoldens true on the emulator and copy from files/goldens")
             return
         }

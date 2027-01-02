@@ -345,10 +345,8 @@ class VoiceImeService : InputMethodService(), ImeInput, LifecycleOwner, SavedSta
             }
         }
 
-        fun isDark(context: Context): Boolean = when (AppPrefs(context).themeMode()) {
-            ThemeMode.System -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-            ThemeMode.Light -> false
-            ThemeMode.Dark -> true
-        }
+        /** Keyboard follows the system light/dark theme (independent from the app's manual theme override). */
+        fun isDark(context: Context): Boolean =
+            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     }
 }
